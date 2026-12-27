@@ -9,12 +9,13 @@
 [![CocoaPods via Leo Specs](https://img.shields.io/badge/CocoaPods-Leo%20Specs-CC0000)](#cocoapods)
 [![MIT License](https://img.shields.io/badge/License-MIT-2563EB)](LICENSE)
 
-Modora 是面向 SwiftUI 和 UIKit 的 Swift 模块化架构框架。你可以从一个独立路由或服务开始，也可以将一组页面和业务逻辑组织成有独立生命周期的子应用。纯 Swift 项目可按需选择模块、路由和服务。
+Modora 是一个支持 SwiftUI、UIKit 和纯 Swift 项目的模块化框架。**Module、Router 和 Service 相互解耦，独立编译。** 通过 Swift Package Manager 或 CocoaPods，你可以按需引入任意一项，也可以自由组合。
 
 ## 框架能力概览
 
 | 能力 | 使用方式 |
 | --- | --- |
+| 按需组合 | `ModoraModule`、`ModoraRouter` 和 `ModoraService` 共享 `ModoraCore`，彼此没有直接编译依赖。例如，只需路由和服务时，可以只引入 Router 和 Service。 |
 | 自动注册 | 通过 Swift 宏和 Mach-O 元数据发现模块、路由和服务，无需手写注册列表。 |
 | 类型安全路由 | 用 `TypedRoute` 声明返回类型，用 `ActionRoute` 声明操作。调用方可分别通过 `open`、`resolve` 和 `perform` 展示页面、获取组件或执行操作。 |
 | 自动依赖注入 | 在页面、组件和 ViewModel 中使用 `@Injected`、`@OptionalInjected` 或 `@LazyInjected`，按需获取服务。 |

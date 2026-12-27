@@ -9,12 +9,13 @@
 [![CocoaPods via Leo Specs](https://img.shields.io/badge/CocoaPods-Leo%20Specs-CC0000)](#cocoapods)
 [![MIT License](https://img.shields.io/badge/License-MIT-2563EB)](LICENSE)
 
-Modora is a modular architecture framework for SwiftUI and UIKit. Start with a single route or service, or group screens and business logic into a sub-application with its own lifecycle. Plain Swift projects can select modules, routing and services independently.
+Modora is a modular framework for SwiftUI, UIKit, and pure Swift projects. **Module, Router, and Service are fully decoupled from one another and compile independently.** Use Swift Package Manager or CocoaPods to import any one of them or combine them as needed.
 
 ## Features
 
 | Feature | How it works |
 | --- | --- |
+| Selective imports | `ModoraModule`, `ModoraRouter`, and `ModoraService` share `ModoraCore` and have no direct compile-time dependencies on one another. For example, if you only need routing and services, import Router and Service together. |
 | Automatic registration | Swift macros and Mach-O metadata let Modora discover modules, routes and services without a hand-written registration list. |
 | Type-safe routing | Declare the result type with `TypedRoute` and operations with `ActionRoute`. Use `open` to present a screen, `resolve` to get a component, and `perform` to run an action. |
 | Automatic dependency injection | Use `@Injected`, `@OptionalInjected`, or `@LazyInjected` to access services in screens, components, and view models. |
