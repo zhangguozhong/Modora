@@ -29,18 +29,24 @@ https://github.com/zhangguozhong/Modora.git
 
 ### CocoaPods
 
-在 Podfile 的目标内添加 Git 依赖，运行 `pod install`，打开生成的 `.xcworkspace`。
+Modora 通过 [Leo 公共 Specs 索引](https://github.com/zhangguozhong/leo-podspecs) 分发。首次接入时在 Podfile 顶部添加该源，保留官方 CDN 以解析其他依赖。在应用 target 内直接声明 `pod 'Modora'`。
 
 ```ruby
+source 'https://github.com/zhangguozhong/leo-podspecs.git'
+source 'https://cdn.cocoapods.org/'
+
 platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', :git => 'https://github.com/zhangguozhong/Modora.git', :tag => '0.4.3'
+  pod 'Modora'
 end
 ```
 
-将 `MyApp` 替换为你的 target 名称。仅需 UIKit 时把 Pod 名称换成 `Modora/UIKit`。此方式直接从 GitHub 安装，无需将库加入公共 Specs 源。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit'`，固定版本可写 `pod 'Modora', '0.4.3'`。
+
+- 仅配置官方 CDN 无法解析 Modora。若本机已缓存旧索引，请用 `pod repo list` 查看 Leo 源的本地名称，再执行 `pod repo update <本地名称>` 同步该源。
+- 从 Git 或本地路径迁移时，移除旧声明中的 `:git`、`:tag` 或 `:path`，确认 Podfile.lock 中的 Modora 位于 Leo 源的 `SPEC REPOS` 下。
 
 Pod 通过 Xcode 命令行工具和 Python 3 标准库在 Mac 上构建宏插件。请保留 `OTHER_SWIFT_FLAGS` 与 `OTHER_LDFLAGS` 的 `$(inherited)` 设置。插件仅用于编译，不需要嵌入 App。
 
