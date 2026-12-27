@@ -10,6 +10,8 @@ public enum ModoraError: LocalizedError {
     case missingService(module: Any.Type, service: Any.Type)
     case duplicateService(Any.Type)
     case invalidService(Any.Type)
+    /// 两个窗口复用了同一应用服务工厂，但实际参与构造的下游工厂不一致。
+    case incompatibleServiceConfiguration(service: Any.Type, dependency: Any.Type)
     case serviceInitializing(Any.Type)
     case alreadyBound(Any.Type)
     case injectionEnded
@@ -37,11 +39,13 @@ public enum ModoraError: LocalizedError {
                 }.joined(separator: " → ")
         case let .missingService(module, service): return "\(module) 缺少服务 \(service)"
         case let .duplicateService(type): return "重复服务 · \(type)"
+        case let .incompatibleServiceConfiguration(service, dependency):
+            return "共享服务 \(service) 的依赖 \(dependency) 配置不一致，请复用同一工厂或隔离 ApplicationContext"
         case let .invalidService(type): return "服务实现不符合 \(type)"
-        case let .serviceInitializing(type): return "共享服务正在其他窗口初始化，请稍后重试 · \(type)"
+        case let .serviceInitializing(type): return "服务仍在准备或存在循环等待，请检查初始化顺序 · \(type)"
         case let .alreadyBound(type): return "服务属性已绑定到其他作用域 · \(type)"
         case .injectionEnded: return "注入已结束"
-        case let .lifetimeMismatch(module, service): return "\(module) 不能跨会话依赖 \(service)"
+        case let .lifetimeMismatch(module, service): return "\(module) 的作用域不能持有 \(service)"
         case let .duplicateRoute(type): return "重复路由 · \(type)"
         case let .routeNotFound(type): return "路由未注册 · \(type)"
         case let .invalidDestination(module, route): return "路由 \(route) 与模块 \(module) 不匹配"

@@ -1,0 +1,8 @@
+@Service(Client.self)
+final class First: Client {}
+@BizModule
+final class Second: BizModule {
+    static var provides: [Any.Type] {
+        [Client.self]
+    }
+}

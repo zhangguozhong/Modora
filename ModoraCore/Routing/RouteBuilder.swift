@@ -4,7 +4,7 @@
 enum RouteBuilder {
     static func render(
         _ destination: ModuleDestination,
-        module: any ApplicationModule,
+        module: (any ApplicationModule)?,
         route: any ModuleRoute,
         router: ModuleRouter,
         services: () -> InjectionContext
@@ -14,10 +14,15 @@ enum RouteBuilder {
         }
     }
 
-    /// 必须保持惰性。未使用服务的普通首页不需要分配页面作用域。
+    /// 未使用服务的普通首页不需要分配页面作用域。
     static func bind(_ value: Any, services: @autoclosure () -> InjectionContext) throws {
         if let target = value as? any ServiceInjectable {
-            try target.modoraInject(services())
+            let context = services()
+            context.recipient = Swift.type(of: value) is AnyClass ? value as AnyObject : nil
+            defer {
+                context.recipient = nil
+            }
+            try target.modoraInject(context)
         }
     }
 }

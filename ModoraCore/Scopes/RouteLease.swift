@@ -3,7 +3,7 @@ import ObjectiveC
 
 /// 身份绑定只由主执行器变更。析构时不触碰 UIKit，把已提交作用域的标识交给线程安全队列。
 final class RouteLease {
-    private let id: UUID
+    let id: UUID
     private var coordinator: RouteReleaseCoordinator?
     @MainActor
     private static var key: UInt8 = 0

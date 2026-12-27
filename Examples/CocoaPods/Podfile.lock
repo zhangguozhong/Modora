@@ -1,11 +1,11 @@
 PODS:
-  - Modora (0.6.0):
-    - Modora/SwiftUI (= 0.6.0)
-    - Modora/UIKit (= 0.6.0)
-  - Modora/Core (0.6.0)
-  - Modora/SwiftUI (0.6.0):
+  - Modora (0.7.0):
+    - Modora/SwiftUI (= 0.7.0)
+    - Modora/UIKit (= 0.7.0)
+  - Modora/Core (0.7.0)
+  - Modora/SwiftUI (0.7.0):
     - Modora/Core
-  - Modora/UIKit (0.6.0):
+  - Modora/UIKit (0.7.0):
     - Modora/Core
 
 DEPENDENCIES:
@@ -16,7 +16,7 @@ EXTERNAL SOURCES:
     :path: "../.."
 
 SPEC CHECKSUMS:
-  Modora: ed2ed1ec8a4d1c1b8103a3a20f0a34d033798d30
+  Modora: b6f6086f0ca5913392fcb8114365a71ab5cce6c5
 
 PODFILE CHECKSUM: 691437a8fd2a5b37c836295826e4b2c3e44eb976
 

@@ -17,6 +17,12 @@ extension ModoraManager {
     ) -> Result<ModuleUnloadPlan, ModoraError> {
         let impact = dependencies.impact(of: item.id, cascade: policy == .cascade)
         let downstream = impact.modules
+        // 独立页面没有模块实例，不能靠 creationOrder 发现它对提供者的占用。
+        if policy != .cascade, let page = pageScope, page.owner.id != item.id,
+            downstream.contains(page.owner.id)
+        {
+            return .failure(.unloadRejected(module: item.type, consumer: page.owner.type))
+        }
         if policy != .cascade, let client = routeScopes.consumer(of: downstream) {
             return .failure(.unloadRejected(module: item.type, consumer: client.type))
         }
@@ -31,7 +37,7 @@ extension ModoraManager {
         var release = victims
         if policy == .releaseUnused {
             let upstream = dependencies.graph.transitiveProviders(of: victims)
-            let keep = Set(
+            var keep = Set(
                 storage.creationOrder.compactMap { candidate -> ObjectIdentifier? in
                     guard !victims.contains(candidate.id) else {
                         return nil
@@ -40,6 +46,9 @@ extension ModoraManager {
                         ? candidate.id : nil
                 }
             )
+            if let page = pageScope, !victims.contains(page.owner.id) {
+                keep.insert(page.owner.id)
+            }
             release.formUnion(
                 upstream.subtracting(dependencies.graph.transitiveProviders(of: keep))
             )
@@ -52,7 +61,7 @@ extension ModoraManager {
                     release.contains($0.id)
                 },
                 scopes: policy == .cascade ? routeScopes.matching(downstream) : [],
-                exitingPage: impact.exitPage ? pageScope?.owner : nil
+                exitingPage: impact.exitPage ? pageScope?.owner.descriptor : nil
             )
         )
     }

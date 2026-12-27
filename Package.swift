@@ -46,7 +46,7 @@ let package = Package(
             exclude: ["build.sh", "build_plugin.py"]
         ),
         .target(name: "ModoraRegistry", dependencies: ["ModoraMacros"], path: "ModoraRegistry"),
-        // 保留单一核心产品，递归收集独立作用域、路由、操作准备和生命周期实现，宿主无需依赖 UI 适配层。
+        // Core 递归包含事务、模块实例凭据、共享服务和作用域回收。纯 Swift 宿主无需依赖 UI 适配层。
         .target(
             name: "ModoraCore",
             dependencies: ["ModoraRegistry", "ModoraMacros"],

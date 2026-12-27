@@ -42,7 +42,9 @@ final class RouteScopeStore {
     func insert(_ scope: PageScope, id: UUID) {
         scope.resolutionID = id
         entries[id] = scope
-        users[scope.owner.id, default: []].insert(id)
+        if scope.owner.descriptor != nil {
+            users[scope.owner.id, default: []].insert(id)
+        }
         for key in scope.providers {
             users[key, default: []].insert(id)
         }
@@ -58,7 +60,7 @@ final class RouteScopeStore {
         }
     }
 
-    func consumer(of modules: Set<ID>) -> ModuleDescriptor? {
+    func consumer(of modules: Set<ID>) -> PageScope.Owner? {
         for key in modules {
             if let id = users[key]?.first {
                 return entries[id]?.owner
@@ -80,6 +82,53 @@ final class RouteScopeStore {
         return result
     }
 
+    /// 完整批次核对标识集合而非数量。先一次性摘除双向索引，再调用业务清理，
+    /// 让回调重入时看到的始终是新集合。重复到达的旧令牌不会清掉同数量的新组件。
+    func release(_ ids: Set<UUID>) {
+        guard !ids.isEmpty, !entries.isEmpty else {
+            return
+        }
+        if ids.count == entries.count && entries.keys.allSatisfy(ids.contains) {
+            let batch = entries
+            entries = [:]
+            users = [:]
+            for scope in batch.values {
+                scope.resolutionID = nil
+                scope.release()
+            }
+            return
+        }
+        if ids.count == 1, let id = ids.first {
+            remove(id)?.release()
+            return
+        }
+        // 部分释放只遍历命中的组件和依赖。按提供者集中删除，保留同组的外部消费者。
+        var removed: [PageScope] = []
+        var changes: [ID: Set<UUID>] = [:]
+        for id in ids {
+            guard let scope = entries.removeValue(forKey: id) else {
+                continue
+            }
+            scope.resolutionID = nil
+            removed.append(scope)
+            if scope.owner.descriptor != nil {
+                changes[scope.owner.id, default: []].insert(id)
+            }
+            for provider in scope.providers {
+                changes[provider, default: []].insert(id)
+            }
+        }
+        for (provider, released) in changes {
+            users[provider]?.subtract(released)
+            if users[provider]?.isEmpty == true {
+                users[provider] = nil
+            }
+        }
+        for scope in removed {
+            scope.release()
+        }
+    }
+
     /// 先摘除索引，再允许清理回调重入。重复的析构、注销、级联通知均安全忽略。
     func remove(_ id: UUID) -> PageScope? {
         guard let scope = entries.removeValue(forKey: id) else {
@@ -92,7 +141,9 @@ final class RouteScopeStore {
                 users[key] = nil
             }
         }
-        unlink(scope.owner.id)
+        if scope.owner.descriptor != nil {
+            unlink(scope.owner.id)
+        }
         for key in scope.providers {
             unlink(key)
         }

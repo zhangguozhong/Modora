@@ -22,7 +22,8 @@ extension ModoraManager {
         completion: @escaping (EventResult) -> Void
     ) -> UUID {
         let caller = EventExecution.current
-        guard caller?.valid != false else {
+        let source = OperationOrigin.source(in: self)
+        guard acceptsInput else {
             completion(.cancelled)
             return UUID()
         }
@@ -33,17 +34,16 @@ extension ModoraManager {
         ) {
             [weak self] identifier, result in
             self?.events.pending[identifier] = nil
-            if self?.currentActivation?.intent.preparingEventID == identifier {
-                self?.currentActivation?.cancel()
+            if self?.currentOperation?.intent.preparingEventID == identifier {
+                self?.currentOperation?.cancel()
             }
             if let self, self.needsReclamation {
                 EventExecution.$current.withValue(nil) {
                     self.enqueue(.sweep(.routine))
                 }
             }
-            if caller === EventExecution.current {
-                completion(result)
-            } else {
+            // 完成回调必须结算一次，但不得借用执行取消的任务权限重新启动业务。
+            OperationOrigin.$current.withValue(source) {
                 EventExecution.$current.withValue(caller) {
                     completion(result)
                 }
@@ -59,6 +59,9 @@ extension ModoraManager {
     }
 
     public func cancelEvent(_ id: UUID) {
+        guard acceptsInput else {
+            return
+        }
         events.pending[id]?.finish(.cancelled)
     }
 

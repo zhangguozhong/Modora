@@ -10,7 +10,7 @@ public protocol RouteProviding {
 }
 
 /// 注册器只接受类元类型。每种提供者共用一个轻量适配类型，每组只占一条 Mach-O 记录。
-/// 独立路由使用此类型作为依赖图节点，不会创建子应用，也不转发子应用级进入、退出事件。
+/// 只保留旧版描述与卸载标识。执行器直接调用静态方法，不实例化此类或发送模块回调。
 protocol RouteRegistration: ApplicationModule {
     nonisolated static var provider: any RouteProviding.Type {
         get
@@ -43,7 +43,7 @@ public struct RouteContext {
     let services: InjectionContext
     private weak var instance: (any ApplicationModule)?
 
-    init(router: ModuleRouter, services: InjectionContext, module: any ApplicationModule) {
+    init(router: ModuleRouter, services: InjectionContext, module: (any ApplicationModule)?) {
         self.router = router
         self.services = services
         instance = module

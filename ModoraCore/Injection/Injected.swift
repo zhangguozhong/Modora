@@ -37,7 +37,7 @@ public final class Injected<Value> {
         guard storage == nil else {
             throw ModoraError.alreadyBound(Value.self)
         }
-        storage = try context.resolve(Value.self)
+        storage = try context.injectedValue(Value.self)
         lease = context.lease
         try context.onInvalidate { [weak self] in
             self?.lease = nil

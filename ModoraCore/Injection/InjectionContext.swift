@@ -6,6 +6,8 @@ public final class InjectionContext {
     var dependencies = Set<ObjectIdentifier>()
     // 页面通过工厂取得的模块级缓存与入口同寿命，不能在当前页退出时提前撤销依赖边。
     var persistentProviders = Set<ObjectIdentifier>()
+    /// 只有实际绑定延迟属性时，页面才需要在构造结束后继续识别根对象别名。
+    var hasDeferredBinding = false
     // 操作在服务准备完毕后同步执行，禁止临时启动需要异步准备的新模块。
     var executingAction = false
     var preparedValues: [ObjectIdentifier: Any]?
@@ -17,7 +19,18 @@ public final class InjectionContext {
     var lookup: ((Any.Type) throws -> Any)?
     var cleanup: ModuleCleanupActions?
     var contains: ((Any.Type) -> Bool)?
-    var deferred: (@MainActor (Any.Type, @escaping (Any) -> Bool) async throws -> Any)?
+    weak var manager: ModoraManager?
+    /// 仅在自动注入调用栈内有效。嵌套绑定会保存并恢复父对象身份。
+    weak var recipient: AnyObject?
+
+    func injectedValue<T>(_ type: T.Type) throws -> T {
+        let value = try resolve(type)
+        if let recipient, value as AnyObject === recipient {
+            throw ModoraError.circularDependency([Swift.type(of: recipient), type])
+        }
+        return value
+    }
+    var deferred: (@MainActor (Any.Type, LazyDemand, @escaping (Any) -> Bool) async throws -> Any)?
 
     /// 结束同步注入。异步服务只持有独立的弱引用入口，不能再次使用本次解析器。
     func close() {

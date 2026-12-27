@@ -40,10 +40,10 @@ public struct ModuleRouter {
             return
         }
         // 普通页面在构建期允许暂存重定向。独立组件只在 resolve 成功后才允许主动跳转。
-        if manager.currentActivation?.renderingToken == token {
-            manager.currentActivation?.pendingRedirects.append(route)
+        if manager.currentOperation?.renderingToken == token {
+            manager.currentOperation?.pendingRedirects.append(route)
         } else if manager.acceptsRouter(token, generation: generation) {
-            manager.open(route)
+            manager.enqueue(.route(route, self))
         }
     }
 }
@@ -65,7 +65,7 @@ public extension ModuleRouter {
         guard let manager else {
             throw ModoraError.injectionEnded
         }
-        return try await RouteExecutor(manager: manager).requestResult(
+        return try await RouteCoordinator(manager: manager).requestResult(
             route,
             as: type,
             source: self,
@@ -77,7 +77,7 @@ public extension ModuleRouter {
         guard let manager else {
             throw ModoraError.injectionEnded
         }
-        try await RouteExecutor(manager: manager).requestResult(
+        try await RouteCoordinator(manager: manager).requestResult(
             route,
             as: Void.self,
             source: self,

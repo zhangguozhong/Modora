@@ -27,8 +27,8 @@ for project in Examples/*/*.xcodeproj/project.pbxproj; do
 done
 mkdir -p "$distribution/Tests"
 cp -R Tests/RouteModules Tests/route-modules.sh "$distribution/Tests/"
-cp Tests/{UIKitContracts.sh,PluginCache.py,PluginIndex.sh,PluginIncremental.sh,MacroExpansion.sh,MacroExpansion.swift,compare-routes.py,RouteMemory.swift,route-memory.sh,RouteStress.swift,route-stress.sh,RoutePerformance.swift,route-performance.sh,PlainSwift.swift,plain.sh} "$distribution/Tests/"
-cp -R Documentation README.md LICENSE .swift-format "$distribution/"
+cp Tests/{ReleaseBoundaryStress.swift,release-boundary.sh,TransactionStress.swift,TransactionPerformance.swift,transaction-performance.py,ScalePerformance.swift,scale-performance.py,ServicePerformance.swift,service-performance.sh,ScenePerformance.swift,scene-performance.sh,UIKitContracts.sh,PluginCache.py,PluginIndex.sh,PluginIncremental.sh,MacroExpansion.sh,MacroExpansion.swift,compare-routes.py,RouteMemory.swift,route-memory.sh,RouteStress.swift,route-stress.sh,RoutePerformance.swift,route-performance.sh,PlainSwift.swift,plain.sh} "$distribution/Tests/"
+cp -R Documentation README.md README.en.md LICENSE .swift-format "$distribution/"
 cp -R App UITests project.yml "$distribution/"
 mkdir -p "$distribution/ModoraDemo.xcodeproj/xcshareddata/xcschemes"
 cp ModoraDemo.xcodeproj/project.pbxproj "$distribution/ModoraDemo.xcodeproj/"

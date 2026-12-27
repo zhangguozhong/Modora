@@ -146,9 +146,13 @@ enum RouteCodeGenerator {
                     dependencies = ", dependencies: [" + visitor.types.joined(separator: ", ") + "]"
                 }
             }
+            // 仅静态提供者或独立结构体可以省略上下文。子应用实例必须通过上下文取得。
+            let direct = provider && parameters.count == 1
+            let prefix = direct ? "contextFree: " : ""
+            let argumentsList = direct ? "request" : "request, context"
             expressions.append(
                 """
-                ModuleDestination(\(request.type.trimmedDescription).self, owner: \(owner)\(dependencies)) { request, context in
+                ModuleDestination(\(prefix)\(request.type.trimmedDescription).self, owner: \(owner)\(dependencies)) { \(argumentsList) in
                     let validate = ModuleDestination.resultCheck(for: \(request.type.trimmedDescription).self)
                     return validate(\(call))
                 }

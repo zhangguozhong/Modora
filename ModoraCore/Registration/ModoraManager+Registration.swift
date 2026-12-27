@@ -2,15 +2,16 @@ import Foundation
 
 extension ModoraManager {
     // 根据当前启用的入口重建服务与路由索引，同步更新冲突诊断。
-    func rebuildModuleCatalog() {
-        moduleCatalog = ModuleCatalog(
+    func rebuildRegistrationCatalog() {
+        catalog = RegistrationCatalog(
             modules.filter {
                 !disabledModuleIDs.contains($0.id)
             },
             byID: modulesByID,
+            independent: independentServices,
             disabled: disabledModuleIDs
         )
-        configurationIssues = registryIssues + moduleCatalog.issues
+        configurationIssues = registryIssues + catalog.issues
         lastError = configurationIssues.first
     }
 
@@ -20,7 +21,7 @@ extension ModoraManager {
             return
         }
         moduleStates[item.id] = .registered
-        rebuildModuleCatalog()
+        rebuildRegistrationCatalog()
         appendLog(for: item, message: "已启用")
     }
 }

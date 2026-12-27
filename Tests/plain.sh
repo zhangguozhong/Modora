@@ -29,3 +29,17 @@ for mode in "${modes[@]}"; do
     xcrun otool -L "$tmp/plain-$mode" > "$tmp/plain-$mode.libs"
     if grep -q '/SwiftUI.framework/' "$tmp/plain-$mode.libs"; then exit 1; fi
 done
+
+# Swift 6 客户端可以导入以 Swift 5 模式编译的库，无法覆盖核心库自身的并发诊断。
+# 使用同一工具链与本地插件另外生成静态库，让编译器执行完整的数据隔离检查。
+if (( ${v%%.*} >= 6 )); then
+    core_sources=()
+    while IFS= read -r -d "" file; do
+        core_sources+=("$file")
+    done < <(find ModoraCore -name "*.swift" -print0)
+    "$compiler" "${flags[@]}" -swift-version 6 -strict-concurrency=complete \
+        -whole-module-optimization -parse-as-library -module-name ModoraCore \
+        -I "$tmp" -load-plugin-library "$tmp/libModoraMacros.dylib" \
+        -emit-library -static "${core_sources[@]}" -o "$tmp/libModoraCoreStrict.a"
+    echo "PASS: ModoraCore, Swift 6 strict concurrency"
+fi

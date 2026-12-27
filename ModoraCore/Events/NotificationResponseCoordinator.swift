@@ -15,6 +15,18 @@ final class NotificationResponseCoordinator {
         weak var owner: ModoraManager?
         let generation: UUID
         let caller: EventExecution?
+        let source: OperationOrigin?
+        // 即使由另一窗口完成合并请求，也要恢复这一位调用者自己的提交环境。
+        func withOrigin(_ body: () -> Void) {
+            let scene = owner.map {
+                SceneOrigin($0, generation: generation)
+            }
+            SceneOrigin.$current.withValue(scene) {
+                OperationOrigin.$current.withValue(source) {
+                    EventExecution.$current.withValue(caller, operation: body)
+                }
+            }
+        }
         let completion: (EventResult) -> Void
     }
 
@@ -34,7 +46,7 @@ final class NotificationResponseCoordinator {
         completion: @escaping (EventResult) -> Void
     ) {
         let caller = EventExecution.current
-        guard caller?.valid != false else {
+        guard manager.acceptsInput else {
             completion(.cancelled)
             return
         }
@@ -46,6 +58,7 @@ final class NotificationResponseCoordinator {
             owner: manager,
             generation: manager.contextGeneration,
             caller: caller,
+            source: OperationOrigin.source(in: manager),
             completion: completion
         )
         if let existing = pending[identity] {
@@ -64,13 +77,13 @@ final class NotificationResponseCoordinator {
             let candidate = batch.candidates[batch.next]
             batch.next += 1
             guard let manager = candidate.owner, manager.contextGeneration == candidate.generation,
-                candidate.caller?.valid != false,
+                candidate.caller?.valid != false, candidate.source?.revoked != true,
                 !manager.isDisconnected || manager.requestedSceneContext != nil
             else {
                 continue
             }
             let capacity = manager.configuration.notificationHistoryLimit
-            EventExecution.$current.withValue(candidate.caller) {
+            candidate.withOrigin {
                 _ = manager.submit(
                     event,
                     timeout: nil,
@@ -104,7 +117,7 @@ final class NotificationResponseCoordinator {
             }
         }
         for candidate in batch.candidates {
-            EventExecution.$current.withValue(candidate.caller) {
+            candidate.withOrigin {
                 candidate.completion(result)
             }
         }

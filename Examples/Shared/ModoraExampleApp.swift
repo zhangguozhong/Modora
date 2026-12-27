@@ -11,29 +11,38 @@ protocol Greeting: AnyObject {
         get
     }
 }
+/// 同一会话内多次获取同一对象，退出后下一次请求建立新会话缓存。
+@Service(scope: .session)
+@MainActor
+final class GreetingSession {}
+
 struct Welcome: ModuleRoute {}
 struct MakeGreeting: TypedRoute {
     typealias Output = AnyView
+}
+/// 无依赖操作和页面服务操作可以共用一个路由组，均不创建子应用。
+struct ConfirmGreeting: ActionRoute {
+    let receive: @MainActor () -> Void
 }
 struct CheckGreeting: ActionRoute {
     let receive: @MainActor (String) -> Void
 }
 
-// 两套接入示例共用同一份代码。服务提供者仅声明协议，容器在请求到来时创建实例。
-@BizModule
-final class Provider: BizModule, Greeting {
-    static var provides: [Any.Type] {
-        [Greeting.self]
-    }
-    private(set) var text = ""
-    func prepare() async throws {
-        text = "服务已注入"
-    }
+/// 此窗口只组合 Router 与 Service。页面内复用同一份服务，退出时自动失效。
+@Service(Greeting.self, scope: .page)
+@MainActor
+final class Provider: Greeting {
+    let text = "服务已注入"
 }
 
 /// 一个路由组对应一条注册记录，无需创建子应用。页面和模型共享本窗口的服务实例。
 @RouteProvider
 enum WelcomeRoutes {
+    @Route
+    static func confirm(_ request: ConfirmGreeting) {
+        request.receive()
+    }
+
     /// 先注入再擦除类型。AnyView 的最后一份副本释放时结束这次获取的作用域。
     @Route
     static func card(_ request: MakeGreeting, context: RouteContext) throws -> AnyView {
@@ -129,17 +138,19 @@ private struct ExampleRoot: View {
     // 每个 WindowGroup 窗口各自创建并持有管理器。子视图只观察该窗口已注入的导航器。
     @StateObject
     private var modora: ModoraManager = {
+        // 窗口独享导航策略。集成测试另用无窗口管理器验证跨窗口请求不会改变当前页面。
+        let configuration = ModoraConfiguration(navigationTiming: .automatic)
         if ProcessInfo.processInfo.arguments.contains("--default-container") {
-            return ModoraManager()
+            return ModoraManager(configuration: configuration)
         }
-        return ModoraManager(navigator: WindowNavigator())
+        return ModoraManager(configuration: configuration, navigator: WindowNavigator())
     }()
 
     var body: some View {
         VStack(spacing: 24) {
             Text("Modora · SwiftUI")
                 .font(.largeTitle.bold())
-            Text("已发现 \(modora.modules.count) 个模块 · \(modora.instances.count) 个实例")
+            Text("已发现 \(modora.routeProviders.count) 个路由组 · \(modora.instances.count) 个模块实例")
                 .foregroundStyle(.secondary)
             if modora.activeModuleID == nil {
                 Label("页面已卸载", systemImage: "pause.circle")
@@ -181,6 +192,21 @@ private struct ExampleRoot: View {
             do {
                 // 使用独立窗口先执行冷操作，确保没有页面预先准备服务，操作本身不会发布导航。
                 let cold = ModoraManager()
+                let previous = try await cold.service(GreetingSession.self)
+                let cached = try await cold.service(GreetingSession.self)
+                precondition(previous === cached)
+                // 重置由宿主提交。等待旧会话的处理者及清理动作退出后再验证新缓存。
+                cold.resetSession()
+                await cold.waitForCleanup()
+                let current = try await cold.service(GreetingSession.self)
+                precondition(previous !== current)
+                var count = 0
+                try await cold.perform(
+                    ConfirmGreeting {
+                        count += 1
+                    }
+                )
+                precondition(count == 1 && cold.instances.isEmpty)
                 var message: String?
                 try await cold.perform(
                     CheckGreeting {
@@ -193,7 +219,7 @@ private struct ExampleRoot: View {
                 modora.open(Welcome())
                 await modora.waitUntilIdle()
                 let token = modora.presentationID
-                precondition(modora.canOpen(Welcome()))
+                precondition(modora.sceneConnectionState.isConnected && modora.canOpen(Welcome()))
                 let component = try await modora.resolve(MakeGreeting())
                 withExtendedLifetime(component) {
                     precondition(modora.presentationID == token)
@@ -205,7 +231,7 @@ private struct ExampleRoot: View {
             await modora.waitUntilIdle()
             precondition(modora.subApps.isEmpty)
             precondition((modora.currentPage as? GreetingPage)?.sharesService == true)
-            precondition(modora.instances.count == modora.modules.count)
+            precondition(modora.instances.isEmpty && modora.bizModules.isEmpty)
             guard
                 let target = modora.descriptor(for: WelcomeRoutes.self)
             else {

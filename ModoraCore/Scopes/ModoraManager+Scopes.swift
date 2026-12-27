@@ -5,6 +5,7 @@ extension ModoraManager {
         _ result: Any,
         lease: RouteLease,
         router: ModuleRouter,
+        deferred: Bool,
         scope: PageScope
     ) throws -> Any {
         if let value = result as? any RouteScopeRetaining {
@@ -12,41 +13,18 @@ extension ModoraManager {
         }
         if let object = result as? any RouteScopeObject {
             try lease.attach(object)
-            scope.transferRoot(object)
+            scope.transferRoot(object, deferred: deferred)
         } else if Swift.type(of: result) is AnyClass {
-            scope.transferRoot(result as AnyObject)
+            scope.transferRoot(result as AnyObject, deferred: deferred)
         }
         return result
     }
 
     func releaseResolvedScopes(affected: Set<ObjectIdentifier>? = nil) {
-        finishResolvedScopes(routeScopes.matching(affected), retire: affected != nil)
+        finishResolvedScopes(routeScopes.matching(affected))
     }
 
-    func finishResolvedScopes(_ ids: Set<UUID>, retire: Bool = true) {
-        var owners = Set<ObjectIdentifier>()
-        for id in ids {
-            guard let scope = routeScopes.remove(id) else {
-                continue
-            }
-            owners.insert(scope.owner.id)
-            scope.release()
-        }
-        if retire {
-            for id in owners {
-                if let owner = modulesByID[id] {
-                    retireRouteGroup(owner)
-                }
-            }
-        }
+    func finishResolvedScopes(_ ids: Set<UUID>) {
+        routeScopes.release(ids)
     }
-
-    func retireRouteGroup(_ item: ModuleDescriptor) {
-        if item.routeProvider != nil, moduleStates[item.id] == .ready,
-            !routeScopes.protects(item.id)
-        {
-            moduleStates[item.id] = .inactive
-        }
-    }
-
 }

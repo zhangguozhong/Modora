@@ -2,27 +2,30 @@ import Foundation
 
 /// 从可用入口声明建立索引，不初始化模块。重复项会被标记为不可解析，避免链接顺序决定结果。
 @MainActor
-struct ModuleCatalog {
-    enum Provider {
-        case module(ModuleDescriptor)
-        case factory(ModuleDescriptor, ServiceFactory)
-    }
-    var services: [ObjectIdentifier: Provider] = [:]
-    private(set) var routes = RouteTable()
-    var invalidServices = Set<ObjectIdentifier>()
+struct RegistrationCatalog {
+    private(set) var services = ServiceCatalog()
+    private(set) var routes = RouteCatalog()
     var issues: [ModoraError] = []
 
     init(
         _ items: [ModuleDescriptor],
         byID: [ObjectIdentifier: ModuleDescriptor],
+        independent: [ServiceDescriptor],
         disabled: Set<ObjectIdentifier> = []
     ) {
+        for descriptor in independent {
+            services.add(descriptor.factory.type, .factory(descriptor), issues: &issues)
+        }
         for item in items {
             for type in item.type.provides {
-                add(type, .module(item))
+                services.add(type, .module(item), issues: &issues)
             }
             for factory in item.type.factories {
-                add(factory.type, .factory(item, factory))
+                services.add(
+                    factory.type,
+                    .factory(ServiceDescriptor(id: item.id, module: item, factory: factory)),
+                    issues: &issues
+                )
             }
             if let app = item.subApplicationType {
                 add(app.destinations, to: item)
@@ -55,13 +58,4 @@ struct ModuleCatalog {
         routes.add(destinations, to: item, source: source, issues: &issues)
     }
 
-    private mutating func add(_ type: Any.Type, _ provider: Provider) {
-        let key = ObjectIdentifier(type)
-        if services[key] != nil {
-            invalidServices.insert(key)
-            issues.append(.duplicateService(type))
-        } else {
-            services[key] = provider
-        }
-    }
 }

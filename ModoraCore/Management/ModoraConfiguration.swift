@@ -2,6 +2,8 @@
 public struct ModoraConfiguration: Equatable, Sendable {
     /// 一次连续处理允许执行的导航命令总数，防止页面互相重定向。
     public var maximumNavigationHops: Int
+    /// 仅限制页面展示，不影响后台服务、独立解析和操作路由。
+    public var navigationTiming: NavigationTimingPolicy
 
     /// 设为零可禁用返回栈，不影响导航循环保护。
     public var maximumHistoryCount: Int
@@ -24,8 +26,10 @@ public struct ModoraConfiguration: Equatable, Sendable {
         maximumLogCount: Int = 100,
         isLoggingEnabled: Bool = true,
         eventTimeout: Double = 25,
-        notificationHistoryLimit: Int = 128
+        notificationHistoryLimit: Int = 128,
+        navigationTiming: NavigationTimingPolicy = .automatic
     ) {
+        self.navigationTiming = navigationTiming
         self.maximumNavigationHops = maximumNavigationHops
         self.maximumHistoryCount = maximumHistoryCount
         self.maximumLogCount = maximumLogCount
@@ -42,7 +46,8 @@ public struct ModoraConfiguration: Equatable, Sendable {
             maximumLogCount: max(0, maximumLogCount),
             isLoggingEnabled: isLoggingEnabled,
             eventTimeout: eventTimeout,
-            notificationHistoryLimit: max(0, notificationHistoryLimit)
+            notificationHistoryLimit: max(0, notificationHistoryLimit),
+            navigationTiming: navigationTiming
         )
     }
 }

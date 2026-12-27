@@ -3,6 +3,25 @@ import Foundation
 extension ModoraManager {
     /// 主动销毁不禁用注册入口。仍被其他实例使用时必须保留提供者。
     func destroyIfUnused(_ item: ModuleDescriptor) {
+        if let visible = pageScope, visible.owner.id != item.id, visible.providers.contains(item.id)
+        {
+            reportError(.destructionRejected(module: item.type, consumer: visible.owner.type))
+            return
+        }
+        // 独立路由没有模块实例。销毁展示不等同于禁用入口，同组外部组件继续持有自己的租约。
+        if item.routeProvider != nil {
+            if standalonePresentation?.id == item.id {
+                exitModule(item)
+                history.removeAll()
+            } else {
+                history.removeAll {
+                    $0.0.id == item.id
+                }
+            }
+            canGoBack = !history.isEmpty
+            lastError = nil
+            return
+        }
         if let user = routeScopes.consumer(of: [item.id]) {
             reportError(.destructionRejected(module: item.type, consumer: user.type))
             return
@@ -17,8 +36,30 @@ extension ModoraManager {
         }
     }
 
+    /// 先固定依赖逆序，一次性更新创建索引。运行中的事件仍由事件池负责延迟销毁。
+    func releaseBatch(_ ordered: [ModuleDescriptor]) {
+        guard !ordered.isEmpty else {
+            return
+        }
+        if ordered.count == storage.creationOrder.count {
+            storage.creationOrder.removeAll(keepingCapacity: true)
+        } else {
+            let ids = Set(ordered.map(\.id))
+            storage.creationOrder.removeAll {
+                ids.contains($0.id)
+            }
+        }
+        for item in ordered {
+            releaseModuleInstance(item, preservingHistory: true, indexed: false)
+        }
+    }
+
     // 先退出页面、清理资源并发出销毁事件，再移除实例引用。保留历史时，返回操作会重新构造页面。
-    func releaseModuleInstance(_ item: ModuleDescriptor, preservingHistory: Bool = false) {
+    func releaseModuleInstance(
+        _ item: ModuleDescriptor,
+        preservingHistory: Bool = false,
+        indexed: Bool = true
+    ) {
         guard let instance = instances[item.id] else {
             return
         }
@@ -30,29 +71,39 @@ extension ModoraManager {
                 $0.0.id == item.id
             }
         }
-        canGoBack = !history.isEmpty
+        if canGoBack != !history.isEmpty {
+            canGoBack = !history.isEmpty
+        }
+        // 在延迟清理或事件取消之前撤销，避免旧任务向同类型的新实例写入。
+        let retiring = callbackOrigin(item.id)
+        retireOrigin(item.id)
         events.cancel(item.id)
         moduleStates[item.id] = .destroying
         let actions = storage.cleanup.removeValue(forKey: item.id)
         let resources = serviceContainer.modules[item.id]
         events.pool.retire(item.id, graph: dependencies.graph, live: instances) { [weak self] in
-            withExtendedLifetime(resources) {
-                actions?.release()
-                instance.moduleWillDestroy()
-                let detail = instance.handle(.destroy)
-                actions?.invalidate()
-                self?.appendLog(
-                    for: item,
-                    message: ModuleLifecycleEvent.destroy.rawValue
-                        + (detail.isEmpty ? "" : " · " + detail)
-                )
+            // 事件池可能在同类型模块重建后才执行清理。销毁回调不能借用新实例的身份。
+            OperationOrigin.$current.withValue(retiring) {
+                withExtendedLifetime(resources) {
+                    actions?.release()
+                    instance.moduleWillDestroy()
+                    let detail = instance.handle(.destroy)
+                    actions?.invalidate()
+                    self?.appendLog(
+                        for: item,
+                        message: ModuleLifecycleEvent.destroy.rawValue
+                            + (detail.isEmpty ? "" : " · " + detail)
+                    )
+                }
             }
         }
         storage.pinned.remove(item.id)
         reclamationTimer.forget(item.id)
         dependencies.remove(item.id)
-        storage.creationOrder.removeAll {
-            $0.id == item.id
+        if indexed {
+            storage.creationOrder.removeAll {
+                $0.id == item.id
+            }
         }
         serviceContainer.modules[item.id] = nil
         instances[item.id] = nil
@@ -78,32 +129,36 @@ enum ModuleUnloader {
     /// 串行队列保证后续窗口切换不会插入本次释放过程。
     static func apply(_ plan: ModuleUnloadPlan, in manager: ModoraManager) {
         let victims = plan.disabled
-        if let page = plan.exitingPage {
+        // 路由入口不再出现在模块创建序列里，必须单独结束可见页面。
+        if let item = manager.standalonePresentation, victims.contains(item.id) {
+            manager.exitModule(item)
+            manager.history.removeAll()
+        } else if let page = plan.exitingPage {
             manager.exitModule(page)
         }
         if !plan.scopes.isEmpty {
             manager.finishResolvedScopes(plan.scopes)
         }
-        for candidate in plan.releaseOrder {
-            manager.releaseModuleInstance(candidate)
-        }
+        manager.releaseBatch(plan.releaseOrder)
         // 绑定到子应用的路由组禁用时，只移除该组历史，保留子应用其他入口。
         manager.history.removeAll { entry, route in
             if victims.contains(entry.id) {
                 return true
             }
             guard let route,
-                let source = manager.moduleCatalog.routes.sources[
-                    ObjectIdentifier(Swift.type(of: route))
-                ]
+                let source = manager.catalog.routes.source(
+                    for: ObjectIdentifier(Swift.type(of: route))
+                )
             else {
                 return false
             }
             return victims.contains(source)
         }
         manager.canGoBack = !manager.history.isEmpty
-        for (key, provider) in manager.moduleCatalog.services {
-            if case .factory(let owner, _) = provider, victims.contains(owner.id) {
+        for (key, provider) in manager.catalog.services.entries {
+            if case .factory(let descriptor) = provider, let owner = descriptor.module,
+                victims.contains(owner.id)
+            {
                 manager.serviceContainer.application[key] = nil
                 manager.applicationContext.serviceStore.evict(
                     ServiceFactoryKey(owner: owner.id, service: key)
@@ -115,14 +170,16 @@ enum ModuleUnloader {
         for id in victims {
             manager.events.cancel(id)
         }
+        manager.discardNavigation(affectedBy: victims)
         manager.disabledModuleIDs.formUnion(victims)
         for id in victims {
             manager.moduleStates[id] = .disabled
             manager.startupDurations[id] = nil
+            manager.startupMetrics[id] = nil
             if let entry = manager.modulesByID[id] {
                 manager.appendLog(for: entry, message: "已卸载")
             }
         }
-        manager.rebuildModuleCatalog()
+        manager.rebuildRegistrationCatalog()
     }
 }

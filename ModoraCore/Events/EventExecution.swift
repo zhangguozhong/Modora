@@ -8,8 +8,15 @@ final class EventExecution {
     static var current: EventExecution?
     private(set) var valid = true
     var task: Task<Void, Never>?
+    // 单个事件可能并发等待多个懒依赖。撤销权限时先摘除监听器，再通知等待者。
+    var cancellationObservers: [UUID: () -> Void] = [:]
     func revoke(cancel: Bool) {
         valid = false
+        let observers = cancellationObservers
+        cancellationObservers.removeAll()
+        for callback in observers.values {
+            callback()
+        }
         if cancel {
             task?.cancel()
         }

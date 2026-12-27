@@ -62,11 +62,19 @@ private struct ClockOutput {
     var source: any ClockReading
 }
 
+/// 单独引入 Core 即可发现服务，Swift 5 与 Swift 6 客户端共用同一声明。
+@Service(scope: .session)
+@MainActor
+private final class Cache {}
+
 @main
 struct PlainSwift {
     @MainActor
     static func main() async throws {
         let modora = ModoraManager()
+        let cache = try await modora.service(Cache.self)
+        let again = try await modora.service(Cache.self)
+        precondition(cache === again && modora.instances.isEmpty)
         guard let report = modora.descriptor(for: Report.self) else {
             preconditionFailure()
         }
@@ -81,6 +89,10 @@ struct PlainSwift {
         custom.open(report)
         await custom.waitUntilIdle()
         precondition(navigator.value == 42)
+        precondition(
+            custom.sceneConnectionState == .unconnected
+                && custom.sceneActivationState == .unattached
+        )
         custom.resetSession()
         await custom.waitUntilIdle()
         precondition(navigator.value == nil)

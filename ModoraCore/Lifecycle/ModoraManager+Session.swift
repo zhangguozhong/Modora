@@ -28,15 +28,14 @@ extension ModoraManager {
         releaseResolvedScopes()
         history.removeAll()
         canGoBack = false
-        if let current = storage.creationOrder.first(where: {
-            $0.id == activeModuleID
-        }) {
+        if let id = activeModuleID, let current = modulesByID[id] {
             exitModule(current)
         }
-        for item in dependencies.graph.releaseOrder(storage.creationOrder)
-        where scope == .allInstances || item.type.lifetime == .session {
-            releaseModuleInstance(item)
-        }
+        releaseBatch(
+            dependencies.graph.releaseOrder(storage.creationOrder).filter {
+                scope == .allInstances || $0.type.lifetime == .session
+            }
+        )
         serviceContainer.session.removeAll()
         if scope == .allInstances {
             serviceContainer = ServiceContainer()

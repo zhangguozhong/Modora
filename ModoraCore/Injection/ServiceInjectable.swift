@@ -14,6 +14,8 @@ public extension InjectionContext {
             throw ModoraError.injectionEnded
         }
         // 由工厂缓存的嵌套模型不能再强持有父组件租约，否则模型与作用域会互相保活。
+        let previous = recipient
+        recipient = Swift.type(of: value) is AnyClass ? value as AnyObject : nil
         let original = lease
         if original != nil, !cachedChildren.isEmpty,
             cachedChildren.contains(ObjectIdentifier(value as AnyObject))
@@ -21,6 +23,7 @@ public extension InjectionContext {
             lease = nil
         }
         defer {
+            recipient = previous
             lease = original
         }
         try value.modoraInject(self)

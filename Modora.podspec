@@ -1,8 +1,9 @@
 # 支持 Git 标签和本地路径接入，注册层与核心层编译到同一个模块。
 Pod::Spec.new do |s|
   s.name = 'Modora'
-  s.version = '0.6.0'
-  s.summary = 'Typed routes, isolated component lifetimes and dependency injection for Swift.'
+  s.version = '0.7.0'
+  s.summary = 'Composable modules, typed routes and standalone services for Swift.'
+  s.description = 'Session isolation, shared service dependencies, typed navigation and transactional module activation for Swift, UIKit and SwiftUI.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'
   s.license = { :type => 'MIT', :file => 'LICENSE' }

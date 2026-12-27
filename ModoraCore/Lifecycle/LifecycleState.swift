@@ -11,16 +11,22 @@ enum LifecycleChange {
 
 @MainActor
 final class LifecycleState {
-    var scene: SceneContext?
+    var binding = SceneBinding.unconnected
+    var scene: SceneContext? {
+        binding.scene
+    }
+    /// 主线程同步记录最新意图，串行队列仍按提交顺序发送生命周期回调。
+    var requested = SceneBinding.unconnected
+    var requestedPhase = SceneActivationState.unattached
     var phase = SceneActivationState.unattached
     var hasActivated = false
-    var isForeground = false
     var hasLaunched = false
     var protectedData: Bool?
     var snapshot: LifecycleSnapshot {
         LifecycleSnapshot(
             hasLaunched: hasLaunched,
             scene: scene,
+            connectionState: binding.state,
             sceneState: phase,
             isProtectedDataAvailable: protectedData
         )

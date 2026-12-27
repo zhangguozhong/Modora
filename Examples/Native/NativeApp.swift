@@ -27,14 +27,6 @@ final class TitleProvider: BizModule, TitleSource, RemoteNotificationHandling {
     static var provides: [Any.Type] {
         [TitleSource.self]
     }
-    // 展示从页面工厂直接返回根对象。框架移交根对象的所有权，同一页面的其他缓存仍有效。
-    static var factories: [ServiceFactory] {
-        [
-            ServiceFactory(WelcomeCard.self, scope: .page) {
-                WelcomeCard()
-            }
-        ]
-    }
     let title = "Modora · UIKit"
 }
 
@@ -57,6 +49,8 @@ struct MakeCard: TypedRoute {
     typealias Output = any CardDisplaying
 }
 
+// UIKit 同时使用独立页面工厂、模块服务和路由。卡片退出后不再保留页面缓存。
+@Service(scope: .page)
 @Injectable
 final class WelcomeCard: UILabel, CardDisplaying {
     @Injected
@@ -68,9 +62,19 @@ final class WelcomeCard: UILabel, CardDisplaying {
     }
 }
 
+/// 纯操作只接收请求，不分配页面上下文，也不修改当前导航栈。
+struct ConfirmVisit: ActionRoute {
+    let receive: @MainActor () -> Void
+}
+
 /// 无子应用也能注册路由。工厂只负责构造对象，框架在交给导航器前绑定控制器属性。
 @RouteProvider
 enum WelcomeRoutes {
+    @Route
+    static func confirm(_ request: ConfirmVisit) {
+        request.receive()
+    }
+
     @Route
     static func card(_ request: MakeCard, context: RouteContext) throws -> WelcomeCard {
         try context.resolve(WelcomeCard.self)
@@ -190,10 +194,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private let navigator: WindowNavigator? =
         ProcessInfo.processInfo.arguments.contains("--default-container") ? nil : WindowNavigator()
     private lazy var modora: ModoraManager = {
+        // 窗口独享导航策略。集成测试另用无窗口管理器验证跨窗口请求不会改变当前页面。
+        let configuration = ModoraConfiguration(navigationTiming: .automatic)
         if let navigator {
-            return ModoraManager(navigator: navigator)
+            return ModoraManager(configuration: configuration, navigator: navigator)
         }
-        return ModoraManager()
+        return ModoraManager(configuration: configuration)
     }()
 
     private lazy var adapter = ModoraSceneAdapter(modora)
@@ -246,7 +252,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         Task {
             await modora.waitUntilIdle()
             precondition(
-                modora.lifecycleSnapshot.hasLaunched && modora.lifecycleSnapshot.scene != nil
+                modora.lifecycleSnapshot.hasLaunched
+                    && modora.lifecycleSnapshot.connectionState.isConnected
+                    && modora.lifecycleSnapshot.scene?.id == session.persistentIdentifier
             )
             guard let entry = modora.descriptor(for: WelcomeRoutes.self) else {
                 preconditionFailure()
@@ -258,7 +266,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 }
                 return host.children.first
             }
-            precondition(modora.subApps.isEmpty && modora.instances.count == 2)
+            precondition(
+                modora.subApps.isEmpty && modora.instances.count == modora.bizModules.count
+                    && modora.instances[ObjectIdentifier(TitleProvider.self)] != nil
+            )
             precondition(visiblePage() === (modora.currentPage as? UIViewController))
             precondition((visiblePage()?.view as? UILabel)?.text == TitleProvider().title)
             // 外部可直接配置控制器、把业务卡片嵌入自己的布局。resolve 不接管宿主导航栈。
@@ -296,7 +307,38 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func verifyComponents() async throws {
+        // 无需 UIWindowScene 的独立容器也隔离登录会话。宿主可在清理完成后重新启动。
+        let isolated = ModoraManager(types: [TitleProvider.self])
+        let previous = try await isolated.service(TitleSource.self)
+        isolated.resetSession()
+        await isolated.waitForCleanup()
+        let current = try await isolated.service(TitleSource.self)
+        precondition(previous !== current)
+        // 多个外部卡片持有各自租约。批量移除一部分后，剩余组件仍可使用同一窗口的依赖。
+        var cards: [MakeCard.Output] = []
+        for _ in 0..<4 {
+            cards.append(try await modora.resolve(MakeCard()))
+        }
+        cards.removeLast(2)
+        await modora.waitUntilIdle()
+        cards.forEach {
+            $0.refresh()
+        }
+        precondition(
+            cards.allSatisfy {
+                $0.accessibilityLabel != nil
+            }
+        )
+        cards.removeAll()
+        await modora.waitUntilIdle()
         let token = modora.presentationID
+        var calls = 0
+        try await modora.perform(
+            ConfirmVisit {
+                calls += 1
+            }
+        )
+        precondition(calls == 1 && modora.presentationID == token)
         let controller = try await modora.resolve(ShowWelcome())
         // 两次解析拥有独立页面缓存。业务可自行嵌入卡片，宿主导航状态保持不变。
         let card = try await modora.resolve(MakeCard())

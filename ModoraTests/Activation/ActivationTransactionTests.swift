@@ -69,9 +69,9 @@ final class ActivationTransactionTests: XCTestCase {
     @MainActor
     func testSuccessfulTransactionDoesNotEscapeThroughRouter() async {
         let m = ModoraManager(types: [TransactionProvider.self, TransactionPage.self])
-        weak var captured: ModuleActivationTransaction?
+        weak var captured: OperationTransaction?
         TransactionPage.inspect = {
-            captured = m.currentActivation
+            captured = m.currentOperation
             XCTAssertNotNil(captured)
         }
         defer {
@@ -82,7 +82,7 @@ final class ActivationTransactionTests: XCTestCase {
         await m.waitUntilIdle()
         XCTAssertEqual(m.currentPage as? String, "ok")
         XCTAssertNotNil(TransactionPage.router)
-        XCTAssertNil(m.currentActivation)
+        XCTAssertNil(m.currentOperation)
         XCTAssertNil(captured)
     }
 
@@ -100,8 +100,9 @@ final class ActivationTransactionTests: XCTestCase {
         XCTAssertNotNil(m.lastError)
         XCTAssertTrue(m.instances.isEmpty)
         XCTAssertTrue(m.startupDurations.isEmpty)
+        XCTAssertTrue(m.startupMetrics.isEmpty)
         XCTAssertEqual(TransactionProvider.releases, 1)
-        XCTAssertNil(m.currentActivation)
+        XCTAssertNil(m.currentOperation)
         TransactionPage.fail = false
         m.open(m.modules[1])
         await m.waitUntilIdle()
@@ -129,7 +130,7 @@ final class ActivationTransactionTests: XCTestCase {
         withExtendedLifetime(token) {
             XCTAssertTrue(fired)
             XCTAssertEqual(m.moduleStates[id], .registered)
-            XCTAssertNil(m.currentActivation)
+            XCTAssertNil(m.currentOperation)
             XCTAssertTrue(m.instances.isEmpty)
         }
     }

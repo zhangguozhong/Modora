@@ -15,7 +15,7 @@ Modora 是面向 SwiftUI 和 UIKit 的 Swift 模块化架构框架。你可以�
 
 | 能力 | 使用方式 |
 | --- | --- |
-| 自动注册 | 通过 Swift 宏和 Mach-O 元数据发现模块与路由，无需手写注册列表。 |
+| 自动注册 | 通过 Swift 宏和 Mach-O 元数据发现模块、路由和服务，无需手写注册列表。 |
 | 类型安全路由 | 用 `TypedRoute` 声明返回类型，用 `ActionRoute` 声明操作。调用方可分别通过 `open`、`resolve` 和 `perform` 展示页面、获取组件或执行操作。 |
 | 自动依赖注入 | 在页面、组件和 ViewModel 中使用 `@Injected`、`@OptionalInjected` 或 `@LazyInjected`，按需获取服务。 |
 | 模块与子应用 | 用 `@BizModule` 提供服务，用 `@SubApp` 管理子应用的页面入口和生命周期。独立路由只需 `@RouteProvider` 和 `@Route`。 |
@@ -30,7 +30,7 @@ Modora 是面向 SwiftUI 和 UIKit 的 Swift 模块化架构框架。你可以�
 
 ### Swift Package Manager
 
-在 Xcode 中选择 **File → Add Package Dependencies**，输入仓库地址，选择版本 `0.6.0`。
+在 Xcode 中选择 **File → Add Package Dependencies**，输入仓库地址，选择版本 `0.7.0`。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -39,7 +39,7 @@ https://github.com/zhangguozhong/Modora.git
 也可以在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.6.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.7.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -60,7 +60,7 @@ target 'MyApp' do
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit'`，固定版本可写 `pod 'Modora', '0.6.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit'`，固定版本可写 `pod 'Modora', '0.7.0'`。
 
 - 仅配置官方 CDN 无法解析 Modora。若本机已缓存旧索引，请用 `pod repo list` 查看 Leo 源的本地名称，再执行 `pod repo update <本地名称>` 同步该源。
 - 已安装旧版本的项目可在同步索引后执行 `pod update Modora --no-repo-update`，并核对 `Podfile.lock` 中的版本。
@@ -74,6 +74,88 @@ Pod 通过 Xcode 命令行工具和 Python 3 标准库在 Mac 上构建宏插件
 | SwiftUI | ModoraSwiftUI | Modora/SwiftUI | Modora |
 | 纯 UIKit | ModoraUIKit | Modora/UIKit | Modora |
 | 无 UI 业务 | ModoraCore | Modora/Core | Modora |
+
+## 独立服务与能力组合
+
+模块、路由、服务可以单独使用，也可以两两组合或全部启用。三者共用每个窗口的一条命令队列。纯 Swift 工程选择 SwiftPM 的 `ModoraCore` 产品，或在 Podfile 写 `pod 'Modora/Core'` 并使用 `import Modora`。完整接入继续使用 `import Modora`。
+
+| 需要的能力 | 最小声明 |
+| --- | --- |
+| 模块 | `@BizModule`，按需调用 `start` |
+| 路由 | `@RouteProvider` 和 `@Route` |
+| 服务 | `@Service` 或 `ServiceFactory` |
+| 模块与路由 | 子应用的路由方法，或绑定子应用的路由组 |
+| 模块与服务 | 在模块中注入服务，或让模块提供服务 |
+| 路由与服务 | 返回可注入对象，或调用 `RouteContext.resolve` |
+| 三者组合 | 按路由归属激活模块，准备依赖后提交结果 |
+
+无参的顶层 final class 可以使用 `@Service(UserProviding.self, scope: .session)`。直接按具体类注册时省略契约，写 `@Service(scope: .scene)`。默认作用域为 `.session`。构造独立服务不会自动执行模块生命周期。
+
+```swift
+import ModoraCore
+
+protocol UserProviding: AnyObject {}
+
+@Service(UserProviding.self, scope: .session)
+final class UserService: UserProviding {}
+
+@Injectable
+@MainActor
+final class ProfileModel {
+    @Injected var user: any UserProviding
+}
+
+@MainActor
+func makeProfile(in modora: ModoraManager) async throws -> ScopedValue<ProfileModel> {
+    let user = try await modora.service(UserProviding.self)
+    let profile = try await modora.bind(ProfileModel())
+    assert(profile.value.user === user)
+    return profile
+}
+```
+
+需要构造参数时，使用工厂参数解析依赖。框架根据实际请求检测循环和作用域冲突。请勿让工厂从外部捕获更短命的对象，框架无法追踪这些隐式引用。相同契约只注册一次。
+
+```swift
+@MainActor
+func makeManager() -> ModoraManager {
+    let factory = ServiceFactory(ProfileStore.self, scope: .session) { dependencies in
+        ProfileStore(user: try dependencies.resolve(UserProviding.self))
+    }
+    return ModoraManager(services: [factory])
+}
+
+final class ProfileStore {
+    let user: any UserProviding
+
+    init(user: any UserProviding) {
+        self.user = user
+    }
+}
+```
+
+- 在主执行器调用异步入口。不要在 `init` 中读取注入属性，也不要在 `prepare` 内排队等待同一管理器。使用 `service` 直接获取模块提供的实例会像显式启动一样保留它。
+- `.application` 在同一 ApplicationContext 内共享，手动工厂跨窗口共享时应复用同一工厂值。`.scene` 随窗口结束，`.session` 随会话重置，`.transient` 每次新建。`.module` 要求真实模块，`.page` 要求页面、绑定或路由结果上下文。独立路由需要按次缓存时请选择 `.page`。
+- 宿主创建的对象用 `bind` 指定所属窗口。普通值结果若需要保留清理动作，可用 `resolveScoped`，并在使用期间保留返回的 `ScopedValue`。已有 `resolve`、`open` 和 `perform` 调用保持不变。
+- 从 0.6.x 迁移时，`modules` 仍包括路由组描述，`instances` 仅包含真实模块实例。独立服务不加入模块列表。请勿按描述数量推断实例数量。手写 Action 应返回 Void。旧 Any 擦除入口在执行后校验结果，框架不会自动重试外部操作。
+
+### 初始化、回滚与销毁
+
+1. 模块按依赖顺序逐个激活。若订单依赖用户，用户模块先完成 `prepare()`、`moduleDidCreate()`、生命周期同步和创建事件，订单模块再进入 `prepare()`。子应用完成创建后才执行 `home` 或所属路由。构造和注入阶段只适合组装依赖。
+2. 页面新增依赖在展示前完成准备。失败时保留原页面及缓存，按依赖逆序清理本次新增的实例，并丢弃本次回调派生的启动和导航命令。独立用户请求仍会执行。已创建的模块可能收到补偿销毁，业务需要自行处理网络请求或持久化写入等外部副作用。
+3. `@LazyInjected` 允许失败后重试。同一属性的并发访问共享一次加载。取消一个等待者不会取消其他有效请求，最后一个等待者退出时撤销提交权限。工厂不得把对象自身注入它的强持有属性，即使通过协议别名返回也会报 `circularDependency`。
+4. 同一个 `ApplicationContext` 内共享的应用级工厂必须使用一致的传递依赖。手动注册时请复用工厂值。不同窗口若需要不同配置，应分别创建 `ApplicationContext`。不一致时获取服务会抛出 `incompatibleServiceConfiguration`。请在穷举 `ModoraError` 的代码中处理这个新分支。
+5. `service` 在窗口队列内读取已提交的独立缓存。准备期间不能等待同一窗口的服务或路由，跨窗口形成循环等待也会报 `serviceInitializing`。准备结束后，继承任务上下文的子任务可以继续访问有效窗口。脱离原任务的操作需要宿主自行管理取消与来源。
+6. 仅接收请求且没有服务依赖的独立操作会跳过页面分配，仍执行拦截和取消检查。只有操作的直接请求能使用预取值。对当前独立路由调用 `destroyInstance` 会退出该页并清空历史，另行 `resolve` 的组件仍持有各自作用域。禁用入口请调用 `unload`。
+7. `startupDurations` 记录从模块准备到创建事件结束的秒数。用相同的模块标识查询 `startupMetrics` 可以分别查看准备、创建、生命周期同步和总耗时，均不包含页面绘制。
+
+### 会话、卸载和失败恢复
+
+- 无论是否连接 Scene，`resetSession()` 都会让旧会话派生的任务失去向当前管理器提交业务操作的权限。由宿主在新账号认证成功后调用 `startSession()`。需要等待事件处理者和延迟销毁完成时，在容器外部调用 `await modora.waitForCleanup()`。
+- 模块回调中创建的普通 `Task` 继承实例身份。卸载再启用同一类型不会恢复旧实例的权限。销毁和资源清理回调只负责清理。框架无法自动取消 `Task.detached`、网络请求或第三方回调，请在 `context.onRelease` 中取消自己的工作。
+- 同一管理器内，失败事务派生的暂停、启用、卸载、实例销毁、启动及导航请求会被丢弃。事件完成回调仍然结算一次，但不能借回调恢复失败操作。宿主可在激活失败后的 `onDiagnostic` 中发起独立恢复请求。该回调也接收普通日志，请先区分错误并避免无限重试。
+- 跨子应用切换先调用候选页的 `subAppWillEnter()`，通过最终校验后才通知旧页 `subAppWillExit()` 和 `subAppDidExit()`，随后通知新页 `subAppDidEnter()`。取消进入时旧页面继续显示，不收到退出通知。请勿依赖旧页先收到退出意图的顺序。
+- `ApplicationContext.releaseUnusedServices()` 保留活跃窗口直接使用的应用服务及它们通过工厂解析的传递依赖。最后一个窗口释放租约后再次调用，即可清理无人使用的条目。
 
 ## SwiftUI 快速开始
 
@@ -359,6 +441,30 @@ struct RefreshOrders: ActionRoute {
 
 `ServiceFactory` 新增 `.page` 作用域，同一页与其模型共享，重复打开同一路由也重新创建。页面离开、构建回滚、卸载或会话重置时，框架清除页面绑定并执行 `context.onRelease`。模块不能直接注入页面级工厂。原有 `.application`、`.scene`、`.session`、`.module` 和 `.transient` 语义保留。业务自行持有的强引用仍需自行释放。已有项目如果穷举匹配 `ServiceScope` 或 `ModoraError`，请补充 `.page` 或 `.alreadyBound` 分支。
 
+
+## 场景状态与导航时机
+
+每个窗口持有自己的 `ModoraManager`。SwiftUI 在 `WindowGroup` 的稳定根视图使用 `.modoraLifecycle(modora)`，UIKit 在每个 `SceneDelegate` 中持有一个 `ModoraSceneAdapter`。同一窗口只接入一套生命周期来源。
+
+| `sceneConnectionState` | `sceneActivationState` | 默认 `.automatic` | `.whenActive` |
+| --- | --- | --- | --- |
+| `.unconnected` | `.unattached` | 可打开 | 可打开 |
+| `.connected` | `.unattached` 或 `.foregroundInactive` | 可打开 | 等待激活 |
+| `.connected` | `.foregroundActive` | 可打开 | 可打开 |
+| `.connected` | `.background` | 忽略 | 等待激活 |
+| `.disconnected` | `.unattached` | 忽略 | 忽略 |
+
+普通 Swift 项目可以一直保持未连接。需要等到窗口活跃再展示的宿主可在创建管理器时选择策略，业务继续使用原有的 `open` 和 `goBack`。
+
+```swift
+let modora = ModoraManager(
+    configuration: .init(navigationTiming: .whenActive)
+)
+```
+
+- `lifecycleSnapshot.connectionState` 和 `sceneState` 是队列已提交的状态。`canOpen` 表示当前能否尝试展示，退后台或断开时立即收紧。需要等待激活的请求可以直接调用 `open`，用 `canOpen` 提前过滤会丢掉请求。
+- 等待期间只保留最后一个有效导航请求，恢复时重新校验。请使用轻量路由参数。重置、暂停、断开和窗口替换会取消等待。已连接时，后台仍可使用 `resolve` 和 `perform`。
+- 自行桥接时，每次真实连接新建一个 `SceneContext` 并传入 `attachScene`，保存原值，在延迟回调中用 `isCurrentScene` 校验，销毁时调用 `disconnect(ifCurrent:)`。相同会话 ID 可对应多次连接。`connect` 保持按会话 ID 去重。
 
 ## 接入已有导航
 

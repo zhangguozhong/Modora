@@ -6,20 +6,11 @@ public struct SceneContext: Equatable, Sendable {
     public init(id: String = UUID().uuidString) {
         self.id = id
     }
-}
 
-/// 失活可能只是系统弹窗或控制中心，不能把它直接解释为进入后台。
-public enum SceneActivationState: Sendable {
-    case unattached
-    case foregroundInactive
-    case foregroundActive
-    case background
-}
-
-/// 新模块只同步当前状态，不重放历史点击、推送、内存警告等一次性事件。
-public struct LifecycleSnapshot: Sendable {
-    public let hasLaunched: Bool
-    public let scene: SceneContext?
-    public let sceneState: SceneActivationState
-    public let isProtectedDataAvailable: Bool?
+    /// 同一系统会话可多次连接。连接归属按本次创建的凭据校验，业务相等性仍按会话判断。
+    final class Attachment: Sendable {}
+    let attachment = Attachment()
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
+    }
 }

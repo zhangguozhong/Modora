@@ -15,7 +15,7 @@ Modora is a modular architecture framework for SwiftUI and UIKit. Start with a s
 
 | Feature | How it works |
 | --- | --- |
-| Automatic registration | Swift macros and Mach-O metadata let Modora discover modules and routes without a hand-written registration list. |
+| Automatic registration | Swift macros and Mach-O metadata let Modora discover modules, routes and services without a hand-written registration list. |
 | Type-safe routing | Declare the result type with `TypedRoute` and operations with `ActionRoute`. Use `open` to present a screen, `resolve` to get a component, and `perform` to run an action. |
 | Automatic dependency injection | Use `@Injected`, `@OptionalInjected`, or `@LazyInjected` to access services in screens, components, and view models. |
 | Modules and sub-applications | Provide services with `@BizModule` and manage a sub-application’s entry screen and lifecycle with `@SubApp`. Standalone routes need only `@RouteProvider` and `@Route`. |
@@ -30,7 +30,7 @@ Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer
 
 ### Swift Package Manager
 
-In Xcode, choose **File → Add Package Dependencies**, enter the repository URL below, and select version `0.6.0`.
+In Xcode, choose **File → Add Package Dependencies**, enter the repository URL below, and select version `0.7.0`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -39,7 +39,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this entry to `dependencies` in `Package.swift`.
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.6.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.7.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -60,7 +60,7 @@ target 'MyApp' do
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit'`. To pin the version, use `pod 'Modora', '0.6.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit'`. To pin the version, use `pod 'Modora', '0.7.0'`.
 
 - The official CDN alone cannot resolve Modora. If your cached index is out of date, run `pod repo list` to find the local name of the Leo source, then run `pod repo update <local-name>`.
 - To upgrade an existing installation, refresh the index, run `pod update Modora --no-repo-update`, and check the version in `Podfile.lock`.
@@ -74,6 +74,88 @@ The pod builds the macro plugin on your Mac using the Xcode command-line tools a
 | SwiftUI | ModoraSwiftUI | Modora/SwiftUI | Modora |
 | UIKit only | ModoraUIKit | Modora/UIKit | Modora |
 | No UI | ModoraCore | Modora/Core | Modora |
+
+## Standalone services and composition
+
+Use modules, routes and services individually, in pairs or together. They share a single command queue per window. For plain Swift, select the SwiftPM product `ModoraCore`, or add `pod 'Modora/Core'` and use `import Modora`. Full integrations keep using `import Modora`.
+
+| Capabilities | Minimal declaration |
+| --- | --- |
+| Modules | `@BizModule` and an optional call to `start` |
+| Routes | `@RouteProvider` and `@Route` |
+| Services | `@Service` or `ServiceFactory` |
+| Modules and routes | A sub-application’s route methods or a group bound to that sub-application |
+| Modules and services | Inject services into a module or provide services from it |
+| Routes and services | Return an injectable object or call `RouteContext.resolve` |
+| All three | Activate the route owner and prepare dependencies before committing the result |
+
+For a top-level final class with a no-argument initializer, use `@Service(UserProviding.self, scope: .session)`. To register the concrete class itself, omit the contract and write `@Service(scope: .scene)`. The default scope is `.session`. Constructing a standalone service does not trigger module lifecycle callbacks.
+
+```swift
+import ModoraCore
+
+protocol UserProviding: AnyObject {}
+
+@Service(UserProviding.self, scope: .session)
+final class UserService: UserProviding {}
+
+@Injectable
+@MainActor
+final class ProfileModel {
+    @Injected var user: any UserProviding
+}
+
+@MainActor
+func makeProfile(in modora: ModoraManager) async throws -> ScopedValue<ProfileModel> {
+    let user = try await modora.service(UserProviding.self)
+    let profile = try await modora.bind(ProfileModel())
+    assert(profile.value.user === user)
+    return profile
+}
+```
+
+Use a factory for initializer arguments. Resolve dependencies through its parameter so Modora can detect cycles and scope conflicts. Avoid capturing shorter-lived objects from outside the factory. Those references are invisible to the dependency tracker. Register each contract once.
+
+```swift
+@MainActor
+func makeManager() -> ModoraManager {
+    let factory = ServiceFactory(ProfileStore.self, scope: .session) { dependencies in
+        ProfileStore(user: try dependencies.resolve(UserProviding.self))
+    }
+    return ModoraManager(services: [factory])
+}
+
+final class ProfileStore {
+    let user: any UserProviding
+
+    init(user: any UserProviding) {
+        self.user = user
+    }
+}
+```
+
+- Call asynchronous APIs on the main actor. Avoid reading injected properties in `init` or waiting on the same manager’s queue inside `prepare`. Fetching a module instance through `service` retains it like an explicit start.
+- `.application` shares within one ApplicationContext. Reuse the same manual factory value to share it across windows. `.scene` ends on disconnection, `.session` on session reset, and `.transient` creates a new value each time. `.module` requires a real module. `.page` requires a page, binding or route result context. Use `.page` for per-request caching in standalone routes.
+- Use `bind` to associate host-created objects with their window. For plain values with cleanup actions, call `resolveScoped` and retain the returned `ScopedValue` during use. Existing `resolve`, `open` and `perform` calls stay unchanged.
+- When migrating from 0.6.x, `modules` still includes route group descriptors. `instances` contains only real module instances. Standalone services stay outside the module list. Avoid deriving instance counts from descriptor counts. Return Void from handwritten actions. Legacy Any-erased handlers validate results after execution. Modora never retries external actions automatically.
+
+### Initialization, rollback and destruction
+
+1. Modules activate in dependency order. If Orders depends on User, User completes `prepare()`, `moduleDidCreate()`, lifecycle synchronization and its creation event before Orders enters `prepare()`. The sub-application is created before `home` or a bound route runs. Use construction and injection only to assemble dependencies.
+2. Dependencies requested by the screen finish preparing before presentation. On failure, Modora keeps the previous screen and cache, cleans up new instances in reverse dependency order and drops startup and navigation commands issued by the failed callbacks. Independent user requests still run. Created modules can receive compensating destruction callbacks. Business code owns external effects such as network requests and persistent writes.
+3. Failed `@LazyInjected` lookups can be retried. Concurrent readers of one property share a load. Cancelling one waiter preserves other valid requests. When the last waiter leaves, the load loses permission to commit. A factory that injects an object into its own strong property triggers `circularDependency`, including through protocol aliases.
+4. Application factories shared within an `ApplicationContext` must use consistent transitive dependencies. Reuse manual factory values. Give windows separate `ApplicationContext` instances when their configurations differ. Inconsistent lookups throw `incompatibleServiceConfiguration`. Handle this new case in exhaustive switches over `ModoraError`.
+5. `service` reads committed standalone cache entries on the window queue. Waiting for services or routes on the same window during preparation or creating a cross-window wait cycle triggers `serviceInitializing`. Once preparation finishes, child tasks that inherited the context can access a valid window. The host owns cancellation and origin tracking for detached work.
+6. Standalone actions taking only a request and requiring no services skip screen allocation while retaining access and cancellation checks. Only direct action lookups consume prefetched values. Calling `destroyInstance` on a visible standalone route exits the screen and clears history. Separately resolved components retain their own scopes. Call `unload` to disable registration.
+7. `startupDurations` reports seconds from preparation through the end of the creation event. Look up the same module ID in `startupMetrics` for preparation, creation, lifecycle synchronization and total durations. These exclude screen rendering.
+
+### Sessions, unloading and recovery
+
+- With or without a Scene, `resetSession()` prevents tasks from the old session from submitting business operations to the same manager. Call `startSession()` from the host after authentication. To wait for event handlers and deferred destruction, call `await modora.waitForCleanup()` outside the container.
+- A regular `Task` created inside a module callback inherits the instance identity. Re-enabling the same type does not restore permissions to the old instance. Reserve destruction and release callbacks for cleanup. Cancel your own detached tasks, network requests and third-party callbacks in `context.onRelease`.
+- Within one manager, a failed transaction discards derived pause, enable, unload, destroy, start and navigation requests. Event completions still run once, without restoring permission to restart failed work. A host may submit an independent recovery request from `onDiagnostic` after activation fails. This callback also receives ordinary logs, so distinguish errors and avoid retry loops.
+- When switching between sub-applications, the candidate receives `subAppWillEnter()` first. After final validation the old page receives `subAppWillExit()` and `subAppDidExit()`, then the new page receives `subAppDidEnter()`. Cancelling entry leaves the old page visible without exit notifications. Do not rely on the old page receiving advance notice first.
+- `ApplicationContext.releaseUnusedServices()` preserves application services leased by active windows and their transitive dependencies resolved through factories. Call it again after the last window releases its leases to remove unused entries.
 
 ## SwiftUI quick start
 
@@ -359,6 +441,30 @@ Service preparation finishes after screen construction and before presentation. 
 
 The `.page` scope of `ServiceFactory` lets a screen and its models share an instance. Reopening the same route creates a fresh instance. When the screen exits, construction rolls back, a module unloads, or the session resets, Modora clears the screen’s bindings and runs `context.onRelease`. Modules cannot inject page-scoped factories directly. The existing `.application`, `.scene`, `.session`, `.module`, and `.transient` scopes retain their behavior. Release strong references held by your own code. If your project switches exhaustively over `ServiceScope` or `ModoraError`, add cases for `.page` or `.alreadyBound` as appropriate.
 
+
+## Scene state and navigation timing
+
+Give each window its own `ModoraManager`. In SwiftUI, apply `.modoraLifecycle(modora)` to the stable root of each `WindowGroup` window. In UIKit, keep one `ModoraSceneAdapter` per `SceneDelegate`. Use one lifecycle source per window.
+
+| `sceneConnectionState` | `sceneActivationState` | Default `.automatic` | `.whenActive` |
+| --- | --- | --- | --- |
+| `.unconnected` | `.unattached` | Open | Open |
+| `.connected` | `.unattached` or `.foregroundInactive` | Open | Wait for activation |
+| `.connected` | `.foregroundActive` | Open | Open |
+| `.connected` | `.background` | Ignore | Wait for activation |
+| `.disconnected` | `.unattached` | Ignore | Ignore |
+
+Plain Swift clients can stay unconnected. Hosts that require an active window can select the policy at initialization. Business code keeps using `open` and `goBack`.
+
+```swift
+let modora = ModoraManager(
+    configuration: .init(navigationTiming: .whenActive)
+)
+```
+
+- `lifecycleSnapshot.connectionState` and `sceneState` represent committed state. `canOpen` reports immediate eligibility and tightens as soon as backgrounding or disconnection is requested. Call `open` directly to defer a request. Filtering with `canOpen` would discard it.
+- Only the latest eligible navigation request waits. Modora validates it again on activation. Use lightweight route parameters. Reset, pause, disconnection and window replacement cancel the wait. Connected windows can still use `resolve` and `perform` in the background.
+- For custom bridges, create a fresh `SceneContext` on each real connection and pass it to `attachScene`. Keep that value, check `isCurrentScene` for delayed callbacks and use `disconnect(ifCurrent:)` for cleanup. A session ID may span multiple connections. The existing `connect` method deduplicates by session ID.
 
 ## Integrating existing navigation
 

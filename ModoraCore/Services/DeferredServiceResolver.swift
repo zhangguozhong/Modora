@@ -8,23 +8,32 @@ enum DeferredServiceResolver {
     static func request(
         in manager: ModoraManager,
         _ type: Any.Type,
-        owner: ModuleDescriptor,
+        owner: ModuleDescriptor?,
         page: PageScope?,
+        demand: LazyDemand,
         accepts: @escaping (Any) -> Bool
     ) async throws -> Any {
         try Task.checkCancellation()
-        guard let instance = manager.instances[owner.id], EventExecution.current?.valid != false
+        // 独立路由没有模块实例。由页面或外部结果的作用域证明本次绑定仍有效。
+        let instance = owner.flatMap {
+            manager.instances[$0.id]
+        }
+        let independent = (owner == nil || owner?.routeProvider != nil) && page != nil
+        guard (independent || instance != nil), manager.acceptsInput
         else {
             throw ModoraError.injectionEnded
         }
         let generation = manager.contextGeneration
-        let caller = EventExecution.current
-        return try await withCheckedThrowingContinuation { continuation in
+        return try await withMainActorResult { continuation in
             manager.scheduler.submit(
                 .resolveService { [weak manager, weak instance] in
-                    guard let manager, let instance, caller?.valid != false,
+                    guard let manager, demand.active,
                         manager.contextGeneration == generation,
-                        manager.instances[owner.id] === instance,
+                        independent
+                            || (instance != nil
+                                && owner.flatMap({
+                                    manager.instances[$0.id]
+                                }) === instance),
                         page == nil || manager.pageScope === page
                             || manager.routeScopes.contains(page),
                         !manager.isDisconnected
@@ -38,9 +47,10 @@ enum DeferredServiceResolver {
                             type,
                             owner: owner,
                             page: page,
+                            demand: demand,
                             accepts: accepts
                         )
-                        continuation.resume(returning: service)
+                        continuation.resume(returning: MainActorResult(service))
                     } catch {
                         continuation.resume(throwing: error)
                     }
@@ -54,12 +64,20 @@ enum DeferredServiceResolver {
     private static func resolveDeferred(
         in manager: ModoraManager,
         _ type: Any.Type,
-        owner: ModuleDescriptor,
+        owner: ModuleDescriptor?,
         page: PageScope?,
+        demand: LazyDemand,
         accepts: @escaping (Any) -> Bool
     ) async throws -> Any {
-        let transaction = ModuleActivationTransaction(item: owner, intent: .start, manager: manager)
-        manager.currentActivation = transaction
+        guard let root = owner?.id ?? page?.owner.id else {
+            throw ModoraError.injectionEnded
+        }
+        let transaction = OperationTransaction(root: root, intent: .start, manager: manager)
+        demand.transaction = transaction
+        transaction.permitted = {
+            demand.active
+        }
+        manager.currentOperation = transaction
         let services = ServiceResolver.makeContext(
             in: manager,
             for: owner,
@@ -68,27 +86,50 @@ enum DeferredServiceResolver {
         )
         defer {
             services.close()
-            manager.currentActivation = nil
+            manager.currentOperation = nil
         }
-        do {
-            guard let lookup = services.lookup else {
-                throw ModoraError.injectionEnded
+        return try await OperationOrigin.$current.withValue(transaction.origin) {
+            do {
+                guard let lookup = services.lookup else {
+                    throw ModoraError.injectionEnded
+                }
+                let value = try lookup(type)
+                // 先验证声明的服务契约再提交，错误的 provides 不应把无效实例留在窗口中。
+                if let recipient = demand.recipient, value as AnyObject === recipient {
+                    throw ModoraError.circularDependency([Swift.type(of: recipient), type])
+                }
+                guard accepts(value) else {
+                    throw ModoraError.invalidService(type)
+                }
+                try await transaction.prepare(in: manager)
+                try transaction.validate(in: manager)
+                // prepare 可以挂起，创建回调也可能触发重置。提交前再次核实页面身份和弱租约。
+                if let page {
+                    guard
+                        manager.pageScope === page
+                            || (manager.routeScopes.contains(page) && page.lease != nil)
+                    else {
+                        throw ModoraError.injectionEnded
+                    }
+                    for (key, value) in transaction.pageDelta {
+                        if let root = page.externalRoot, value as AnyObject === root {
+                            page.rootKeys.insert(key)
+                        } else {
+                            page.values[key] = value
+                        }
+                    }
+                }
+                if let owner {
+                    manager.dependencies.commitDeferred(services, owner: owner, page: page)
+                } else if let page {
+                    manager.routeScopes.add(services.dependencies, to: page)
+                }
+                transaction.commit(in: manager)
+                return value
+            } catch {
+                transaction.rollback(in: manager)
+                throw error
             }
-            let value = try lookup(type)
-            // 先验证声明的服务契约再提交，错误的 provides 不应把无效实例留在窗口中。
-            guard accepts(value) else {
-                throw ModoraError.invalidService(type)
-            }
-            try await transaction.prepare(in: manager)
-            try transaction.validate(in: manager)
-            manager.dependencies.commitDeferred(services, owner: owner, page: page)
-            manager.applicationContext.serviceStore.commit(
-                manager.serviceContainer.application.values
-            )
-            return value
-        } catch {
-            transaction.rollback(in: manager)
-            throw error
         }
     }
 }

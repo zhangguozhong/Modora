@@ -4,7 +4,9 @@ import SwiftSyntax
 
 // 只分析源文件中可以直接识别的声明和服务请求。扩展、别名等动态关系仍由容器校验。
 // SwiftSyntax 新旧版本访问成员和参数的接口不同，分支只影响语法读取。
-private let registrationMarkers: Set<String> = ["SubApp", "BizModule", "Registered", "RouteProvider"]
+private let registrationMarkers: Set<String> = [
+    "SubApp", "BizModule", "Registered", "RouteProvider", "Service"
+]
 
 final class Uses: SyntaxVisitor {
     var services: [String] = []
@@ -60,11 +62,14 @@ for file in CommandLine.arguments.dropFirst() {
         let group = statement.item.as(StructDeclSyntax.self)
         let enumeration = statement.item.as(EnumDeclSyntax.self)
         guard let attributes = record?.attributes ?? group?.attributes ?? enumeration?.attributes,
-            let members = record?.memberBlock.members ?? group?.memberBlock.members ?? enumeration?.memberBlock.members else {
+            let members = record?.memberBlock.members ?? group?.memberBlock.members
+                ?? enumeration?.memberBlock.members
+        else {
             continue
         }
         #if compiler(<5.10)
-        let name = record?.identifier.text ?? group?.identifier.text ?? enumeration?.identifier.text ?? ""
+        let name =
+            record?.identifier.text ?? group?.identifier.text ?? enumeration?.identifier.text ?? ""
         #else
         let name = record?.name.text ?? group?.name.text ?? enumeration?.name.text ?? ""
         #endif
@@ -81,6 +86,20 @@ for file in CommandLine.arguments.dropFirst() {
         count += 1
         let owner = file + "/" + name
         let uses = Uses(viewMode: .sourceAccurate)
+        // 独立服务与模块工厂共享协议命名空间。只识别语法中明确声明的元类型。
+        for attribute in attributes {
+            guard let macro = attribute.as(AttributeSyntax.self),
+                macro.attributeName.trimmedDescription.split(separator: ".").last == "Service"
+            else { continue }
+            if case .argumentList(let args) = macro.arguments, let first = args.first,
+                first.label == nil,
+                let contract = first.expression.as(MemberAccessExprSyntax.self)?.base
+            {
+                uses.factories.append(contract.trimmedDescription)
+            } else {
+                uses.factories.append(name)
+            }
+        }
         for member in members {
             let decl = member.decl
             #if compiler(<5.10)
@@ -91,14 +110,20 @@ for file in CommandLine.arguments.dropFirst() {
             #if compiler(>=5.10)
             if let method = decl.as(FunctionDeclSyntax.self),
                 method.attributes.contains(where: {
-                    $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(separator: ".").last == "Route"
-                }), let request = method.signature.parameterClause.parameters.first {
+                    $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(
+                        separator: "."
+                    ).last == "Route"
+                }), let request = method.signature.parameterClause.parameters.first
+            {
                 uses.routes.append(request.type.trimmedDescription)
             }
             if let property = decl.as(VariableDeclSyntax.self),
                 property.attributes.contains(where: {
-                    $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(separator: ".").last == "Injected"
-                }), var contract = property.bindings.first?.typeAnnotation?.type.trimmedDescription {
+                    $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(
+                        separator: "."
+                    ).last == "Injected"
+                }), var contract = property.bindings.first?.typeAnnotation?.type.trimmedDescription
+            {
                 if contract.hasPrefix("any ") {
                     contract.removeFirst(4)
                 }

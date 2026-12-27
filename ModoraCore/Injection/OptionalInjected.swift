@@ -19,7 +19,7 @@ public final class OptionalInjected<Value> {
             throw ModoraError.injectionEnded
         }
         if contains(Value.self) || (Value.self == ModuleRouter.self && context.router != nil) {
-            wrappedValue = try context.resolve(Value.self)
+            wrappedValue = try context.injectedValue(Value.self)
         }
         bound = true
         lease = context.lease

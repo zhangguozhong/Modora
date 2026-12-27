@@ -6,6 +6,6 @@ import SwiftSyntaxMacros
 struct ModoraCompilerPlugin: CompilerPlugin {
     let providingMacros: [Macro.Type] = [
         ModoraRegistrationMacro.self, SubAppMacro.self, BizModuleMacro.self,
-        RouteProviderMacro.self, RouteMacro.self, InjectableMacro.self
+        ServiceMacro.self, RouteProviderMacro.self, RouteMacro.self, InjectableMacro.self
     ]
 }

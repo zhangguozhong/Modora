@@ -30,3 +30,9 @@ public macro Route() = #externalMacro(module: "ModoraMacros", type: "RouteMacro"
 @attached(member, names: named(modoraInject))
 @attached(extension, conformances: ServiceInjectable)
 public macro Injectable() = #externalMacro(module: "ModoraMacros", type: "InjectableMacro")
+
+/// 自动注册无参 final class。需要自定义构造器或依赖参数时使用 ServiceFactory。
+@attached(peer, names: prefixed(__modoraEntry_))
+@attached(extension, conformances: ServiceProviding, names: named(modoraFactory))
+public macro Service(_ contract: Any.Type? = nil, scope: ServiceScope = .session) =
+    #externalMacro(module: "ModoraMacros", type: "ServiceMacro")

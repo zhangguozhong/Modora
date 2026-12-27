@@ -11,7 +11,7 @@ enum ReclamationTrigger {
 }
 
 /// 所有修改窗口状态的异步操作经过同一个队列，参数保留提交时的业务语义。
-enum ModuleCommand {
+enum OperationCommand {
     // 以下请求携带等待者。重置只能使它们失效，不能丢弃，否则 continuation 永远不会恢复。
     case resolveService(@MainActor () async -> Void)
     case resolveRoute(@MainActor () async -> Void)
@@ -24,7 +24,7 @@ enum ModuleCommand {
     case start(ModuleDescriptor)
     case prewarm(ModuleDescriptor)
     case open(ModuleDescriptor)
-    case route(any ModuleRoute)
+    case route(any ModuleRoute, ModuleRouter? = nil)
     case back
     case destroy(ModuleDescriptor)
     case reset(ResetScope)

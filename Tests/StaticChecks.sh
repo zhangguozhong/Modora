@@ -2,7 +2,7 @@
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-for pair in "BadGraph:cycle" "Missing:missing" "Duplicate:duplicate"; do
+for pair in "BadGraph:cycle" "Missing:missing" "Duplicate:duplicate" "DuplicateStandalone:duplicate"; do
     name="${pair%:*}"
     expected="${pair#*:}"
     result=$("$1" "Tests/Fixtures/$name.swift.txt" 2>&1) && exit 1

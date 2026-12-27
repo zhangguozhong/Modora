@@ -9,7 +9,15 @@ import ModoraCore
 @MainActor
 public final class ModoraSceneAdapter {
     public let modora: ModoraManager
-    private var connected: String?
+    private weak var windowScene: UIScene?
+    private var connected: SceneContext?
+    /// 同一会话可重新创建 UIScene。旧代理收到延迟回调时不能操作新的窗口。
+    private var isCurrent: Bool {
+        guard let connected else {
+            return false
+        }
+        return modora.isCurrentScene(connected)
+    }
     public init(_ modora: ModoraManager) {
         self.modora = modora
     }
@@ -17,11 +25,16 @@ public final class ModoraSceneAdapter {
     /// 冷启动参数只能消费一次。处理器按需准备，可在窗口尚未活跃时接收业务输入。
     public func connect(_ scene: UIScene, options: UIScene.ConnectionOptions) {
         let id = scene.session.persistentIdentifier
-        guard connected != id else {
+        guard windowScene !== scene || connected == nil else {
             return
         }
-        connected = id
-        modora.connect(SceneContext(id: id))
+        let context = SceneContext(id: id)
+        windowScene = scene
+        connected = context
+        modora.attachScene(context)
+        guard isCurrent else {
+            return
+        }
         open(options.urlContexts)
         for activity in options.userActivities {
             resume(activity)
@@ -41,39 +54,65 @@ public final class ModoraSceneAdapter {
     }
 
     public func disconnect() {
-        connected = nil
-        modora.disconnect()
+        guard let connected else {
+            return
+        }
+        self.connected = nil
+        windowScene = nil
+        modora.disconnect(ifCurrent: connected)
     }
 
     public func open(_ urls: Set<UIOpenURLContext>) {
+        guard isCurrent else {
+            return
+        }
         for context in urls {
             modora.send(.url(context.url))
         }
     }
 
     public func resume(_ activity: NSUserActivity) {
+        guard isCurrent else {
+            return
+        }
         modora.send(.userActivity(activity))
     }
 
     public func shortcut(_ item: UIApplicationShortcutItem, completion: @escaping (Bool) -> Void) {
+        guard isCurrent else {
+            completion(false)
+            return
+        }
         modora.send(.shortcut(item.type, item.userInfo ?? [:])) {
             completion($0 == .handled || $0 == .newData)
         }
     }
 
     public func willEnterForeground() {
+        guard isCurrent else {
+            return
+        }
         modora.transition(to: .foregroundInactive)
     }
 
     public func didBecomeActive() {
+        guard isCurrent else {
+            return
+        }
         modora.transition(to: .foregroundActive)
     }
 
     public func willResignActive() {
+        guard isCurrent else {
+            return
+        }
         modora.transition(to: .foregroundInactive)
     }
 
     public func didEnterBackground() {
+        guard isCurrent else {
+            return
+        }
         modora.transition(to: .background)
     }
 }

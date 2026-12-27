@@ -6,34 +6,33 @@ extension ModoraManager {
         let type = Swift.type(of: route)
         let entry: ModuleDescriptor
         let destination: ModuleDestination
-        switch moduleCatalog.routes.lookup(type) {
+        switch catalog.routes.lookup(type) {
         case .failure(let error):
             reportError(error)
             return
         case .success(let match):
-            (entry, destination) = match
+            entry = match.registration
+            destination = match.destination
         }
         guard !destination.isAction else {
             reportError(.notNavigable(entry.type))
             return
         }
-        if canNavigate {
-            await activate(
-                entry,
-                intent: .present(route: route, navigation: .push),
-                destination: destination
-            )
-        }
+        await activate(
+            entry,
+            intent: .present(route: route, navigation: .push),
+            destination: destination
+        )
     }
 
     /// 路由只弱持有管理器，通过代次和页面令牌识别所属事务，不捕获事务快照。
     func render(
         _ item: ModuleDescriptor,
-        module: any ApplicationModule,
+        module: (any ApplicationModule)?,
         destination: ModuleDestination?,
         route: (any ModuleRoute)?,
         navigation: ActivationIntent.Navigation,
-        transaction: ModuleActivationTransaction
+        transaction: OperationTransaction
     ) async throws {
         let app = module as? any SubApplication
         let epoch = transaction.generation
@@ -79,35 +78,40 @@ extension ModoraManager {
                 if let destination {
                     target = destination
                 } else {
-                    let (owner, historical) = try moduleCatalog.routes.lookup(type).get()
-                    guard owner.id == item.id, !historical.isAction
+                    let historical = try catalog.routes.lookup(type).get()
+                    guard historical.registration.id == item.id, !historical.destination.isAction
                     else {
                         throw ModoraError.routeNotFound(type)
                     }
-                    target = historical
+                    target = historical.destination
                 }
                 do {
-                    next = try RouteBuilder.render(
-                        target,
-                        module: module,
-                        route: route,
-                        router: router,
-                        services: pageServices
-                    )
+                    next = try withModuleCallback(item.id) {
+                        try RouteBuilder.render(
+                            target,
+                            module: module,
+                            route: route,
+                            router: router,
+                            services: pageServices
+                        )
+                    }
                 } catch let error as ModoraError {
                     throw error
                 } catch {
                     throw ModoraError.routeFailed(route: type, underlying: error)
                 }
-                if let source = moduleCatalog.routes.sources[key] {
+                if let source = catalog.routes.source(for: key) {
                     pageServices().dependencies.insert(source)
                 }
                 appendLog(for: item, message: "路由 \(type)")
             } else if let app {
-                next = app.home(router)
+                next = withModuleCallback(item.id) {
+                    app.home(router)
+                }
             } else {
                 throw ModoraError.notNavigable(item.type)
             }
+            try transaction.validate(in: self)
             try RouteBuilder.bind(next, services: pageServices())
         }
         // 页面可能引入模块初始化时尚未请求的服务。等待新增依赖完成 prepare 再发布。
@@ -115,7 +119,7 @@ extension ModoraManager {
             try transaction.validate(in: self)
             try await transaction.prepare(in: self)
         }
-        // publish 入口统一检查代次，保留业务回调前后的校验。
+        try transaction.validate(in: self)
         try publish(
             item,
             app: app,
@@ -129,12 +133,12 @@ extension ModoraManager {
         transaction.renderingToken = nil
         if transaction.isCurrent(in: self) {
             for redirect in transaction.pendingRedirects {
-                open(redirect)
+                enqueue(.route(redirect, router))
             }
         }
     }
 
-    /// 所有 will 回调都允许业务重入。历史、共享服务和新页面只在最终校验后提交。
+    /// willEnter 在提交前确认候选页面，willExit 属于已提交切换的清理阶段。
     func publish(
         _ item: ModuleDescriptor,
         app: (any SubApplication)?,
@@ -143,7 +147,7 @@ extension ModoraManager {
         router: ModuleRouter,
         token: UUID,
         navigation: ActivationIntent.Navigation,
-        transaction: ModuleActivationTransaction
+        transaction: OperationTransaction
     ) throws {
         let prior = presentation
         let previous = prior.flatMap {
@@ -153,14 +157,9 @@ extension ModoraManager {
         let entering = prior?.id != item.id
         try transaction.validate(in: self)
         if entering {
-            if let old = previous {
-                announceExit(old)
-                try transaction.validate(in: self)
-            }
-            app?.subAppWillEnter()
-            try transaction.validate(in: self)
-            if let old = previous {
-                exitModule(old, announce: false)
+            // 候选页面仍可拒绝进入。先验证候选，避免旧页面收到无法撤销的退出通知。
+            withModuleCallback(item.id) {
+                app?.subAppWillEnter()
             }
             try transaction.validate(in: self)
         }
@@ -170,6 +169,18 @@ extension ModoraManager {
         try transaction.validate(in: self)
         // 返回目标已由调度器从历史末尾读取。等页面构建和进入前检查通过再移除记录，
         // 这样路由构建抛错时仍可重试。连续打开同一首页不额外增加返回层级。
+        // 先完成所有可失败的验证。退出旧页以后不再从候选快照回滚历史。
+        transaction.hasCommittedPresentation = true
+        transaction.commit(in: self)
+        if entering, let old = previous {
+            // 退出意图从提交点开始不可回滚，回调中的重置仍由下方代次检查接管。
+            exitModule(old)
+        }
+        guard transaction.generation == contextGeneration else {
+            transaction.candidatePage?.release()
+            transaction.candidatePage = nil
+            return
+        }
         history.commit(
             navigation,
             previous: previous,
@@ -181,12 +192,16 @@ extension ModoraManager {
         if canGoBack != !history.isEmpty {
             canGoBack = !history.isEmpty
         }
-        try transaction.validate(in: self)
-        applicationContext.serviceStore.commit(serviceContainer.application.values)
+        guard transaction.generation == contextGeneration else {
+            transaction.candidatePage?.release()
+            transaction.candidatePage = nil
+            return
+        }
         // 这里先发布给现有容器。随后 subAppDidEnter 仍可能请求登出，注入的导航器会在
         // 命令结束时核对事务代次，过滤掉本次进入期间已经失效的页面。
         dependencies.replacePageScope(transaction.candidatePage)
         transaction.candidatePage = nil
+        standalonePresentation = item.routeProvider == nil ? nil : item
         presentation = ModulePresentation(
             id: item.id,
             route: route,
@@ -209,16 +224,17 @@ extension ModoraManager {
             return
         }
         exitingToken = token
-        (instances[item.id] as? SubApplicationLifecycle)?.subAppWillExit()
+        withModuleCallback(item.id) {
+            (instances[item.id] as? SubApplicationLifecycle)?.subAppWillExit()
+        }
     }
 
     /// 结束当前页面的逻辑展示，模块实例仍可按保留策略继续存在。
-    /// 跨模块切换已提前调用 announceExit，此时传入 false，避免重复触发退出前回调。
-    func exitModule(_ item: ModuleDescriptor, announce: Bool = true) {
-        if announce {
-            announceExit(item)
-        }
+    /// 所有退出均从此处发出意图通知。候选进入失败时不会抵达此处。
+    func exitModule(_ item: ModuleDescriptor) {
+        announceExit(item)
         exitingToken = nil
+        standalonePresentation = nil
         presentation = nil
         dependencies.replacePageScope(nil)
         moduleStates[item.id] = .inactive

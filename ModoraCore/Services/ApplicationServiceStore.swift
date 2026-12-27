@@ -8,7 +8,11 @@ final class ApplicationServiceStore {
 
     /// 以提供者和服务契约共同标识，避免不同注册表中的同名工厂互相覆盖。
     /// 各管理器保留自己的租约；最后一个窗口回滚或卸载时不会误删其他窗口仍使用的对象。
-    func acquire(_ key: ServiceFactoryKey, factory: ServiceFactory) throws -> SharedServiceEntry {
+    func acquire(
+        _ key: ServiceFactoryKey,
+        factory: ServiceFactory,
+        make: () throws -> (Any, SharedDependencies)
+    ) throws -> SharedServiceEntry {
         // 当前事务再次解析由 ServiceContainer 自己的租约命中。别的窗口不得读取未提交对象。
         // resolve 是同步 API，不能在主线程等待另一个窗口 prepare，否则会形成死锁。
         if let old = services[key] {
@@ -19,7 +23,12 @@ final class ApplicationServiceStore {
                 throw ModoraError.serviceInitializing(factory.type)
             }
         }
-        let entry = SharedServiceEntry(try factory.make())
+        let (value, dependencies) = try make()
+        let entry = SharedServiceEntry(
+            value,
+            identity: factory.identity,
+            dependencies: dependencies
+        )
         services[key] = entry
         return entry
     }
@@ -36,15 +45,23 @@ final class ApplicationServiceStore {
         }
     }
 
-    func commit(_ leases: Dictionary<ObjectIdentifier, ServiceLease>.Values) {
-        for lease in leases {
-            lease.entry.committed = true
+    func commit(_ entries: [SharedServiceEntry]) {
+        for entry in entries {
+            entry.committed = true
         }
     }
 
     func releaseUnused() {
+        // 直接租约只能说明窗口读取了哪些根服务。父服务命中共享缓存时不再执行构造器，
+        // 其他窗口未必为其子服务创建本地租约。先合并所有活跃根的传递依赖，再统一清扫。
+        // 只记录注册键，不建立对象间的额外强引用，最后一个根退出后一次即可清空整条链。
+        var live = Set<ServiceFactoryKey>()
+        for (key, entry) in services where entry.inUse {
+            live.insert(key)
+            entry.dependencies.collectApplicationKeys(into: &live)
+        }
         services = services.filter {
-            $0.value.inUse
+            live.contains($0.key)
         }
     }
 }
@@ -54,8 +71,58 @@ struct ServiceFactoryKey: Hashable {
     let service: ObjectIdentifier
 }
 
+/// 仅保存类型、注册身份及作用域，不保存业务闭包。强持有手动工厂的空身份对象，
+/// 防止原窗口关闭后地址被重用。命中已有子服务时也要合并其传递依赖。
+@MainActor
+struct SharedDependencies {
+    private struct Requirement {
+        let type: Any.Type
+        let owner: ObjectIdentifier
+        let scope: ServiceScope
+        let identity: ServiceFactory.Identity
+    }
+    private var requirements: [ObjectIdentifier: Requirement] = [:]
+
+    mutating func append(_ descriptor: ServiceDescriptor, children: SharedDependencies? = nil) {
+        let factory = descriptor.factory
+        requirements[ObjectIdentifier(factory.type)] = Requirement(
+            type: factory.type,
+            owner: descriptor.id,
+            scope: factory.scope,
+            identity: factory.identity
+        )
+        if let children {
+            requirements.merge(children.requirements) { existing, _ in
+                existing
+            }
+        }
+    }
+
+    /// 追踪记录已经展开了所有层级，包括经瞬时工厂间接取得的应用级依赖。
+    func collectApplicationKeys(into keys: inout Set<ServiceFactoryKey>) {
+        for (key, requirement) in requirements where requirement.scope == .application {
+            keys.insert(ServiceFactoryKey(owner: requirement.owner, service: key))
+        }
+    }
+
+    func validate(_ catalog: ServiceCatalog, service: Any.Type) throws {
+        for (key, requirement) in requirements {
+            guard !catalog.conflicts.contains(key),
+                case .factory(let descriptor) = catalog.entries[key],
+                descriptor.id == requirement.owner, descriptor.factory.scope == requirement.scope
+            else {
+                throw ModoraError.incompatibleServiceConfiguration(
+                    service: service,
+                    dependency: requirement.type
+                )
+            }
+        }
+    }
+}
+
 @MainActor
 final class SharedServiceEntry {
+    let dependencies: SharedDependencies
     let value: Any
     private struct Holder {
         weak var lease: ServiceLease?
@@ -73,7 +140,11 @@ final class SharedServiceEntry {
         }
     }
     var committed = false
-    init(_ value: Any) {
+    // 保留手动传入的工厂身份，避免地址被重用后误命中另一套配置。
+    private let identity: ServiceFactory.Identity
+    init(_ value: Any, identity: ServiceFactory.Identity, dependencies: SharedDependencies) {
+        self.dependencies = dependencies
+        self.identity = identity
         self.value = value
     }
 }

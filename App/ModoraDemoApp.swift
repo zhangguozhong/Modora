@@ -43,7 +43,7 @@ final class DemoDelegate: UIResponder, UIApplicationDelegate {
 
 private struct DemoRoot: View {
     @StateObject
-    private var modora = ModoraManager()
+    private var modora = ModoraManager(configuration: .init(navigationTiming: .whenActive))
     @State
     private var waitingForCleanup = false
     var body: some View {
@@ -73,7 +73,8 @@ private struct DemoRoot: View {
                         modora.setPaused(!modora.isPaused)
                     }
                     Button("重置登录会话") {
-                        // 这里模拟重新登录。真实工程应在新账号完成认证后才发出 startSession。
+                        // 宿主显式发起两个有序请求。旧会话的销毁回调不能代替新账号启动业务。
+                        // 此处模拟重新登录，实际项目应在认证成功后再调用 startSession。
                         modora.resetSession()
                         modora.startSession()
                     }
@@ -111,6 +112,10 @@ private struct DemoRoot: View {
             .modoraLifecycle(modora)
     }
 
+    private func milliseconds(_ duration: TimeInterval) -> String {
+        (duration * 1000).formatted(.number.precision(.fractionLength(2)))
+    }
+
     func row(_ item: ModuleDescriptor) -> some View {
         let alive = modora.instances[item.id] != nil
         let disabled = modora.disabledModuleIDs.contains(item.id)
@@ -125,12 +130,13 @@ private struct DemoRoot: View {
                 )
             VStack(alignment: .leading) {
                 Text(item.name).bold()
-                // 只展示当前已创建实例的准备耗时，避免把旧实例的历史值误认为本次导航或首帧耗时。
-                if alive, let duration = modora.startupDurations[item.id] {
-                    Text(
-                        "准备耗时 \((duration * 1000).formatted(.number.precision(.fractionLength(2)))) ms"
-                    )
-                    .font(.caption2).foregroundColor(.secondary)
+                // 按模块身份读取最近一次成功启动的三段时间，避免把页面绘制计入初始化。
+                if alive, let metrics = modora.startupMetrics[item.id] {
+                    Text("启动 \(milliseconds(metrics.totalDuration)) ms")
+                        .font(.caption2).foregroundColor(.secondary)
+                        .accessibilityHint(
+                            "准备 \(milliseconds(metrics.preparationDuration))，创建 \(milliseconds(metrics.creationDuration))，状态同步 \(milliseconds(metrics.lifecycleDuration)) 毫秒"
+                        )
                 }
                 Text(
                     disabled

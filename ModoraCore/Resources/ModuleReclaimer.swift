@@ -5,7 +5,9 @@ extension ModoraManager {
     func processReclamation(_ trigger: ReclamationTrigger) {
         if trigger == .memoryPressure {
             for item in storage.creationOrder.reversed() {
-                (instances[item.id] as? MemoryPressureHandling)?.didReceiveMemoryWarning()
+                withModuleCallback(item.id) {
+                    (instances[item.id] as? MemoryPressureHandling)?.didReceiveMemoryWarning()
+                }
             }
         }
         reclaimUnusedModules(underMemoryPressure: trigger == .memoryPressure)
@@ -41,10 +43,17 @@ extension ModoraManager {
         let now = ProcessInfo.processInfo.systemUptime
         let candidates = ModuleReclaimer.candidates(in: self, pressure: pressure, now: now)
         if !candidates.isEmpty {
-            for item in dependencies.graph.releaseOrder(storage.creationOrder)
-            where candidates.contains(item.id) {
-                releaseModuleInstance(item, preservingHistory: !pressure)
+            // 普通回收保留返回记录，内存压力下集中删除失效历史，避免逐项重复扫描。
+            let order = dependencies.graph.releaseOrder(storage.creationOrder).filter {
+                candidates.contains($0.id)
             }
+            if pressure {
+                history.removeAll {
+                    candidates.contains($0.0.id)
+                }
+                canGoBack = !history.isEmpty
+            }
+            releaseBatch(order)
         }
         reclamationTimer.schedule(after: now) { [weak self] in
             self?.enqueue(.sweep(.routine))
@@ -61,6 +70,9 @@ enum ModuleReclaimer {
         now: TimeInterval
     ) -> Set<ObjectIdentifier> {
         var keep = Set<ObjectIdentifier>()
+        if let page = manager.pageScope {
+            keep.insert(page.owner.id)
+        }
         var candidates = Set<ObjectIdentifier>()
         for item in manager.storage.creationOrder {
             let id = item.id

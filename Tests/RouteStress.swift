@@ -87,7 +87,15 @@ struct PressureTest {
             await m.waitUntilIdle()
         } while released < size && now() - opened < 30_000_000_000
         let end = now()
-        precondition(released == size && m.instances.count == 2)
+        precondition(
+            released == size && m.instances[ObjectIdentifier(Provider.self)] != nil
+                && m.instances.keys.allSatisfy { id in
+                    id == ObjectIdentifier(Provider.self)
+                        || m.routeProviders.contains {
+                            $0.id == id
+                        }
+                }
+        )
         print(Double(opened - start) / Double(opens), Double(end - opened))
     }
 }
