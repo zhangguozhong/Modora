@@ -1,15 +1,28 @@
 # Modora
 
-Modora 是一个 Swift 模块管理框架。用 `@BizModule` 声明服务，用 `@SubApp` 声明带页面入口的子应用。框架通过 Swift 宏和 Mach-O 元数据自动发现类型，按需创建实例，并管理依赖、路由和生命周期。
+[![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-F05138)](Package.swift)
+[![iOS 15+](https://img.shields.io/badge/iOS-15%2B-007AFF)](#安装)
+[![macOS 12+](https://img.shields.io/badge/macOS-12%2B-555555)](#安装)
+[![Swift Package Manager](https://img.shields.io/badge/SPM-supported-2E7D32)](#swift-package-manager)
+[![CocoaPods via Leo Specs](https://img.shields.io/badge/CocoaPods-Leo%20Specs-CC0000)](#cocoapods)
+[![MIT License](https://img.shields.io/badge/License-MIT-2563EB)](LICENSE)
 
-- **SwiftUI 与 UIKit** 共用同一套业务协议。纯 UIKit 工程可只引入 UIKit 适配层。
-- **类型安全的服务与路由** 通过协议解析依赖，通过 Swift 类型传递路由参数。
-- **多窗口** 每个 Scene 持有独立管理器，分别管理页面、导航和模块实例。
-- **资源释放** 支持按需预热、卸载和重新启用。卸载释放受管理的实例，已编译的代码仍保留在应用中。
+Modora 是面向 SwiftUI 和 UIKit 的 Swift 模块化架构框架。你可以从一个独立路由或服务开始，也可以将一组页面和业务逻辑组织成有独立生命周期的子应用。纯 Swift 项目可单独引入 `ModoraCore`。
+
+## 框架能力概览
+
+| 能力 | 使用方式 |
+| --- | --- |
+| 自动注册 | 通过 Swift 宏和 Mach-O 元数据发现模块与路由，无需手写注册列表。 |
+| 类型安全路由 | 用 `TypedRoute` 声明返回类型，用 `ActionRoute` 声明操作。调用方可分别通过 `open`、`resolve` 和 `perform` 展示页面、获取组件或执行操作。 |
+| 自动依赖注入 | 在页面、组件和 ViewModel 中使用 `@Injected`、`@OptionalInjected` 或 `@LazyInjected`，按需获取服务。 |
+| 模块与子应用 | 用 `@BizModule` 提供服务，用 `@SubApp` 管理子应用的页面入口和生命周期。独立路由只需 `@RouteProvider` 和 `@Route`。 |
+| 多窗口隔离 | 每个 Scene 使用独立的 `ModoraManager`，分别管理导航历史、模块实例和组件作用域。 |
+| 动态卸载 | 按依赖关系安全卸载或级联卸载模块，之后可重新启用。卸载释放受管理的实例，已编译的代码仍保留在应用中。 |
+| 自动资源回收 | 独立组件的最后一个外部引用释放后，框架清理对应作用域，并按保留策略回收闲置模块。 |
+| SwiftUI 与 UIKit | 使用内置容器，或通过 [ModuleNavigator](#接入已有导航) 接入已有导航。参见 [SwiftUI 与 UIKit 示例](#运行-demo)。 |
 
 ## 安装
-
-从 `0.6.0` 起，使用 `@RouteProvider` 和 `@Route` 即可声明独立路由，无需创建子应用。页面、组件与 ViewModel 可以使用自动服务注入。已有项目可以继续通过 [ModuleNavigator](#接入已有导航) 接入现有导航。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
