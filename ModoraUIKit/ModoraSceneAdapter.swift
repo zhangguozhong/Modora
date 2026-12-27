@@ -1,9 +1,7 @@
 #if canImport(UIKit)
 import UIKit
 import UserNotifications
-#if !MODORA_COCOAPODS
 import ModoraCore
-#endif
 
 /// 由每个 SceneDelegate 持有一个适配器。场景标识取自真实会话，禁止用全局 keyWindow 猜测目标。
 @MainActor

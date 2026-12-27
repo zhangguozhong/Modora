@@ -2,18 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# 从本地 Pod 规范取得分发名，避免压缩包、根目录与入口模块发生分歧。
-specs=(*.podspec)
-[[ ${#specs[@]} -eq 1 && -f "${specs[0]}" ]] || exit 1
-name="${specs[0]%.podspec}"
-output="$PWD/$name.zip"
+# 入口和六个基础 Pod 各有一份规范。沿用直接编译测试中的模块清单，
+# 缺少任一目录或规范时让 cp 直接失败，避免发出只能在源码树内使用的压缩包。
+source Tests/modules.sh
+name=Modora
+specs=("$name.podspec" "${modora_modules[@]/%/.podspec}")
+output="${1:-$PWD/$name.zip}"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 distribution="$stage/$name"
 mkdir -p "$distribution/Tools" "$distribution/Examples"
 # 仅打包可复用源码和构建清单。排除本机依赖锁、工作区缓存和示例构建产物。
-cp -R ModoraMacros ModoraRegistry ModoraCore ModoraSwiftUI ModoraUIKit "$name" "${specs[0]}" ModoraTests Package.swift "$distribution/"
-cp Tools/check-product.py Tools/CheckGraph.swift Tools/check.sh "$distribution/Tools/"
+cp -R ModoraMacros "${modora_modules[@]}" ModoraSwiftUI ModoraUIKit "$name" "${specs[@]}" ModoraTests Package.swift "$distribution/"
+cp Tools/check-spm.py Tools/check-pods.py Tools/check-product.py Tools/CheckGraph.swift Tools/check.sh "$distribution/Tools/"
 cp -R Examples/Shared Examples/Native Examples/verify.sh "$distribution/Examples/"
 for project in Examples/*/*.xcodeproj/project.pbxproj; do
     projectDir=$(dirname "$project")
@@ -26,10 +27,18 @@ for project in Examples/*/*.xcodeproj/project.pbxproj; do
     fi
 done
 mkdir -p "$distribution/Tests"
-cp -R Tests/RouteModules Tests/route-modules.sh "$distribution/Tests/"
-cp Tests/{ReleaseBoundaryStress.swift,release-boundary.sh,TransactionStress.swift,TransactionPerformance.swift,transaction-performance.py,ScalePerformance.swift,scale-performance.py,ServicePerformance.swift,service-performance.sh,ScenePerformance.swift,scene-performance.sh,UIKitContracts.sh,PluginCache.py,PluginIndex.sh,PluginIncremental.sh,MacroExpansion.sh,MacroExpansion.swift,compare-routes.py,RouteMemory.swift,route-memory.sh,RouteStress.swift,route-stress.sh,RoutePerformance.swift,route-performance.sh,PlainSwift.swift,plain.sh} "$distribution/Tests/"
+# 测试与脚本成对列出，避免把开发机的历史 CSV、临时源码和旧报告打进分发包。
+cp -R Tests/Linkage Tests/core-contracts.sh Tests/linkage.sh Tests/Combination.swift Tests/modules.sh Tests/RouteModules Tests/route-modules.sh \
+    Tests/{PlainSwift.swift,plain.sh,UIKitContracts.sh,PluginCache.py,PluginIndex.sh,PluginIncremental.sh} \
+    Tests/{MacroExpansion.sh,MacroExpansion.swift,EntryStress.swift,EntryScene.swift,ReleaseBoundaryStress.swift,release-boundary.sh} \
+    Tests/{TransactionStress.swift,TransactionPerformance.swift,transaction-performance.py} \
+    Tests/{ScalePerformance.swift,scale-performance.py,ServicePerformance.swift,service-performance.sh} \
+    Tests/{ScenePerformance.swift,scene-performance.sh,RouteMemory.swift,route-memory.sh} \
+    Tests/{RouteStress.swift,route-stress.sh,RoutePerformance.swift,route-performance.sh,compare-routes.py} \
+    "$distribution/Tests/"
 cp -R Documentation README.md README.en.md LICENSE .swift-format "$distribution/"
-cp -R App UITests project.yml "$distribution/"
+cp -R Tests/Fixtures Tests/{StaticChecks.sh,Verify.swift,Archive.swift,Regression.swift,BadRecord.swift} "$distribution/Tests/"
+cp -R App UITests project.yml verify.sh verify-ios.sh "$distribution/"
 mkdir -p "$distribution/ModoraDemo.xcodeproj/xcshareddata/xcschemes"
 cp ModoraDemo.xcodeproj/project.pbxproj "$distribution/ModoraDemo.xcodeproj/"
 cp ModoraDemo.xcodeproj/xcshareddata/xcschemes/*.xcscheme "$distribution/ModoraDemo.xcodeproj/xcshareddata/xcschemes/"

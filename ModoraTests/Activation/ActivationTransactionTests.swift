@@ -1,6 +1,9 @@
 import Combine
 import XCTest
 @testable import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 
 private enum ActivationFailure: Error {
     case rejected

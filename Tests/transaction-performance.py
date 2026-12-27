@@ -16,9 +16,7 @@ COLUMNS = {
 
 def compile_probe(product, source, binary):
     subprocess.run([
-        "xcrun", "swiftc", "-parse-as-library", "-O", "-whole-module-optimization",
-        "-load-plugin-library", product / "libModoraMacros.dylib",
-        "-I", product, "-L", product, "-lModoraCore", "-lModoraRegistry",
+        "bash", ROOT / "modules.sh", product,
         ROOT / source, "-o", binary,
     ], check=True)
 

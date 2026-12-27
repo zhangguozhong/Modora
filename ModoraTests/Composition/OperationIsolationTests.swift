@@ -1,5 +1,8 @@
 import Foundation
 import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 import XCTest
 
 /// 同一窗口中，创建时派生的命令与外部命令可以指向同一个目标，必须按来源区分。

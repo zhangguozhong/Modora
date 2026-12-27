@@ -1,5 +1,11 @@
 import Foundation
+#if MODORA_LEGACY_CORE
 import ModoraCore
+#else
+import ModoraModule
+import ModoraRouter
+import ModoraService
+#endif
 
 /// 测试脚本为每个索引生成独立标记类型。模块、应用服务都以真实 Swift 类型注册。
 private final class Box<Tag> {}

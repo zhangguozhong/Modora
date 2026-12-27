@@ -1,12 +1,12 @@
 import Foundation
 
 /// 回调可同步重入，也可创建继承任务局部值的子任务。只记录窗口身份与代次，不延长管理器生命周期。
-struct SceneOrigin: Sendable {
+package struct SceneOrigin: Sendable {
     @TaskLocal
-    static var current: SceneOrigin?
-    let owner: ObjectIdentifier
-    let generation: UUID?
-    init(_ manager: ModoraManager, generation: UUID?) {
+    package static var current: SceneOrigin?
+    package let owner: ObjectIdentifier
+    package let generation: UUID?
+    package init(_ manager: ModoraManager, generation: UUID?) {
         owner = ObjectIdentifier(manager)
         self.generation = generation
     }
@@ -14,7 +14,7 @@ struct SceneOrigin: Sendable {
 
 extension ModoraManager {
     /// 失效回调仍须完成清理，但不得向下一窗口写入请求。
-    var acceptsInput: Bool {
+    package var acceptsInput: Bool {
         guard EventExecution.current?.valid != false,
             OperationOrigin.source(in: self)?.revoked != true
         else {

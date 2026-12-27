@@ -1,6 +1,8 @@
-import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 
-// 无 UI 客户端只依赖核心库。Swift 6 客户端需显式声明业务隔离域。
+// 无 UI 客户端组合模块、路由、服务三个功能库。Swift 6 客户端需显式声明业务隔离域。
 @MainActor
 protocol ClockReading: AnyObject {
     var value: Int {
@@ -62,7 +64,7 @@ private struct ClockOutput {
     var source: any ClockReading
 }
 
-/// 单独引入 Core 即可发现服务，Swift 5 与 Swift 6 客户端共用同一声明。
+/// 通过 ModoraService 声明独立服务，Swift 5 与 Swift 6 客户端共用同一声明。
 @Service(scope: .session)
 @MainActor
 private final class Cache {}
@@ -103,6 +105,6 @@ struct PlainSwift {
         modora.open(ReadClock())
         await modora.waitUntilIdle()
         precondition((modora.currentPage as? ClockOutput)?.source.value == 42)
-        print("PASS: ModoraCore, plain Swift")
+        print("PASS: ModoraModule + ModoraRouter + ModoraService, plain Swift")
     }
 }

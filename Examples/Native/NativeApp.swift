@@ -1,4 +1,7 @@
+// 每个场景的管理器从同一份类型记录装配能力，实例和路由目录由窗口分别持有。
 import UIKit
+// 示例使用同一份业务代码验证两个 UIKit 入口。两者都导出模块、路由和服务，
+// 不需要额外导入 SwiftUI 或分别声明三个功能依赖。
 #if MODORA_NATIVE_PACKAGE
 import ModoraUIKit
 #else

@@ -1,12 +1,12 @@
 import Foundation
 
 extension ModoraManager {
-    func reportError(_ error: ModoraError) {
+    package func reportError(_ error: ModoraError) {
         lastError = error
         onDiagnostic?(error.localizedDescription)
     }
 
-    func appendLog(for item: ModuleDescriptor, message: @autoclosure () -> String) {
+    package func appendLog(for item: ModuleDescriptor, message: @autoclosure () -> String) {
         guard configuration.isLoggingEnabled else {
             return
         }

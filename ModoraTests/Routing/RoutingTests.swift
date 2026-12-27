@@ -1,6 +1,9 @@
 import SwiftUI
 import XCTest
 import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 
 private struct Jump: ModuleRoute {}
 

@@ -1,47 +1,6 @@
 import Foundation
 
 extension ModoraManager {
-    /// 创建事件额外返回创建回调结束的时间点，避免其他高频生命周期事件也读取时钟。
-    @discardableResult
-    func dispatchLifecycleEvent(_ event: ModuleLifecycleEvent, to item: ModuleDescriptor) -> UInt64?
-    {
-        guard let instance = instances[item.id] else {
-            return nil
-        }
-        return withModuleCallback(item.id) {
-            var created: UInt64?
-            switch event {
-            case .create:
-                // 创建、同步和事件回调都可以同步切换会话。旧代次不能继续向后分发。
-                let operation = currentOperation
-                instance.moduleDidCreate()
-                created = DispatchTime.now().uptimeNanoseconds
-                guard operation?.isCurrent(in: self) != false else {
-                    return nil
-                }
-                instance.synchronizeLifecycle(lifecycle.snapshot)
-                guard operation?.isCurrent(in: self) != false else {
-                    return nil
-                }
-            case .destroy: instance.moduleWillDestroy()
-            case .enter: (instance as? SubApplicationLifecycle)?.subAppDidEnter()
-            case .exit: (instance as? SubApplicationLifecycle)?.subAppDidExit()
-            case .foreground, .background: break
-            }
-            let detail = instance.handle(event)
-            appendLog(for: item, message: event.rawValue + (detail.isEmpty ? "" : " · " + detail))
-            return created
-        }
-    }
-
-    /// 只预热一次性策略，已禁用的模块必须显式启用后才能再次启动。
-    func prewarm(_ policy: ModuleLaunchPolicy) {
-        for item in activationCandidates
-        where item.type.launchPolicy == policy && !disabledModuleIDs.contains(item.id) {
-            enqueue(.prewarm(item))
-        }
-    }
-
     func receive(_ change: LifecycleChange) {
         enqueue(.lifecycle(change, contextGeneration))
     }
@@ -100,14 +59,6 @@ extension ModoraManager {
         transition(to: .unattached)
     }
 
-    func notifyTermination() {
-        for item in storage.creationOrder.reversed() {
-            withModuleCallback(item.id) {
-                (instances[item.id] as? ApplicationLifecycle)?.applicationWillTerminate()
-            }
-        }
-    }
-
     /// 适配层必须保存 connect 时的原始值。相同会话标识的新对象不能代替原连接。
     public func isCurrentScene(_ scene: SceneContext) -> Bool {
         requestedSceneContext?.attachment === scene.attachment
@@ -122,20 +73,6 @@ extension ModoraManager {
         disconnect()
     }
 
-    /// 在同一条命令中完成预热，避免连接后立刻断开时遗留启动命令重新创建实例。
-    func prewarmScene(_ policy: ModuleLaunchPolicy, generation: UUID) async {
-        guard generation == contextGeneration else {
-            return
-        }
-        for item in activationCandidates
-        where item.type.launchPolicy == policy && !disabledModuleIDs.contains(item.id) {
-            guard generation == contextGeneration else {
-                return
-            }
-            await activate(item, intent: .prewarm)
-        }
-    }
-
     func apply(_ change: LifecycleChange, generation: UUID) async {
         switch change {
         case .launched:
@@ -143,28 +80,12 @@ extension ModoraManager {
                 return
             }
             lifecycle.hasLaunched = true
-            for item in storage.creationOrder {
-                withModuleCallback(item.id) {
-                    (instances[item.id] as? ApplicationLifecycle)?.applicationDidFinishLaunching()
-                }
-            }
+            moduleOperations?.broadcast(.launched)
         case .protectedData(let available):
             lifecycle.protectedData = available
-            for item in storage.creationOrder {
-                withModuleCallback(item.id) {
-                    (instances[item.id] as? ProtectedDataHandling)?
-                        .protectedDataAvailabilityChanged(
-                            available
-                        )
-                }
-            }
+            moduleOperations?.broadcast(.protectedData(available))
         case .timeChanged:
-            for item in storage.creationOrder {
-                withModuleCallback(item.id) {
-                    (instances[item.id] as? SignificantTimeChangeHandling)?
-                        .significantTimeDidChange()
-                }
-            }
+            moduleOperations?.broadcast(.timeChanged)
         case .connect(let scene):
             guard lifecycle.scene?.attachment !== scene.attachment else {
                 return
@@ -175,12 +96,8 @@ extension ModoraManager {
                 }
             }
             lifecycle.binding = .connected(scene)
-            for item in storage.creationOrder {
-                withModuleCallback(item.id) {
-                    (instances[item.id] as? SceneLifecycle)?.sceneDidConnect(scene)
-                }
-            }
-            await prewarmScene(.sceneConnection, generation: generation)
+            moduleOperations?.broadcast(.connected(scene))
+            await moduleOperations?.prewarmScene(.sceneConnection, generation: generation)
         case .phase(let next):
             guard lifecycle.scene != nil else {
                 return
@@ -195,59 +112,42 @@ extension ModoraManager {
                 lifecycle.hasActivated = false
             }
             if old == .foregroundActive {
-                for item in storage.creationOrder.reversed() {
-                    withModuleCallback(item.id) {
-                        (instances[item.id] as? SceneLifecycle)?.sceneWillResignActive()
-                    }
-                }
+                moduleOperations?.broadcast(.resignActive)
             }
             if next == .unattached {
-                for item in storage.creationOrder.reversed() {
-                    withModuleCallback(item.id) {
-                        (instances[item.id] as? SceneLifecycle)?.sceneDidDisconnect()
-                    }
-                }
+                moduleOperations?.broadcast(.disconnect)
                 // 清理先于模块销毁，确保回调仍能使用当前窗口的服务。直接替换场景也经过此处。
-                if !routeScopes.isEmpty {
+                if !resourceScopes.isEmpty {
                     releaseResolvedScopes()
                 }
                 if let item = standalonePresentation {
-                    exitModule(item)
+                    presentationOperations?.exitModule(item)
                 }
                 // 断开只释放当前窗口的运行资源，持久化恢复数据由宿主在丢弃会话时处理。
                 if !storage.creationOrder.isEmpty {
-                    releaseBatch(dependencies.graph.releaseOrder(storage.creationOrder))
+                    moduleOperations?.releaseBatch(
+                        dependencies.graph.releaseOrder(storage.creationOrder)
+                    )
                 }
-                serviceContainer = ServiceContainer()
+                serviceCache = nil
                 history.removeAll()
                 if canGoBack {
                     canGoBack = false
                 }
             } else if next == .background {
-                for item in storage.creationOrder.reversed() {
-                    withModuleCallback(item.id) {
-                        (instances[item.id] as? SceneLifecycle)?.sceneDidEnterBackground()
-                    }
-                    dispatchLifecycleEvent(.background, to: item)
-                }
+                moduleOperations?.broadcast(.background)
             } else {
                 if !old.isForeground {
-                    for item in storage.creationOrder {
-                        withModuleCallback(item.id) {
-                            (instances[item.id] as? SceneLifecycle)?.sceneWillEnterForeground()
-                        }
-                        dispatchLifecycleEvent(.foreground, to: item)
-                    }
+                    moduleOperations?.broadcast(.foreground)
                 }
                 if next == .foregroundActive {
-                    for item in storage.creationOrder {
-                        withModuleCallback(item.id) {
-                            (instances[item.id] as? SceneLifecycle)?.sceneDidBecomeActive()
-                        }
-                    }
+                    moduleOperations?.broadcast(.active)
                     if !lifecycle.hasActivated {
                         lifecycle.hasActivated = true
-                        await prewarmScene(.firstActivation, generation: generation)
+                        await moduleOperations?.prewarmScene(
+                            .firstActivation,
+                            generation: generation
+                        )
                     }
                     // 在当前激活命令末尾恢复，避免旧请求排在后续的新点击之后。
                     if canNavigate, let pending = pendingNavigation {

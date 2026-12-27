@@ -8,26 +8,22 @@ public final class ApplicationContext {
     public init() {}
     public private(set) var hasLaunched = false
     public private(set) var isProtectedDataAvailable: Bool?
-    lazy var responses = NotificationResponseCoordinator()
+    /// 多窗口共用一份通知响应历史，具体去重策略由模块包按需创建。
+    package var responseCoordinator: AnyObject?
     private var terminated = false
     private var registered = Set<ObjectIdentifier>()
     private let managers = WeakManagerStore()
     private var monitor: MemoryPressureObserver?
     // 由上下文拥有，禁止跨账号或独立宿主共享未提交对象。
-    let serviceStore = ApplicationServiceStore()
+    package var sharedCache: (any SharedCache)?
 
-    func attach(_ manager: ModoraManager) {
+    package func attach(_ manager: ModoraManager) {
         managers.add(manager)
         if monitor == nil {
             monitor = MemoryPressureObserver { [weak self] in
                 self?.memoryWarning()
             }
         }
-    }
-
-    /// 应用主动停止且所有窗口释放后，可清理不再使用的进程级缓存。
-    public func releaseUnusedServices() {
-        serviceStore.releaseUnused()
     }
 
     public func registerLaunchTasks(in manager: ModoraManager) {
@@ -40,7 +36,7 @@ public final class ApplicationContext {
             else {
                 continue
             }
-            task.registerAtLaunch()
+            manager.moduleOperations?.registerLaunchTask(task)
         }
     }
 
@@ -54,7 +50,7 @@ public final class ApplicationContext {
         for target in managers.allObjects {
             target.receive(.launched)
         }
-        manager.prewarm(.applicationLaunch)
+        manager.moduleOperations?.prewarm(.applicationLaunch)
     }
 
     public func willTerminate() {
@@ -64,7 +60,7 @@ public final class ApplicationContext {
         terminated = true
         // 系统可能立即停止进程，不能依赖队列稍后执行，也不能依赖一定收到本事件。
         for manager in managers.allObjects {
-            manager.notifyTermination()
+            manager.moduleOperations?.notifyTermination()
         }
     }
 

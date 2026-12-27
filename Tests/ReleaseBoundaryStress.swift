@@ -1,5 +1,10 @@
 import Foundation
+#if MODORA_LEGACY_CORE
 import ModoraCore
+#else
+import ModoraModule
+import ModoraService
+#endif
 
 /// 三层应用级对象用于验证共享父对象在原始窗口离开后仍能保护最底层缓存。
 private final class Leaf {}

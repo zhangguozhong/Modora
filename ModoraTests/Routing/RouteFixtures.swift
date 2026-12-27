@@ -1,5 +1,8 @@
 import Foundation
 import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 import XCTest
 
 struct DetailRequest: ModuleRoute {

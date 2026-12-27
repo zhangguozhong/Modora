@@ -1,5 +1,8 @@
 import XCTest
 import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 
 // 宿主定义同名业务类型时，仍须正确调用子应用的注入、生命周期和页面方法。
 private struct Event {}

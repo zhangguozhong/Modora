@@ -1,5 +1,8 @@
 import XCTest
 import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 
 @SubApp
 final class Independent: SubApplication {}

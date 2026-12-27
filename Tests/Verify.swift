@@ -1,5 +1,7 @@
 import SwiftUI
-import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 
 @Registered
 final class NonApp {}
@@ -98,7 +100,10 @@ struct Verify {
                 String($0.split(separator: " ")[1])
             } == ["Wallet", "Radio", "Notes"]
         )
-        weak var first = modora.instances[notes.id]
+        // 保留弱引用，既验证重开时复用原实例，又避免测试自身干扰销毁。
+        let firstInstance = { [weak first = modora.instances[notes.id]] in
+            first
+        }
         modora.open(notes)
         await modora.waitUntilIdle()
         precondition(
@@ -118,7 +123,7 @@ struct Verify {
         modora.open(NoteDraft(title: "Test"))
         await modora.waitUntilIdle()
         precondition(
-            modora.activeModuleID == notes.id && modora.instances[notes.id] === first
+            modora.activeModuleID == notes.id && modora.instances[notes.id] === firstInstance()
                 && modora.currentPage != nil
         )
         modora.open(Unknown())
@@ -148,7 +153,9 @@ struct Verify {
         precondition(modora.lastError != nil && modora.instances.count == 3)
         modora.destroyAllInstances()
         await modora.waitUntilIdle()
-        precondition(first == nil && modora.instances.isEmpty && modora.currentPage == nil)
+        precondition(
+            firstInstance() == nil && modora.instances.isEmpty && modora.currentPage == nil
+        )
         let destroyed = modora.logs.reversed().filter {
             $0.hasSuffix("销毁")
         }

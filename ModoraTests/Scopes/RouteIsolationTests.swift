@@ -1,5 +1,8 @@
 import Foundation
 @testable import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 import XCTest
 import Combine
 
@@ -431,8 +434,8 @@ extension RouteIsolationTests {
             m.disconnect()
             await m.waitUntilIdle()
             XCTAssertEqual(ids.count, 40)
-            XCTAssertTrue(m.routeScopes.isEmpty)
-            XCTAssertFalse(m.routeScopes.protects(ObjectIdentifier(Backend.self)))
+            XCTAssertTrue(m.resourceScopes.isEmpty)
+            XCTAssertFalse(m.resourceScopes.protects(ObjectIdentifier(Backend.self)))
             XCTAssertTrue(m.dependencies.graph.providers.isEmpty)
             XCTAssertTrue(m.dependencies.graph.consumers.isEmpty)
             XCTAssertTrue(try held.$api.value().ready)

@@ -1,9 +1,9 @@
 import Foundation
 
 /// 仅在当前窗口的同一条命令内有效。计划只持有描述与标识，不延长组件或服务寿命。
-struct ModuleUnloadPlan {
-    let disabled: Set<ModuleDescriptor.ID>
-    let releaseOrder: [ModuleDescriptor]
+package struct ModuleUnloadPlan {
+    package let disabled: Set<ModuleDescriptor.ID>
+    package let releaseOrder: [ModuleDescriptor]
     let scopes: Set<UUID>
     let exitingPage: ModuleDescriptor?
 }
@@ -23,7 +23,7 @@ extension ModoraManager {
         {
             return .failure(.unloadRejected(module: item.type, consumer: page.owner.type))
         }
-        if policy != .cascade, let client = routeScopes.consumer(of: downstream) {
+        if policy != .cascade, let client = resourceScopes.consumer(of: downstream) {
             return .failure(.unloadRejected(module: item.type, consumer: client.type))
         }
         if policy != .cascade,
@@ -60,9 +60,18 @@ extension ModoraManager {
                 releaseOrder: dependencies.graph.releaseOrder(storage.creationOrder).filter {
                     release.contains($0.id)
                 },
-                scopes: policy == .cascade ? routeScopes.matching(downstream) : [],
+                scopes: policy == .cascade ? resourceScopes.matching(downstream) : [],
                 exitingPage: impact.exitPage ? pageScope?.owner.descriptor : nil
             )
         )
+    }
+}
+
+extension ModoraManager {
+    package func isProtectedFromReclamation(_ item: ModuleDescriptor) -> Bool {
+        item.id == activeModuleID || storage.pinned.contains(item.id)
+            || item.type.retentionPolicy == .permanent
+            || eventState?.isBusy(item.id) == true
+            || (!resourceScopes.isEmpty && resourceScopes.protects(item.id))
     }
 }

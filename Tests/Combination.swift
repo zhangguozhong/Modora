@@ -1,0 +1,150 @@
+// 每个客户端仅链接所选产品。使用真实注册记录，避免手工传入类型掩盖宏或链接器问题。
+#if WITH_MODULE
+import ModoraModule
+
+@BizModule
+@MainActor
+final class ProbeDependency: BizModule {
+    static var provides: [Any.Type] {
+        [ProbeDependency.self]
+    }
+}
+
+@SubApp
+@MainActor
+final class ProbeApp: SubApplication, SubApplicationEntryValidating {
+    static var validations = 0
+    func validateEntry() async throws {
+        Self.validations += 1
+    }
+
+    #if WITH_SERVICE
+    @Injected
+    var service: ProbeService
+    #endif
+
+    // 单独引入 Module 也要能沿旧版 provides 声明创建上游实例。
+    func inject(_ context: InjectionContext) throws {
+        _ = try context.resolve(ProbeDependency.self)
+    }
+
+    func home(_ router: ModuleRouter) -> String {
+        "home"
+    }
+}
+#endif
+
+#if WITH_SERVICE
+import ModoraService
+
+@Service
+@MainActor
+final class ProbeService {}
+#endif
+
+#if WITH_ROUTER
+import ModoraRouter
+
+struct ProbeRequest: TypedRoute {
+    typealias Output = String
+}
+
+enum ProbeFailure: Error {
+    case expected
+}
+
+struct ProbeAction: ActionRoute {
+    let reject: Bool
+    let release: @MainActor () -> Void
+}
+
+@RouteProvider
+enum ProbeRoutes {
+    @Route
+    static func show(_ request: ProbeRequest, context: RouteContext) throws -> String {
+        #if WITH_SERVICE
+        _ = try context.resolve(ProbeService.self)
+        #endif
+        return "route"
+    }
+
+    @Route
+    static func act(_ request: ProbeAction, context: RouteContext) throws {
+        try context.onRelease(request.release)
+        if request.reject {
+            throw ProbeFailure.expected
+        }
+    }
+}
+#endif
+
+@main
+struct Client {
+    @MainActor
+    static func main() async throws {
+        let manager = ModoraManager()
+        precondition(manager.configurationIssues.isEmpty)
+        #if WITH_SERVICE
+        let original = try await manager.service(ProbeService.self)
+        let same = try await manager.service(ProbeService.self)
+        precondition(original === same)
+        #endif
+        #if WITH_MODULE
+        guard let home = manager.descriptor(for: ProbeApp.self) else {
+            fatalError("未发现子应用")
+        }
+        ProbeApp.validations = 0
+        manager.open(home)
+        await manager.waitUntilIdle()
+        precondition(manager.currentPage as? String == "home")
+        precondition(ProbeApp.validations == 1)
+        precondition(manager.instances[ObjectIdentifier(ProbeDependency.self)] != nil)
+        #if WITH_SERVICE
+        precondition((manager.instances[home.id] as? ProbeApp)?.service === original)
+        #endif
+        #endif
+        #if WITH_ROUTER
+        let route = ProbeRequest()
+        precondition(manager.canOpen(route))
+        // 操作失败只撤销本次作用域，已有展示令牌保持不变，下一条操作仍可提交。
+        let prior = manager.presentationID
+        var releases = 0
+        for reject in [true, false] {
+            do {
+                try await manager.perform(
+                    ProbeAction(reject: reject) {
+                        releases += 1
+                    }
+                )
+                precondition(!reject)
+            } catch ModoraError.routeFailed(_, let error) {
+                precondition(reject && error is ProbeFailure)
+            }
+        }
+        precondition(releases == 2 && manager.presentationID == prior)
+        let result = try await manager.resolve(route)
+        precondition(result == "route")
+        manager.open(route)
+        await manager.waitUntilIdle()
+        precondition(manager.currentPage as? String == result)
+        #if WITH_MODULE
+        manager.goBack()
+        await manager.waitUntilIdle()
+        precondition(ProbeApp.validations == 2)
+        precondition(manager.currentPage as? String == "home")
+        #endif
+        #endif
+        manager.resetSession()
+        await manager.waitUntilIdle()
+        #if WITH_MODULE || WITH_ROUTER
+        precondition(manager.currentPage == nil)
+        #endif
+        precondition(manager.instances.isEmpty)
+        #if WITH_SERVICE
+        manager.startSession()
+        await manager.waitUntilIdle()
+        let fresh = try await manager.service(ProbeService.self)
+        precondition(fresh !== original)
+        #endif
+    }
+}

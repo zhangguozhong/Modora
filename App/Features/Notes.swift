@@ -1,8 +1,9 @@
-import ModoraCore
+import ModoraModule
+import ModoraRouter
 import SwiftUI
 
 @SubApp
-final class Notes: SubApplication, ObservableObject {
+final class Notes: SubApplication, SubApplicationEntryValidating, ObservableObject {
     static let icon = "note.text"
     static var destinations: [ModuleDestination] {
         [
@@ -26,6 +27,15 @@ final class Notes: SubApplication, ObservableObject {
 
     func inject(_ services: InjectionContext) throws {
         player = try services.resolve(NowPlaying.self)
+    }
+
+    /// 跨应用打开或返回时先确认音频来源已经注入。拒绝时原页面保持可用，
+    /// 正式的访问计数仍在 enter 事件中更新，同一子应用内换页不会重复校验。
+    func validateEntry() async throws {
+        try Task.checkCancellation()
+        guard player != nil else {
+            throw ModoraError.missingService(module: Self.self, service: NowPlaying.self)
+        }
     }
 
     func home(_ router: ModuleRouter) -> AnyView {

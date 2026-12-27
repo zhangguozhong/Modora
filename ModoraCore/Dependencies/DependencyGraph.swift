@@ -1,9 +1,9 @@
 /// 记录真实注入关系。工厂声明者可能晚于消费者创建，甚至没有实例。
 /// 模块边和工厂边都需要参与反向查找，不能只按创建顺序逆序销毁。
-struct DependencyGraph {
-    typealias ID = ModuleDescriptor.ID
-    private(set) var providers: [ID: Set<ID>] = [:]
-    private(set) var consumers: [ID: Set<ID>] = [:]
+package struct DependencyGraph {
+    package typealias ID = ModuleDescriptor.ID
+    package private(set) var providers: [ID: Set<ID>] = [:]
+    package private(set) var consumers: [ID: Set<ID>] = [:]
 
     mutating func record(_ id: ID, dependencies: Set<ID>) {
         remove(id)
@@ -14,7 +14,7 @@ struct DependencyGraph {
     }
 
     /// 只移除当前消费者的出边。没有实例的工厂仍可能被其他消费者使用。
-    mutating func remove(_ id: ID) {
+    package mutating func remove(_ id: ID) {
         for provider in providers.removeValue(forKey: id) ?? [] {
             consumers[provider]?.remove(id)
             if consumers[provider]?.isEmpty == true {
@@ -24,11 +24,11 @@ struct DependencyGraph {
     }
 
     /// 结果包含起点自身。保留集合沿提供者方向扩展，级联卸载沿使用者方向扩展。
-    func transitiveProviders(of roots: Set<ID>) -> Set<ID> {
+    package func transitiveProviders(of roots: Set<ID>) -> Set<ID> {
         reachable(from: roots, along: providers)
     }
 
-    func transitiveConsumers(of roots: Set<ID>) -> Set<ID> {
+    package func transitiveConsumers(of roots: Set<ID>) -> Set<ID> {
         reachable(from: roots, along: consumers)
     }
 
@@ -45,7 +45,7 @@ struct DependencyGraph {
 
     /// 先访问所有存活的消费者，再释放提供者。显式栈避免长链递归。
     /// 纯工厂环不要求递归构造，允许存在。组内按逆创建顺序稳定打破环，组外仍需先释放消费者。
-    func releaseOrder(_ live: [ModuleDescriptor]) -> [ModuleDescriptor] {
+    package func releaseOrder(_ live: [ModuleDescriptor]) -> [ModuleDescriptor] {
         guard !consumers.isEmpty else {
             return live.reversed()
         }

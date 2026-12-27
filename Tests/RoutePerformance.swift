@@ -1,5 +1,11 @@
 import Foundation
+#if MODORA_LEGACY_CORE
 import ModoraCore
+#else
+import ModoraModule
+import ModoraRouter
+import ModoraService
+#endif
 
 // 同一可执行入口比较旧式手动注入、宏注入和独立路由。关闭日志和历史，避免字符串及截断干扰。
 @MainActor

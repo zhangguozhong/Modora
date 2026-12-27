@@ -3,14 +3,14 @@
 # 可复用 route-performance.sh 输出目录下的 after，脚本不做网络解析。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source Tests/modules.sh
 mkdir -p .work
 out=$(mktemp -d "$PWD/.work/memory.XXXXXX")
 echo "Results: $out"
 for name in before after; do
     if [[ "$name" == before ]]; then dir=$1; else dir=$2; fi
     dir=$(cd "$dir" && pwd)
-    xcrun swiftc -O -whole-module-optimization -parse-as-library -I "$dir" -L "$dir" \
-        -load-plugin-library "$dir/libModoraMacros.dylib" -lModoraCore -lModoraRegistry \
+    modora_compile_probe "$dir" \
         Tests/RouteMemory.swift -o "$out/$name"
 done
 python3 - "$out" "${3:-5}" "${4:-4}" <<'PY'

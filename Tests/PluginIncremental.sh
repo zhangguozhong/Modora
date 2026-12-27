@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
-cp -R App ModoraCore ModoraMacros ModoraRegistry ModoraSwiftUI ModoraUIKit Tools UITests project.yml "$workspace/"
+source Tests/modules.sh
+cp -R App "${modora_modules[@]}" ModoraMacros ModoraSwiftUI ModoraUIKit Tools UITests project.yml "$workspace/"
 cd "$workspace"
 xcodegen generate
 

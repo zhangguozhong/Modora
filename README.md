@@ -9,7 +9,7 @@
 [![CocoaPods via Leo Specs](https://img.shields.io/badge/CocoaPods-Leo%20Specs-CC0000)](#cocoapods)
 [![MIT License](https://img.shields.io/badge/License-MIT-2563EB)](LICENSE)
 
-Modora 是面向 SwiftUI 和 UIKit 的 Swift 模块化架构框架。你可以从一个独立路由或服务开始，也可以将一组页面和业务逻辑组织成有独立生命周期的子应用。纯 Swift 项目可单独引入 `ModoraCore`。
+Modora 是面向 SwiftUI 和 UIKit 的 Swift 模块化架构框架。你可以从一个独立路由或服务开始，也可以将一组页面和业务逻辑组织成有独立生命周期的子应用。纯 Swift 项目可按需选择模块、路由和服务。
 
 ## 框架能力概览
 
@@ -30,23 +30,23 @@ Modora 是面向 SwiftUI 和 UIKit 的 Swift 模块化架构框架。你可以�
 
 ### Swift Package Manager
 
-在 Xcode 中选择 **File → Add Package Dependencies**，输入仓库地址，选择版本 `0.7.0`。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `0.8.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
 ```
 
-也可以在 `Package.swift` 的 `dependencies` 中添加
+也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.7.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.8.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
 
 ### CocoaPods
 
-Modora 通过 [Leo 公共 Specs 索引](https://github.com/zhangguozhong/leo-podspecs) 分发。首次接入时在 Podfile 顶部添加该源，保留官方 CDN 以解析其他依赖。在应用 target 内直接声明 `pod 'Modora'`。
+Modora 通过 [Leo Specs 索引](https://github.com/zhangguozhong/leo-podspecs) 分发。请在 Podfile 中保留所需的公共源，并添加 Leo Specs。使用本地源码时，参考[完整接入 Podfile](Examples/CocoaPods/Podfile) 或 [UIKit Podfile](Examples/UIKit/Podfile)，将入口和依赖的 `:path` 指向同一份源码。
 
 ```ruby
 source 'https://github.com/zhangguozhong/leo-podspecs.git'
@@ -56,11 +56,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora'
+  pod 'Modora', '0.8.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit'`，固定版本可写 `pod 'Modora', '0.7.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '0.8.0'`。
+
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '0.8.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+
+```ruby
+pod 'Modora', '0.8.0', :subspecs => %w[Module Router Service]
+```
+
+在 Swift 文件中分别导入需要的模块。
+
+```swift
+import ModoraModule
+import ModoraRouter
+import ModoraService
+```
 
 - 仅配置官方 CDN 无法解析 Modora。若本机已缓存旧索引，请用 `pod repo list` 查看 Leo 源的本地名称，再执行 `pod repo update <本地名称>` 同步该源。
 - 已安装旧版本的项目可在同步索引后执行 `pod update Modora --no-repo-update`，并核对 `Podfile.lock` 中的版本。
@@ -68,31 +82,57 @@ end
 
 Pod 通过 Xcode 命令行工具和 Python 3 标准库在 Mac 上构建宏插件。请保留 `OTHER_SWIFT_FLAGS` 与 `OTHER_LDFLAGS` 的 `$(inherited)` 设置。插件仅用于编译，不需要嵌入 App。
 
+只接入服务时，在应用 target 中使用下面的本地声明。请按 Podfile 所在位置修改相对路径，Swift 代码中导入 `ModoraService`。
+
+```ruby
+modora_path = '../Modora'
+%w[ModoraRegistry ModoraCore ModoraService].each do |name|
+  pod name, :path => modora_path
+end
+pod 'Modora/Service', :path => modora_path
+```
+
 | 用途 | SwiftPM 产品及 import | CocoaPods 子规格 | Pod import |
 | --- | --- | --- | --- |
 | SwiftUI 和 UIKit | Modora | Modora | Modora |
 | SwiftUI | ModoraSwiftUI | Modora/SwiftUI | Modora |
 | 纯 UIKit | ModoraUIKit | Modora/UIKit | Modora |
-| 无 UI 业务 | ModoraCore | Modora/Core | Modora |
+| 模块生命周期 | ModoraModule | Modora/Module | ModoraModule |
+| 路由 | ModoraRouter | Modora/Router | ModoraRouter |
+| 服务注入 | ModoraService | Modora/Service | ModoraService |
+| 管理器与共享契约 | ModoraCore | Modora/Core | ModoraCore |
 
 ## 独立服务与能力组合
 
-模块、路由、服务可以单独使用，也可以两两组合或全部启用。三者共用每个窗口的一条命令队列。纯 Swift 工程选择 SwiftPM 的 `ModoraCore` 产品，或在 Podfile 写 `pod 'Modora/Core'` 并使用 `import Modora`。完整接入继续使用 `import Modora`。
+**从 0.7.x 迁移**　`ModoraCore` 现在提供管理器与共享契约。原来只依赖 `ModoraCore` 或 `Modora/Core` 的项目，请按需添加功能产品或子规格，并改为导入对应的 Swift 模块。例如只需路由和服务时，SwiftPM 选择 `ModoraRouter` 和 `ModoraService`，CocoaPods 选择 `Modora/Router` 和 `Modora/Service`。两种方式都使用以下导入。
+
+```swift
+import ModoraRouter
+import ModoraService
+```
+
+无 UI 项目若需全部三项功能，再添加并导入 `ModoraModule`。完整入口和两个 UI 入口已导出全部三项功能，原有导入保持不变。升级后请重新编译所有使用方。同一窗口的功能仍共用一个 `ModoraManager` 和一条命令队列。
 
 | 需要的能力 | 最小声明 |
 | --- | --- |
-| 模块 | `@BizModule`，按需调用 `start` |
+| 模块 | `@BizModule` 或 `@SubApp` |
 | 路由 | `@RouteProvider` 和 `@Route` |
-| 服务 | `@Service` 或 `ServiceFactory` |
+| 服务 | `@Service` 或 `ServiceFactory`，属性注入使用 `@Injectable` 和 `@Injected` |
 | 模块与路由 | 子应用的路由方法，或绑定子应用的路由组 |
 | 模块与服务 | 在模块中注入服务，或让模块提供服务 |
 | 路由与服务 | 返回可注入对象，或调用 `RouteContext.resolve` |
 | 三者组合 | 按路由归属激活模块，准备依赖后提交结果 |
 
+[七种组合的完整示例](Tests/Combination.swift)使用同一个管理器验证模块依赖、路由失败后的清理和会话级服务复用。条件编译只用于让测试工程选择功能，业务项目直接导入选中的模块即可。
+
+功能随声明自动装配。手动传入类型和宏发现使用相同的注册身份，无需配置功能列表。每个窗口各自维护路由索引和资源作用域。同一次操作失败时，框架依次释放候选资源、回滚模块和还原服务缓存。业务已发出的网络请求等外部操作需要自行补偿。
+
+按需导入时，从 `ModoraModule` 使用生命周期和事件协议，从 `ModoraRouter` 使用 `TypedRoute`、`ActionRoute` 和 `RouteContext`，从 `ModoraService` 使用 `ServiceScope` 和注入包装器。原来直接限定为 `ModoraCore.` 的这些类型需要调整导入和限定名。完整入口保持原有写法。
+
 无参的顶层 final class 可以使用 `@Service(UserProviding.self, scope: .session)`。直接按具体类注册时省略契约，写 `@Service(scope: .scene)`。默认作用域为 `.session`。构造独立服务不会自动执行模块生命周期。
 
 ```swift
-import ModoraCore
+import ModoraService
 
 protocol UserProviding: AnyObject {}
 
@@ -149,12 +189,42 @@ final class ProfileStore {
 6. 仅接收请求且没有服务依赖的独立操作会跳过页面分配，仍执行拦截和取消检查。只有操作的直接请求能使用预取值。对当前独立路由调用 `destroyInstance` 会退出该页并清空历史，另行 `resolve` 的组件仍持有各自作用域。禁用入口请调用 `unload`。
 7. `startupDurations` 记录从模块准备到创建事件结束的秒数。用相同的模块标识查询 `startupMetrics` 可以分别查看准备、创建、生命周期同步和总耗时，均不包含页面绘制。
 
+### 子应用进入校验
+
+通过 SwiftPM 或 CocoaPods 引入 Module 即可使用可选协议 `SubApplicationEntryValidating`。原有子应用无需新增空实现。[笔记示例](App/Features/Notes.swift) 使用已注入的依赖校验进入条件。
+
+```swift
+import ModoraModule
+
+@SubApp
+final class Orders: SubApplication, SubApplicationEntryValidating {
+    enum AccessError: Error {
+        case signedOut
+    }
+
+    var isSignedIn = false
+
+    func validateEntry() async throws {
+        try Task.checkCancellation()
+        guard isSignedIn else {
+            throw AccessError.signedOut
+        }
+    }
+}
+```
+
+示例用布尔值表示登录状态。实际项目可从已注入的会话服务读取。校验在页面构建和依赖准备完成后执行，不能拦截更早的构造副作用。需要提前拒绝构建时使用 `shouldOpenModule` 或 `shouldOpenRoute`。
+
+- 首次展示、跨子应用打开和返回时校验。同一子应用内换页、预热、独立路由、`resolve` 和 `perform` 不触发。拒绝时抛错，原页与返回记录保持不变。框架保留 `ModoraError`，其他业务错误和超时报告为 `navigationRejected`。
+- A 到 B 的正式顺序为 A.`subAppWillExit()` → B.`subAppWillEnter()` → A.`subAppDidExit()` → 发布 B → B.`subAppDidEnter()`。这些是逻辑展示通知。建议在旧应用的 `willExit` 交出独占资源，在新应用的 `didEnter` 启用资源。
+- 以前在 `subAppWillEnter()` 内调用卸载来拒绝进入的代码，应迁至 `validateEntry()` 并抛错。正式通知中的导航和卸载排队执行。登出和断窗立即撤销后续展示权限，已发出的通知无法撤销。
+- 可通过 `ModoraConfiguration.entryValidationTimeout` 按窗口设置秒数，默认 `nil`。非正数或非有限值立即拒绝。超时、断窗或外部卸载相关模块会请求取消，框架等校验退出再回收资源。异步操作须响应取消，勿在校验内等待当前窗口的队列、服务或路由。
+
 ### 会话、卸载和失败恢复
 
 - 无论是否连接 Scene，`resetSession()` 都会让旧会话派生的任务失去向当前管理器提交业务操作的权限。由宿主在新账号认证成功后调用 `startSession()`。需要等待事件处理者和延迟销毁完成时，在容器外部调用 `await modora.waitForCleanup()`。
 - 模块回调中创建的普通 `Task` 继承实例身份。卸载再启用同一类型不会恢复旧实例的权限。销毁和资源清理回调只负责清理。框架无法自动取消 `Task.detached`、网络请求或第三方回调，请在 `context.onRelease` 中取消自己的工作。
 - 同一管理器内，失败事务派生的暂停、启用、卸载、实例销毁、启动及导航请求会被丢弃。事件完成回调仍然结算一次，但不能借回调恢复失败操作。宿主可在激活失败后的 `onDiagnostic` 中发起独立恢复请求。该回调也接收普通日志，请先区分错误并避免无限重试。
-- 跨子应用切换先调用候选页的 `subAppWillEnter()`，通过最终校验后才通知旧页 `subAppWillExit()` 和 `subAppDidExit()`，随后通知新页 `subAppDidEnter()`。取消进入时旧页面继续显示，不收到退出通知。请勿依赖旧页先收到退出意图的顺序。
 - `ApplicationContext.releaseUnusedServices()` 保留活跃窗口直接使用的应用服务及它们通过工厂解析的传递依赖。最后一个窗口释放租约后再次调用，即可清理无人使用的条目。
 
 ## SwiftUI 快速开始

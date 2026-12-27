@@ -1,18 +1,48 @@
-# Modora 0.7.0 内部结构
+# Modora 0.8.0 内部结构
 
-每个窗口创建一个 `ModoraManager`。同一个宿主应用的窗口可以共享 `ApplicationContext`，窗口的实例表、命令队列、导航历史和作用域索引分别创建。无界面的 Swift 工程可直接使用 `ModoraCore`。
+每个窗口创建一个 `ModoraManager`。同一个宿主应用的窗口可以共享 `ApplicationContext`，窗口的实例表、命令队列、导航历史和作用域索引分别创建。同一个窗口的模块、路由和服务使用同一份管理器状态。
+
+## 编译依赖与导入
+
+| Swift 模块 | 直接依赖的运行时模块 | 责任 |
+|---|---|---|
+| [ModoraRegistry](../ModoraRegistry) | 无 | 注册记录和类型发现 |
+| [ModoraCore](../ModoraCore) | ModoraRegistry | 唯一的 `ModoraManager` 定义、共享契约、窗口和会话状态、调度与事务 |
+| [ModoraPresentation](../ModoraPresentation) | ModoraCore | 子应用首页和参数路由共用的展示逻辑 |
+| [ModoraModule](../ModoraModule) | ModoraCore、ModoraPresentation | 模块创建、生命周期、事件分发、实例回收，声明 `@BizModule`、`@SubApp` |
+| [ModoraRouter](../ModoraRouter) | ModoraCore、ModoraPresentation | 目的地索引、类型校验、独立解析与操作，声明 `@RouteProvider`、`@Route` |
+| [ModoraService](../ModoraService) | ModoraCore | 工厂、窗口缓存、共享租约与延迟解析，声明 `@Service`、`@Injectable` 和注入属性包装器 |
+
+无 UI 的调用方按需要组合最后三行。功能模块通过 Core 的共享契约协作，不能直接依赖另一个功能模块。在 SwiftPM 中添加对应产品，在 CocoaPods 中选择 `Modora/Module`、`Modora/Router`、`Modora/Service` 子规格，源码都导入表中对应的 Swift 模块。仅依赖 `ModoraCore` 无法使用全部功能宏。升级时还需检查带模块前缀的类型引用和持久化的反射名。
+
+SwiftPM 的 `ModoraUIKit` 和 `ModoraSwiftUI` 各自导出三个功能模块，`Modora` 再提供两个适配层。CocoaPods 将所选适配层编入 `Modora`，功能依赖仍分别编译。独立 Demo 由 [project.yml](../project.yml) 生成，直接将两个适配层编入 App，只有六个框架 target 共享包级访问权限。新增或移动框架文件后执行 `xcodegen generate` 并检查源码归属。
+
+### 功能调用与业务注册
+
+[注册记录](../ModoraCore/Registration/ModoraRegistration.swift)把业务类型和所属包的装配入口一起传给 Core。宏生成的锚点和手动传入的类型按注册身份合并。每个窗口各有一份 [CapabilityStore](../ModoraCore/Coordination/CapabilityStore.swift)。装配闭包接收当前管理器，不捕获窗口。静态链接时由入口直接引用协议实现，调用者只使用 `resolve`、启动预热或延迟注入也能保留所需代码。
+
+- [ModuleEngine](../ModoraModule/Registration/ModuleEngine.swift) 负责模块声明、启动任务和每个窗口的指标。模块生命周期与系统事件订阅协议属于 Module。
+- [RouterEngine](../ModoraRouter/Registration/RouterEngine.swift) 由路由组或子应用内联目的地安装。索引按窗口构建，禁用所有者后不会把路由降级为独立入口。独立路由使用轻量类型适配已有的 `ModuleDescriptor.type`，不创建模块实例。
+- [ServiceEngine](../ModoraService/Services/ServiceEngine.swift) 由服务工厂携带。延迟注入直接调用 Service 的解析器，即使依赖只来自模块的 `provides` 也能工作。
+- Core 保留共享的类型身份、依赖图、窗口状态、事务协议和资源索引。`ApplicationModule`、`ApplicationEntry`、`ModuleDestination` 和 `ServiceFactory` 支持跨包声明。具体路由构造器、服务作用域和缓存策略分别属于 Router 和 Service。
+
+### 事务与资源
+
+[OperationTransaction](../ModoraCore/Infrastructure/Transactions/OperationTransaction.swift) 按需创建[事务参与者](../ModoraCore/Infrastructure/Transactions/TransactionParticipant.swift)。[ModuleTransaction](../ModoraModule/Coordination/ModuleTransaction.swift) 负责准备与实例补偿，[ServiceTransaction](../ModoraService/Services/ServiceTransaction.swift) 负责缓存增量。失败时先释放候选作用域，再清理模块，最后还原服务缓存。顺序与首次解析依赖的顺序无关，不能通过遍历字典决定。应用已经执行的外部操作由业务自行补偿。
+
+[通用作用域](../ModoraCore/Resources/Scopes) 管理资源身份、依赖保护、租约与释放。如何将租约绑定到具体返回对象由 [Router](../ModoraRouter/Scopes) 决定。窗口重置和延迟到达的析构回调可能指向同一作用域，只有首次从索引移除时才执行清理。
 
 ## 修改功能时从哪里开始
 
 | 需要修改的行为 | 入口 | 边界 |
 |---|---|---|
-| 自动注册和冲突诊断 | [RegistrationCatalog](../ModoraCore/Registration/RegistrationCatalog.swift)、[RouteCatalog](../ModoraCore/Routing/RouteCatalog.swift) | 按类型身份索引。禁用和启用重建当前窗口的目录，不重新扫描镜像 |
+| 自动注册和冲突诊断 | [RegistrationCatalog](../ModoraCore/Registration/RegistrationCatalog.swift)、[RouteCatalog](../ModoraRouter/Routing/RouteCatalog.swift) | 按类型身份索引。禁用和启用重建当前窗口的目录，不重新扫描镜像 |
 | 模块初始化 | [OperationTransaction](../ModoraCore/Infrastructure/Transactions/OperationTransaction.swift) | 同一窗口只允许一个事务准备和提交。服务字典保留值语义，回滚时恢复缓存映射 |
 | 公开状态 | [ModoraManager](../ModoraCore/Management/ModoraManager.swift)、[ModuleStorage](../ModoraCore/Management/ModuleStorage.swift) | 保留管理器上的属性投影和同步通知。内部存储只记录创建顺序、清理动作和显式启动保护 |
 | 命令与取消 | [CommandScheduler](../ModoraCore/Infrastructure/Scheduling/CommandScheduler.swift)、[OperationCancellation](../ModoraCore/Infrastructure/Transactions/OperationCancellation.swift) | 重置丢弃未执行的导航，等待结果的请求仍须结算一次。不要在队列回调内等待自己的队列空闲 |
-| 路由与页面 | [RouteBuilder](../ModoraCore/Routing/RouteBuilder.swift)、[RouteCoordinator](../ModoraCore/Coordination/RouteCoordinator.swift)、[NavigationHistory](../ModoraCore/Navigation/NavigationHistory.swift) | 构建与发布分开。返回时重新验证路由，构建成功后才移除历史 |
-| 注入 | [ServiceResolver](../ModoraCore/Services/ServiceResolver.swift)、[DeferredServiceResolver](../ModoraCore/Services/DeferredServiceResolver.swift) | 同步上下文随构建结束关闭。延迟请求校验原窗口代次、实例身份和页面有效性 |
-| 依赖与回收 | [DependencyTracker](../ModoraCore/Dependencies/DependencyTracker.swift)、[ModuleReclaimer](../ModoraCore/Resources/ModuleReclaimer.swift) | 当前页临时依赖参与存活保护，独立组件由反向索引保护。自动回收后仍可重新激活 |
+| 路由与页面 | [RouteBuilder](../ModoraPresentation/Routing/RouteBuilder.swift)、[RouteCoordinator](../ModoraRouter/Coordination/RouteCoordinator.swift)、[NavigationHistory](../ModoraCore/Navigation/NavigationHistory.swift) | 构建与发布分开。返回时重新验证路由，构建成功后才移除历史 |
+| 注入 | [ServiceResolver](../ModoraCore/Services/ServiceResolver.swift)、[DeferredServiceResolver](../ModoraService/Services/DeferredServiceResolver.swift) | 同步上下文随构建结束关闭。延迟请求校验原窗口代次、实例身份和页面有效性 |
+| 依赖与回收 | [DependencyTracker](../ModoraCore/Dependencies/DependencyTracker.swift)、[ModuleReclaimer](../ModoraModule/Resources/ModuleReclaimer.swift) | 当前页临时依赖参与存活保护，独立组件由反向索引保护。自动回收后仍可重新激活 |
 | 主动卸载 | [ModuleUnloadPlan](../ModoraCore/Resources/ModuleUnloadPlan.swift)、[ModuleUnloader](../ModoraCore/Coordination/ModuleUnloader.swift) | 先只读计算，再在同一命令内执行。被拒绝的计划不得导致部分释放 |
 
 ## 四条路由路径
@@ -30,7 +60,7 @@
 
 ## 释放顺序与验证
 
-组件析构可以发生在后台线程。[RouteReleaseCoordinator](../ModoraCore/Scopes/RouteReleaseCoordinator.swift) 只在锁内收集访问标识，主执行器收到批次后先从索引移除记录，再清理服务和绑定。若主动卸载或窗口重置先完成，后到的同一标识不再触发清理。宿主仍需解除自己的强引用，包括清理闭包对组件的捕获。
+组件析构可以发生在后台线程。[ScopeReleaseCoordinator](../ModoraCore/Resources/Scopes/ScopeReleaseCoordinator.swift) 只在锁内收集访问标识，主执行器收到批次后先从索引移除记录，再清理服务和绑定。若主动卸载或窗口重置先完成，后到的同一标识不再触发清理。宿主仍需解除自己的强引用，包括清理闭包对组件的捕获。
 
 [作用域测试](../ModoraTests/Scopes/RouteIsolationTests.swift) 覆盖窗口替换、取消、根对象所有权、卸载计划和重复清理。[路由基准](../Tests/route-performance.sh)、[压力测试](../Tests/route-stress.sh) 和 [内存测试](../Tests/route-memory.sh) 可使用本地构建产物复测。
 
@@ -48,6 +78,16 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 4. [NavigationTimingPolicy](../ModoraCore/Navigation/NavigationTimingPolicy.swift) 只约束页面展示。等待位由当前窗口独占，激活后优先通过调度器执行，保留重定向上限。来源令牌、目录和拦截器在执行时重新检查。进入回调使窗口退后台时，已经提交的页面保持逻辑状态，注入的导航器等恢复许可再交付。清空页面无需等待激活。
 5. SwiftUI 根视图存储释放时按凭据断开，临时消失只改变可见性。UIKit 冷启动输入通过所属代理转发。进程级服务仍由 ApplicationContext 共享，窗口私有数据应使用窗口作用域。
 
+## 进入前校验和正式通知
+
+[校验协议与实现](../ModoraModule/Lifecycle/SubApplicationEntryValidating.swift) 在 Module 中定义。Presentation 经包内接口调用，不反向导入 Module。没有声明校验的入口不分配校验任务或计时器。
+
+1. [展示协调](../ModoraPresentation/Coordination/ModoraManager+Navigation.swift) 在页面构建完成并准备新增依赖后进行校验。校验任务继承事务和实例凭据，复用准备阶段的等待环检查。不要在校验里等待同一窗口队列的结果。
+2. [事务](../ModoraCore/Infrastructure/Transactions/OperationTransaction.swift) 在卸载相关依赖、窗口失效或场景不再允许导航时取消校验。校验使用单调时钟，在任务返回时再次检查预算。计时器无法强制终止不响应取消的业务代码。等待校验结束再回滚，避免资源仍在使用时提前销毁。
+3. 提交前失败只释放本次候选资源，不消耗返回历史。校验抛出的框架错误按原类型上报，其他拒绝统一为导航拒绝。业务自发的外部写入、已发送的请求和既有对象的内部修改需要业务补偿。
+4. 正常切换按旧页 willExit、新页 willEnter、旧页 didExit、发布新页、新页 didEnter 的顺序同步执行。旧页令牌确保退出只通知一次。正式回调中的普通导航、卸载在当前命令结束后执行。重置和断窗立即更换代次，可能中断通知序列。页面作用域交接后再检查代次，避免清理回调触发登出后继续发布。
+5. 参见[生命周期回归](../ModoraTests/Lifecycle/EntryValidationTests.swift)和[多窗口压力测试](../Tests/EntryStress.swift)。使用 `bash Tests/release-boundary.sh <静态构建目录> <轮数> <窗口数>` 验证失败和成功路径的弱引用、清理计数以及原页留存。
+
 ## 三种能力如何组合
 
 - 注册阶段仅扫描类型。独立服务经 [ServiceCatalog](../ModoraCore/Services/Registration/ServiceCatalog.swift) 建立索引，与模块提供的服务共享契约冲突检测。模块和路由保留原描述 API，路由组锚点仅提供类型标识。禁用所属模块不得将绑定路由降级为独立路由。
@@ -58,7 +98,7 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 
 ## 事务边界和回收顺序
 
-1. [路由目录](../ModoraCore/Routing/RouteCatalog.swift)在注册时分开记录拦截器使用的描述、挂载来源和实例需求。独立路由保留旧描述 API，预热列表只包括真实模块。服务从工厂或模块取得，两者共用类型冲突检查。
+1. [路由目录](../ModoraRouter/Routing/RouteCatalog.swift)在注册时分开记录拦截器使用的描述、挂载来源和实例需求。独立路由保留旧描述 API，预热列表只包括真实模块。服务从工厂或模块取得，两者共用类型冲突检查。
 2. 上游同步创建和状态后，下游才进入准备阶段。每次可能重入的创建回调后重查代次。页面新请求的模块属于第二批，失败后释放候选页、未发布实例和本次已发布的模块，保留旧页面。已经执行的业务回调只能通过销毁补偿。
 3. 候选页面直接写入私有缓存。已提交页面的延迟解析先写事务增量，准备后检查窗口代次、页面身份和外部租约，再合并依赖与缓存。根对象别名保持弱引用。共享工厂只发布本次新取得的条目。
 4. 无上下文操作由宏生成单参数构造入口。仅独立、无依赖、输出为 Void 的操作跳过页面分配。普通操作仍须校验父作用域及工厂栈，避免瞬时工厂消耗直接参数。
@@ -82,7 +122,16 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 1. 每个管理器独立维护会话代次。普通 Swift 宿主和 Scene 使用同一个调度流程。重置先切换代次，再用无写入权限的上下文执行旧会话清理。
 2. 实例构造前分配凭据，递归注入和准备时切换为提供者自己的身份。凭据只引用轻量状态和弱管理器。注入失败、回滚、主动销毁、内存回收和动态卸载均撤销对应身份。销毁任务即使延迟到同类型实例重建后才运行，也不会获得新实例权限。
 3. 业务回调产生的排队命令在出队时再次校验来源。需要返回值的请求始终完成结算，在执行和提交前分别校验。宿主诊断恢复只在激活回滚完成后解除事务来源，仍受当前会话约束。应用主动重置属于独立边界，不能随失败事务撤销。
-4. 系统事件结算时恢复原提交者。合并通知时按窗口保存来源、代次与事件处理者，移交和完成分别验证。候选进入校验完成后才提交页面切换，随后集中发出旧页面的退出通知。
+4. 系统事件结算时恢复原提交者。合并通知时按窗口保存来源、代次与事件处理者，移交和完成分别验证。候选校验通过后才提交切换，旧页先交出资源，新页再收到进入意图。
 5. 应用缓存清理先枚举活跃租约，再合并其已经展开的传递依赖键，最后统一清扫。构造闭包自行捕获的引用不参与依赖追踪。以键集合维护可达性，无需让父、子服务互相强持有。
 
 [发布边界回归用例](../ModoraTests/Composition/ReleaseBoundaryTests.swift) · [会话及共享缓存压力测试](../Tests/ReleaseBoundaryStress.swift)
+
+## 按需导入的回归检查
+
+- 先在本地准备与编译器匹配的 SwiftSyntax 缓存和锁文件。运行 `python3 Tools/check-spm.py`，分别构建七个外部客户端，核对最终链接清单。宿主与框架分属不同的 Swift package，客户端不能依赖框架内部的 `package` 接口。
+- 运行 `python3 Tools/check-pods.py --isolated`，通过本地开发 Pod 验证多 target 工程和七个独立工程。脚本校验链接列表、宏插件数量和编译参数，针对未选模块额外执行反向导入检查。
+- 两种工具共用 [组合客户端](../Tests/Combination.swift)。Module 单选时仍可通过 `provides` 建立旧业务的实例依赖。Router 在操作失败后必须清理本次作用域、保留展示并允许重试。Service 按会话复用实例，退出后重新创建。组合使用时还会检查条件编译下的属性注入、跨入口返回和会话清理。
+- 共享展示层的协议遵循通过模块和路由的协议继承关系参与链接。仅从 Core 动态查询协议不能保证静态归档中的实现被链接器保留。调整实现位置时，需在开启无用代码剔除的客户端中实际执行操作。
+- 运行 `bash Tests/linkage.sh`，对开启和关闭全模块优化的静态归档分别编译最小客户端，检查未导入的功能 API 不可见，并开启无用代码剔除执行测试。预热和内联目的地用例直接传入类型，其余客户端通过宏注册。外部业务静态库中的匿名注册记录仍需按接入说明保留。
+- `verify.sh` 同时运行 [Core 契约可见性检查](../Tests/core-contracts.sh)，验证只导入 Core 时共享类型可见，功能专属契约不可见。

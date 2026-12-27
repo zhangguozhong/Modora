@@ -9,27 +9,15 @@ rounds=${2:-21}
 mkdir -p .work
 out=$(mktemp -d "$root/.work/routes.XXXXXX")
 echo "Results: $out"
-
+source Tests/modules.sh
 
 build() (
     cd "$1"
     local dst=$2
     shift 2
-    mkdir -p "$dst"
-    export SRCROOT="$PWD" BUILT_PRODUCTS_DIR="$dst"
-    sh ModoraMacros/build.sh
-    compile() {
-        xcrun swiftc -O -whole-module-optimization -I "$dst" -L "$dst" \
-            -load-plugin-library "$dst/libModoraMacros.dylib" "$@"
-    }
-    for module in ModoraRegistry ModoraCore; do
-        files=()
-        while IFS= read -r source;do files+=("$source");done < <(find "$module" -name '*.swift' | LC_ALL=C sort)
-        compile -emit-module -emit-module-path "$dst/$module.swiftmodule" -emit-library -static \
-            -module-name "$module" "${files[@]}" -o "$dst/lib$module.a"
-    done
+    modora_build_modules "$dst" static -O -whole-module-optimization
     for mode in "$@";do
-        compile -D"$mode" -lModoraCore -lModoraRegistry -parse-as-library \
+        modora_compile_probe "$dst" -D"$mode" \
             "$root/Tests/RoutePerformance.swift" -o "$dst/$mode"
     done
 )
@@ -40,7 +28,10 @@ if [[ "$revision" == "--build-only" ]]; then
 fi
 git rev-parse --verify "$revision^{commit}" >/dev/null
 mkdir "$out/base"
-git archive "$revision" ModoraCore ModoraMacros ModoraRegistry | tar -x -C "$out/base"
+# 按该提交实际存在的目录取源，兼容只有 Core 的旧标签与拆分后的标签。
+paths=()
+while IFS= read -r path; do paths+=("$path"); done < <(git ls-tree -d --name-only "$revision" -- ModoraMacros "${modora_modules[@]}")
+git archive "$revision" "${paths[@]}" | tar -x -C "$out/base"
 build "$out/base" "$out/before" LEGACY
 build "$root" "$out/after" LEGACY AUTOMATIC INDEPENDENT STATIC RESOLUTION
 python3 - "$out" "$rounds" "${3:-}" <<'PY'

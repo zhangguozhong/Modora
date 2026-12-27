@@ -8,11 +8,19 @@ settings:
     MODORA_PLUGIN_BASE: '$(BUILD_DIR)/ModoraPlugins/$(XCODE_VERSION_ACTUAL)/libModoraMacros'
     MODORA_HOST_PLUGIN: '$(MODORA_PLUGIN_BASE).dylib'
     OTHER_SWIFT_FLAGS: '$(inherited) "@$(MODORA_PLUGIN_BASE).resp" -load-plugin-library "$(MODORA_HOST_PLUGIN)"'
-targets:
-  ModoraRegistry:
+# 仅框架之间共享 package 可见的接口，业务 App 和 UI 测试保持普通客户端权限。
+# 继承工程级宏参数，确保各功能声明都能找到 Registry 构建的同一个宿主插件。
+targetTemplates:
+  ModoraFramework:
     type: framework
     platform: iOS
     deploymentTarget: "15.0"
+    settings:
+      base:
+        OTHER_SWIFT_FLAGS: '$(inherited) -package-name Modora'
+targets:
+  ModoraRegistry:
+    templates: [ModoraFramework]
     sources:
       - ModoraRegistry
       - path: ModoraMacros
@@ -33,15 +41,51 @@ targets:
         basedOnDependencyAnalysis: false
         outputFiles: ["$(MODORA_HOST_PLUGIN)", "$(MODORA_PLUGIN_BASE).resp"]
   ModoraCore:
-    type: framework
-    platform: iOS
-    deploymentTarget: "15.0"
+    templates: [ModoraFramework]
     sources: [ModoraCore]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraCore
     dependencies:
       - target: ModoraRegistry
+
+  ModoraPresentation:
+    templates: [ModoraFramework]
+    sources: [ModoraPresentation]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraPresentation
+    dependencies:
+      - target: ModoraCore
+
+  ModoraModule:
+    templates: [ModoraFramework]
+    sources: [ModoraModule]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraModule
+    dependencies:
+      - target: ModoraCore
+      - target: ModoraPresentation
+
+  ModoraRouter:
+    templates: [ModoraFramework]
+    sources: [ModoraRouter]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraRouter
+    dependencies:
+      - target: ModoraCore
+      - target: ModoraPresentation
+
+  ModoraService:
+    templates: [ModoraFramework]
+    sources: [ModoraService]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraService
+    dependencies:
+      - target: ModoraCore
 
   ModoraDemo:
     type: application
@@ -64,6 +108,10 @@ targets:
     dependencies:
       - target: ModoraRegistry
       - target: ModoraCore
+      - target: ModoraPresentation
+      - target: ModoraModule
+      - target: ModoraRouter
+      - target: ModoraService
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraDemo

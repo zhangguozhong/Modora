@@ -1,5 +1,9 @@
 import Foundation
+#if MODORA_LEGACY_CORE
 import ModoraCore
+#else
+import ModoraModule
+#endif
 
 /// 用同一份代码链接两版核心库。通过实际生命周期回调计数验证测量没有跳过阶段。
 @MainActor

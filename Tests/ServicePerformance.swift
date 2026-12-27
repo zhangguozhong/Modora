@@ -1,5 +1,11 @@
 import Foundation
+#if MODORA_LEGACY_CORE
 import ModoraCore
+#else
+import ModoraModule
+import ModoraRouter
+import ModoraService
+#endif
 
 /// 同一条路由解析同一个会话工厂，对照两版的首次和缓存命中成本。
 /// 新版额外测量独立入口。旧版没有同名能力，单列数据避免虚构旧版基线。

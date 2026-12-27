@@ -1,5 +1,10 @@
 platform :ios, '15.0'
 use_frameworks! :linkage => :static
 target 'ModoraUIKitExample' do
+  # 本地调试时每个独立根 Pod 都要指定路径，避免混入远端同名版本。
+  # 从已发布的 Specs 索引安装时，只需声明下面的 Modora 入口并移除 :path。
+  %w[ModoraRegistry ModoraCore ModoraPresentation ModoraModule ModoraRouter ModoraService].each do |name|
+    pod name, :path => '../..'
+  end
   pod 'Modora/UIKit', :path => '../..'
 end

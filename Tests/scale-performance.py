@@ -7,7 +7,9 @@ import sys
 import tempfile
 
 root = pathlib.Path(__file__).resolve().parent
-output = pathlib.Path(tempfile.mkdtemp(dir=root.parent / ".work", prefix="scale."))
+work = root.parent / ".work"
+work.mkdir(exist_ok=True)
+output = pathlib.Path(tempfile.mkdtemp(dir=work, prefix="scale."))
 print(output, flush=True)
 sizes = [(0, 0), (0, 10), (0, 100), (0, 1000), (1, 0), (10, 0), (100, 0), (500, 0)]
 tags = range(max(max(pair) for pair in sizes))
@@ -19,10 +21,7 @@ before, after = sys.argv[1:]
 programs = [output / "before", output / "after"]
 for p, binary in zip([before, after], programs):
     product = pathlib.Path(p).resolve()
-    subprocess.run(["xcrun", "swiftc", "-O", "-whole-module-optimization",
-                    "-parse-as-library", "-I", product, "-L", product,
-                    "-load-plugin-library", product / "libModoraMacros.dylib",
-                    "-lModoraCore", "-lModoraRegistry", root / "ScalePerformance.swift",
+    subprocess.run(["bash", root / "modules.sh", product, root / "ScalePerformance.swift",
                     source, "-o", binary], check=True)
 with (output / "scale.csv").open("w", newline="") as stream:
     writer = csv.writer(stream, lineterminator="\n")

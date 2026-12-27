@@ -1,4 +1,5 @@
-import ModoraCore
+// 只导入模块能力。场景连接触发预热，无需宿主手动调用注册或创建业务实例。
+import ModoraModule
 import Foundation
 
 /// 业务模块只订阅愿意处理的事件，无需在宿主登记类名。

@@ -4,7 +4,7 @@ import Foundation
 /// 这里只校验记录格式和地址范围，不能用来验证不可信代码。
 public enum ModoraTypeRegistry {
     /// 专用段和系统类表是正式路径。全进程枚举只用于性能对照。
-    public enum Backend: String {
+    public enum Backend: String, Sendable {
         case machO
         case objectiveC
         case machOClassList

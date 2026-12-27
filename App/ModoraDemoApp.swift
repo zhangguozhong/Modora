@@ -1,4 +1,5 @@
-import ModoraCore
+import ModoraModule
+import ModoraRouter
 import SwiftUI
 import UIKit
 

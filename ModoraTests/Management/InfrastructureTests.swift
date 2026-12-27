@@ -1,5 +1,8 @@
 import XCTest
 @testable import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 @testable import ModoraUIKit
 
 private final class A: BizModule {}

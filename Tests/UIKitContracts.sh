@@ -6,10 +6,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 products="$PWD/.work/integration"
+source Tests/modules.sh
 for package in Pod SwiftPM; do
     if [[ "$package" == Pod ]]; then
         module=Modora
-        search=(-F "$products/ModoraPodExample/Build/Products/Release-iphonesimulator/Modora")
+        modora_pod_flags "$products/ModoraPodExample/Build/Products/Release-iphonesimulator"
+        search=("${modora_search[@]}")
     else
         module=ModoraUIKit
         search=(-I "$products/ModoraNativePackageExample/Build/Products/Release-iphonesimulator")

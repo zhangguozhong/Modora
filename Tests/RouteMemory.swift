@@ -1,6 +1,10 @@
 import Darwin
 import Foundation
+#if MODORA_LEGACY_CORE
 import ModoraCore
+#else
+import ModoraRouter
+#endif
 
 /// 仅记录弱引用。统计器不会持有被测对象，也不参与框架的释放逻辑。
 private final class WeakComponent {

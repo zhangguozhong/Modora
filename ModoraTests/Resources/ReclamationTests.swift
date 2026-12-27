@@ -1,4 +1,7 @@
 import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 import SwiftUI
 import XCTest
 

@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 products="$PWD/.work/integration/ModoraPodExample/Build/Products"
+source Tests/modules.sh
+modora_pod_flags "$products/Release-iphonesimulator"
 if [[ -n "${MODORA_TEST_PLUGIN:-}" ]]; then
     plugins=("$MODORA_TEST_PLUGIN")
 else
@@ -15,11 +17,11 @@ sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 for version in 5 6; do
     dir="$work/$version"
     mkdir -p "$dir"
-    flags=(-sdk "$sdk" -target "$(uname -m)-apple-ios17.0-simulator" -swift-version "$version" -I "$dir" -F "$products/Release-iphonesimulator/Modora" -load-plugin-library "${plugins[0]}")
+    flags=(-sdk "$sdk" -target "$(uname -m)-apple-ios17.0-simulator" -swift-version "$version" -I "$dir" "${modora_search[@]}" -load-plugin-library "${plugins[0]}")
     for module in Contracts Caller Feature; do
         xcrun --sdk iphonesimulator swiftc "${flags[@]}" -parse-as-library -module-name "$module" -emit-module -emit-module-path "$dir/$module.swiftmodule" -c "Tests/RouteModules/$module.swift" -o "$dir/$module.o"
     done
-    xcrun --sdk iphonesimulator swiftc "${flags[@]}" "$dir"/*.o -framework Modora -o "$dir/check"
+    xcrun --sdk iphonesimulator swiftc "${flags[@]}" "$dir"/*.o "${modora_link[@]}" -o "$dir/check"
     xcrun simctl spawn "${SIMULATOR_ID:-booted}" "$dir/check"
     # 错误的输出类型必须在宏展开后无法编译，不能退化成运行时才检查。
     sed 's/request: CardRequest/request: PageRequest/' Tests/RouteModules/Feature.swift > "$dir/Invalid.swift"

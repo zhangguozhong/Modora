@@ -2,6 +2,9 @@ import XCTest
 import SwiftUI
 import ModoraSwiftUI
 @testable import ModoraCore
+@testable import ModoraModule
+import ModoraRouter
+import ModoraService
 
 private final class SceneWarmup: BizModule {
     static var launchPolicy: ModuleLaunchPolicy {

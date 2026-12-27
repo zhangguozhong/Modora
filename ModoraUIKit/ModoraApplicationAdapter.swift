@@ -2,9 +2,7 @@
 import UIKit
 import UserNotifications
 import BackgroundTasks
-#if !MODORA_COCOAPODS
 import ModoraCore
-#endif
 
 /// 每个进程由宿主持有一个实例。只负责程序级事件，不占用系统 delegate 属性。
 /// 若宿主已有推送 SDK 或后台任务调度器，只转发需要 Modora 处理的回调。

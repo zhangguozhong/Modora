@@ -1,3 +1,3 @@
-import ModoraCore
+import ModoraModule
 @SubApp
 final class ArchiveOnly: SubApplication {}

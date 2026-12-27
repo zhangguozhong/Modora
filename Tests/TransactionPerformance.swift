@@ -1,5 +1,10 @@
 import Foundation
+#if MODORA_LEGACY_CORE
 import ModoraCore
+#else
+import ModoraModule
+import ModoraRouter
+#endif
 
 /// 操作体留空，隔离框架调度与上下文开销。
 struct Run: ActionRoute {}

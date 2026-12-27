@@ -1,5 +1,11 @@
 import Foundation
+#if MODORA_LEGACY_CORE
 import ModoraCore
+#else
+import ModoraModule
+import ModoraRouter
+import ModoraService
+#endif
 
 // 持有普通独立对象，同时反复导航到需要 whenUnused 服务的页面。
 // 记录释放计数，避免把“没有真正执行清理”误认为性能提升。

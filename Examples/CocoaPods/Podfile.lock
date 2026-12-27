@@ -1,23 +1,69 @@
 PODS:
-  - Modora (0.7.0):
-    - Modora/SwiftUI (= 0.7.0)
-    - Modora/UIKit (= 0.7.0)
-  - Modora/Core (0.7.0)
-  - Modora/SwiftUI (0.7.0):
-    - Modora/Core
-  - Modora/UIKit (0.7.0):
-    - Modora/Core
+  - Modora (0.8.0):
+    - Modora/SwiftUI (= 0.8.0)
+    - Modora/UIKit (= 0.8.0)
+  - Modora/Module (0.8.0):
+    - ModoraModule (= 0.8.0)
+  - Modora/Router (0.8.0):
+    - ModoraRouter (= 0.8.0)
+  - Modora/Service (0.8.0):
+    - ModoraService (= 0.8.0)
+  - Modora/SwiftUI (0.8.0):
+    - Modora/Module
+    - Modora/Router
+    - Modora/Service
+  - Modora/UIKit (0.8.0):
+    - Modora/Module
+    - Modora/Router
+    - Modora/Service
+  - ModoraCore (0.8.0):
+    - ModoraRegistry (= 0.8.0)
+  - ModoraModule (0.8.0):
+    - ModoraCore (= 0.8.0)
+    - ModoraPresentation (= 0.8.0)
+  - ModoraPresentation (0.8.0):
+    - ModoraCore (= 0.8.0)
+  - ModoraRegistry (0.8.0)
+  - ModoraRouter (0.8.0):
+    - ModoraCore (= 0.8.0)
+    - ModoraPresentation (= 0.8.0)
+  - ModoraService (0.8.0):
+    - ModoraCore (= 0.8.0)
 
 DEPENDENCIES:
   - Modora (from `../..`)
+  - ModoraCore (from `../..`)
+  - ModoraModule (from `../..`)
+  - ModoraPresentation (from `../..`)
+  - ModoraRegistry (from `../..`)
+  - ModoraRouter (from `../..`)
+  - ModoraService (from `../..`)
 
 EXTERNAL SOURCES:
   Modora:
     :path: "../.."
+  ModoraCore:
+    :path: "../.."
+  ModoraModule:
+    :path: "../.."
+  ModoraPresentation:
+    :path: "../.."
+  ModoraRegistry:
+    :path: "../.."
+  ModoraRouter:
+    :path: "../.."
+  ModoraService:
+    :path: "../.."
 
 SPEC CHECKSUMS:
-  Modora: b6f6086f0ca5913392fcb8114365a71ab5cce6c5
+  Modora: 87dc3c4f8e6e8885b7edc90441149572b19d558b
+  ModoraCore: 6b151b105cce6f2c8741eefd59bbf93aa2ad95b1
+  ModoraModule: 6b9c9dc5aff107765a0f5a525719aa41ef2baa4e
+  ModoraPresentation: 00cc24e0cf8257fa830b766d50256315f4d29920
+  ModoraRegistry: df108222ce5c01262b3ef0c9f56173896912c927
+  ModoraRouter: 352caf07cf813c46303178d82f2a958115477f97
+  ModoraService: c8f8dec4012d898ef31fe1576428bbe52a2b5c52
 
-PODFILE CHECKSUM: 691437a8fd2a5b37c836295826e4b2c3e44eb976
+PODFILE CHECKSUM: 7505835c4b82f346b1bcb1269504f4b3f8678ef3
 
 COCOAPODS: 1.16.2

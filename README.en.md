@@ -9,7 +9,7 @@
 [![CocoaPods via Leo Specs](https://img.shields.io/badge/CocoaPods-Leo%20Specs-CC0000)](#cocoapods)
 [![MIT License](https://img.shields.io/badge/License-MIT-2563EB)](LICENSE)
 
-Modora is a modular architecture framework for SwiftUI and UIKit. Start with a single route or service, or group screens and business logic into a sub-application with its own lifecycle. For a plain Swift project, you can use `ModoraCore` on its own.
+Modora is a modular architecture framework for SwiftUI and UIKit. Start with a single route or service, or group screens and business logic into a sub-application with its own lifecycle. Plain Swift projects can select modules, routing and services independently.
 
 ## Features
 
@@ -30,23 +30,23 @@ Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer
 
 ### Swift Package Manager
 
-In Xcode, choose **File → Add Package Dependencies**, enter the repository URL below, and select version `0.7.0`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `0.8.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
 ```
 
-Alternatively, add this entry to `dependencies` in `Package.swift`.
+Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.7.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.8.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
 
 ### CocoaPods
 
-Modora is available through the [Leo public Specs index](https://github.com/zhangguozhong/leo-podspecs). Add this source at the top of your Podfile and keep the official CDN for other dependencies. Declare `pod 'Modora'` inside your app target.
+Modora is distributed through the [Leo Specs index](https://github.com/zhangguozhong/leo-podspecs). Add it to your Podfile alongside the public sources you need. For a local checkout, see the [full Podfile](Examples/CocoaPods/Podfile) or [UIKit Podfile](Examples/UIKit/Podfile). Point the entry pod and its dependencies at the same checkout.
 
 ```ruby
 source 'https://github.com/zhangguozhong/leo-podspecs.git'
@@ -56,11 +56,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora'
+  pod 'Modora', '0.8.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit'`. To pin the version, use `pod 'Modora', '0.7.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '0.8.0'`.
+
+For modules, routing and services, replace `pod 'Modora', '0.8.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+
+```ruby
+pod 'Modora', '0.8.0', :subspecs => %w[Module Router Service]
+```
+
+Import the modules you use in each Swift file.
+
+```swift
+import ModoraModule
+import ModoraRouter
+import ModoraService
+```
 
 - The official CDN alone cannot resolve Modora. If your cached index is out of date, run `pod repo list` to find the local name of the Leo source, then run `pod repo update <local-name>`.
 - To upgrade an existing installation, refresh the index, run `pod update Modora --no-repo-update`, and check the version in `Podfile.lock`.
@@ -68,31 +82,57 @@ Replace `MyApp` with your target name, run `pod install`, and open the generated
 
 The pod builds the macro plugin on your Mac using the Xcode command-line tools and the Python 3 standard library. Preserve `$(inherited)` in both `OTHER_SWIFT_FLAGS` and `OTHER_LDFLAGS`. The plugin runs only at compile time. Do not embed it in your app.
 
+For service injection alone, use the following declarations inside the app target. Adjust the path relative to your Podfile. Import `ModoraService` in Swift.
+
+```ruby
+modora_path = '../Modora'
+%w[ModoraRegistry ModoraCore ModoraService].each do |name|
+  pod name, :path => modora_path
+end
+pod 'Modora/Service', :path => modora_path
+```
+
 | Use case | SwiftPM product and import | CocoaPods subspec | Pod import |
 | --- | --- | --- | --- |
 | SwiftUI and UIKit | Modora | Modora | Modora |
 | SwiftUI | ModoraSwiftUI | Modora/SwiftUI | Modora |
 | UIKit only | ModoraUIKit | Modora/UIKit | Modora |
-| No UI | ModoraCore | Modora/Core | Modora |
+| Module lifecycle | ModoraModule | Modora/Module | ModoraModule |
+| Routing | ModoraRouter | Modora/Router | ModoraRouter |
+| Service injection | ModoraService | Modora/Service | ModoraService |
+| Shared manager and contracts | ModoraCore | Modora/Core | ModoraCore |
 
 ## Standalone services and composition
 
-Use modules, routes and services individually, in pairs or together. They share a single command queue per window. For plain Swift, select the SwiftPM product `ModoraCore`, or add `pod 'Modora/Core'` and use `import Modora`. Full integrations keep using `import Modora`.
+**Migrating from 0.7.x** — `ModoraCore` now provides the shared manager and contracts. If you previously used only `ModoraCore` or `Modora/Core`, add the products or subspecs for the features you use and import their Swift modules. For example, select `ModoraRouter` and `ModoraService` in SwiftPM or `Modora/Router` and `Modora/Service` in CocoaPods. Both use the same imports.
+
+```swift
+import ModoraRouter
+import ModoraService
+```
+
+For all three features without UI, add and import `ModoraModule` as well. The full and UI entries already export all three features. Keep their existing imports. Rebuild all clients after upgrading. Each window still uses one `ModoraManager` and one command queue.
 
 | Capabilities | Minimal declaration |
 | --- | --- |
-| Modules | `@BizModule` and an optional call to `start` |
+| Modules | `@BizModule` or `@SubApp` |
 | Routes | `@RouteProvider` and `@Route` |
-| Services | `@Service` or `ServiceFactory` |
+| Services | `@Service` or `ServiceFactory`, with `@Injectable` and `@Injected` for property injection |
 | Modules and routes | A sub-application’s route methods or a group bound to that sub-application |
 | Modules and services | Inject services into a module or provide services from it |
 | Routes and services | Return an injectable object or call `RouteContext.resolve` |
 | All three | Activate the route owner and prepare dependencies before committing the result |
 
+The [seven combination examples](Tests/Combination.swift) use one manager to verify module dependencies, cleanup after failed routes, and session service reuse. The test harness uses conditional compilation to select features. Application code can import the selected modules directly.
+
+Declarations install the features they use. Manual types and macro discovery share registration identities, so there is no feature list to maintain. Each window owns its route index and resource scopes. On failure, Modora releases candidate resources, rolls back modules, then restores service caches. Application code must compensate for external effects such as requests already sent.
+
+For selective imports, use lifecycle and event protocols from `ModoraModule`, `TypedRoute`, `ActionRoute` and `RouteContext` from `ModoraRouter`, and `ServiceScope` and injection wrappers from `ModoraService`. Update imports and explicit `ModoraCore.` qualifications for these types. The full entry point keeps its existing syntax.
+
 For a top-level final class with a no-argument initializer, use `@Service(UserProviding.self, scope: .session)`. To register the concrete class itself, omit the contract and write `@Service(scope: .scene)`. The default scope is `.session`. Constructing a standalone service does not trigger module lifecycle callbacks.
 
 ```swift
-import ModoraCore
+import ModoraService
 
 protocol UserProviding: AnyObject {}
 
@@ -149,12 +189,42 @@ final class ProfileStore {
 6. Standalone actions taking only a request and requiring no services skip screen allocation while retaining access and cancellation checks. Only direct action lookups consume prefetched values. Calling `destroyInstance` on a visible standalone route exits the screen and clears history. Separately resolved components retain their own scopes. Call `unload` to disable registration.
 7. `startupDurations` reports seconds from preparation through the end of the creation event. Look up the same module ID in `startupMetrics` for preparation, creation, lifecycle synchronization and total durations. These exclude screen rendering.
 
+### Sub-application entry validation
+
+The Module product in SwiftPM and CocoaPods provides the optional `SubApplicationEntryValidating` protocol. Existing sub-applications need no empty implementation. The [Notes example](App/Features/Notes.swift) checks an injected dependency.
+
+```swift
+import ModoraModule
+
+@SubApp
+final class Orders: SubApplication, SubApplicationEntryValidating {
+    enum AccessError: Error {
+        case signedOut
+    }
+
+    var isSignedIn = false
+
+    func validateEntry() async throws {
+        try Task.checkCancellation()
+        guard isSignedIn else {
+            throw AccessError.signedOut
+        }
+    }
+}
+```
+
+The example represents sign-in state with a Boolean. In a real project, read it from an injected session service. Validation runs after page construction and dependency preparation. To prevent construction and its side effects, use `shouldOpenModule` or `shouldOpenRoute`.
+
+- Validation runs on first presentation, entry from another sub-application and back navigation. It skips page changes within the same sub-application, prewarming, standalone routes, `resolve` and `perform`. Throw to reject entry and preserve the current page and history. Modora preserves `ModoraError` and reports other business errors and timeouts as `navigationRejected`.
+- Switching from A to B calls A.`subAppWillExit()` → B.`subAppWillEnter()` → A.`subAppDidExit()` → publish B → B.`subAppDidEnter()`. These callbacks describe logical presentation. Release exclusive resources in the old application's `willExit` and activate them in the new application's `didEnter`.
+- If you previously unloaded an application in `subAppWillEnter()` to prevent entry, move the check to `validateEntry()` and throw. Navigation and unload requests from committed callbacks are queued. Sign-out and window disconnection immediately invalidate further presentation. Delivered callbacks cannot be undone.
+- Set `ModoraConfiguration.entryValidationTimeout` in seconds per window. The default is `nil`. Nonpositive or nonfinite values reject immediately. A timeout, disconnection or external unload of an affected module requests cancellation. Modora waits for validation to exit before reclaiming resources. Support cooperative cancellation and avoid awaiting the current window's queue, services or routes during validation.
+
 ### Sessions, unloading and recovery
 
 - With or without a Scene, `resetSession()` prevents tasks from the old session from submitting business operations to the same manager. Call `startSession()` from the host after authentication. To wait for event handlers and deferred destruction, call `await modora.waitForCleanup()` outside the container.
 - A regular `Task` created inside a module callback inherits the instance identity. Re-enabling the same type does not restore permissions to the old instance. Reserve destruction and release callbacks for cleanup. Cancel your own detached tasks, network requests and third-party callbacks in `context.onRelease`.
 - Within one manager, a failed transaction discards derived pause, enable, unload, destroy, start and navigation requests. Event completions still run once, without restoring permission to restart failed work. A host may submit an independent recovery request from `onDiagnostic` after activation fails. This callback also receives ordinary logs, so distinguish errors and avoid retry loops.
-- When switching between sub-applications, the candidate receives `subAppWillEnter()` first. After final validation the old page receives `subAppWillExit()` and `subAppDidExit()`, then the new page receives `subAppDidEnter()`. Cancelling entry leaves the old page visible without exit notifications. Do not rely on the old page receiving advance notice first.
 - `ApplicationContext.releaseUnusedServices()` preserves application services leased by active windows and their transitive dependencies resolved through factories. Call it again after the last window releases its leases to remove unused entries.
 
 ## SwiftUI quick start

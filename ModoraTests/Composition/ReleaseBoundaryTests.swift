@@ -1,5 +1,8 @@
 import Foundation
 import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 import XCTest
 
 private final class Recovery: BizModule {}
@@ -30,11 +33,11 @@ private final class OriginalPage: SubApplication {
         Self.trace.append("did")
     }
 }
-private final class CancelledPage: SubApplication {
+private final class CancelledPage: SubApplication, SubApplicationEntryValidating {
     func home(_ router: ModuleRouter) -> String {
         "candidate"
     }
-    func subAppWillEnter() {
+    func validateEntry() async throws {
         if let manager = Producer.manager, let item = manager.descriptor(for: Self.self) {
             manager.unload(item)
         }

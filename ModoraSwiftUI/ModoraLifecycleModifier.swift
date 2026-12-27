@@ -1,7 +1,5 @@
 import SwiftUI
-#if !MODORA_COCOAPODS
 import ModoraCore
-#endif
 
 /// 生命周期跟随窗口根视图的持久存储。根视图释放后回主执行器清理任务和模块。
 /// 异步清理时核对场景标识，避免旧窗口迟到的回调销毁已经重新绑定的管理器。

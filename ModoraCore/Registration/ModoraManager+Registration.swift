@@ -7,6 +7,7 @@ extension ModoraManager {
             modules.filter {
                 !disabledModuleIDs.contains($0.id)
             },
+            capabilities: capabilities,
             byID: modulesByID,
             independent: independentServices,
             disabled: disabledModuleIDs

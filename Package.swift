@@ -28,6 +28,9 @@ let package = Package(
         .library(name: "ModoraRegistry", targets: ["ModoraRegistry"]),
         .library(name: "ModoraUIKit", targets: ["ModoraUIKit"]),
         .library(name: "ModoraSwiftUI", targets: ["ModoraSwiftUI"]),
+        .library(name: "ModoraModule", targets: ["ModoraModule"]),
+        .library(name: "ModoraRouter", targets: ["ModoraRouter"]),
+        .library(name: "ModoraService", targets: ["ModoraService"]),
         .library(name: "ModoraCore", targets: ["ModoraCore"])
     ],
     dependencies: [
@@ -46,23 +49,57 @@ let package = Package(
             exclude: ["build.sh", "build_plugin.py"]
         ),
         .target(name: "ModoraRegistry", dependencies: ["ModoraMacros"], path: "ModoraRegistry"),
-        // Core 递归包含事务、模块实例凭据、共享服务和作用域回收。纯 Swift 宿主无需依赖 UI 适配层。
+        // Core 只依赖注册器。功能入口由声明直接引用，禁止为保留静态库符号给 Core 追加功能依赖。
         .target(
             name: "ModoraCore",
-            dependencies: ["ModoraRegistry", "ModoraMacros"],
+            dependencies: ["ModoraRegistry"],
             path: "ModoraCore"
         ),
-        .target(name: "ModoraUIKit", dependencies: ["ModoraCore"], path: "ModoraUIKit"),
-        .target(name: "ModoraSwiftUI", dependencies: ["ModoraCore"], path: "ModoraSwiftUI"),
+        .target(
+            name: "ModoraPresentation",
+            dependencies: ["ModoraCore"],
+            path: "ModoraPresentation"
+        ),
+        .target(
+            name: "ModoraModule",
+            dependencies: ["ModoraCore", "ModoraPresentation", "ModoraMacros"],
+            path: "ModoraModule"
+        ),
+        .target(
+            name: "ModoraRouter",
+            dependencies: ["ModoraCore", "ModoraPresentation", "ModoraMacros"],
+            path: "ModoraRouter"
+        ),
+        .target(
+            name: "ModoraService",
+            dependencies: ["ModoraCore", "ModoraMacros"],
+            path: "ModoraService"
+        ),
+        .target(
+            name: "ModoraUIKit",
+            dependencies: ["ModoraCore", "ModoraModule", "ModoraRouter", "ModoraService"],
+            path: "ModoraUIKit"
+        ),
+        .target(
+            name: "ModoraSwiftUI",
+            dependencies: ["ModoraCore", "ModoraModule", "ModoraRouter", "ModoraService"],
+            path: "ModoraSwiftUI"
+        ),
         .target(
             name: "Modora",
-            dependencies: ["ModoraCore", "ModoraRegistry", "ModoraUIKit", "ModoraSwiftUI"],
+            dependencies: [
+                "ModoraCore", "ModoraModule", "ModoraRouter", "ModoraService", "ModoraRegistry",
+                "ModoraUIKit", "ModoraSwiftUI"
+            ],
             path: "Modora"
         ),
         // 通过真实适配层进行接入检查，测试与业务共用同一套核心实现。
         .testTarget(
             name: "ModoraTests",
-            dependencies: ["ModoraCore", "ModoraUIKit", "ModoraSwiftUI"],
+            dependencies: [
+                "ModoraCore", "ModoraModule", "ModoraRouter", "ModoraService", "ModoraUIKit",
+                "ModoraSwiftUI"
+            ],
             path: "ModoraTests"
         )
     ],

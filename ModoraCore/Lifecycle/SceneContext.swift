@@ -8,7 +8,7 @@ public struct SceneContext: Equatable, Sendable {
     }
 
     /// 同一系统会话可多次连接。连接归属按本次创建的凭据校验，业务相等性仍按会话判断。
-    final class Attachment: Sendable {}
+    package final class Attachment: Sendable {}
     let attachment = Attachment()
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id

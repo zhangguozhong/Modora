@@ -1,4 +1,7 @@
+// 使用公开入口验证自动装配，业务代码无需列举模块类型或按顺序初始化功能包。
 import SwiftUI
+// 两种包管理方式的完整入口都导出路由和服务。这里保留单一导入，
+// 让示例在入口缺少 @RouteProvider 或 @Service 等声明时直接编译失败。
 import Modora
 
 #if swift(>=6.0) || !swift(>=5.0)

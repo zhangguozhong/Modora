@@ -1,18 +1,16 @@
-#if !MODORA_COCOAPODS
+// SwiftPM 分别编译两个适配层，CocoaPods 把选中的适配层编入 Modora。
+// 两种方式均从独立模块导出功能，让宿主只需导入自己的 UI 入口。
 @_exported import ModoraCore
-#endif
+@_exported import ModoraModule
+@_exported import ModoraRouter
+@_exported import ModoraService
 
 #if canImport(UIKit)
 import UIKit
 
 // 即使组件没有注入属性，也需要在调用方持有 VC 或 UIView 期间保护所属模块和服务。
-#if MODORA_COCOAPODS
-extension UIView: RouteScopeObject {}
-extension UIViewController: RouteScopeObject {}
-#else
-extension UIKit.UIView: ModoraCore.RouteScopeObject {}
-extension UIKit.UIViewController: ModoraCore.RouteScopeObject {}
-#endif
+extension UIKit.UIView: ModoraRouter.RouteScopeObject {}
+extension UIKit.UIViewController: ModoraRouter.RouteScopeObject {}
 
 /// 供业务视图协议继承的 UIKit 类型契约。
 ///

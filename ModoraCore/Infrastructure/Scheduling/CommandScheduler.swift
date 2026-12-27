@@ -3,7 +3,7 @@ import Foundation
 /// 一个管理器拥有一个主执行器调度器。队列本身不理解窗口和服务状态。
 /// 等待业务准备期间继续接收入队操作，但不会同时启动第二个消费者。
 @MainActor
-final class CommandScheduler {
+package final class CommandScheduler {
     /// 入队时保留来源而不延迟入队，确保用户点击和事务命令仍按真实时间排序。
     private struct Scheduled {
         let command: OperationCommand
@@ -46,14 +46,14 @@ final class CommandScheduler {
         }
     }
 
-    func waitUntilIdle() async {
+    package func waitUntilIdle() async {
         while let commandProcessingTask {
             await commandProcessingTask.value
         }
     }
 
     // 合并相邻的同入口请求。由唯一工作任务消费队列，避免回调引发嵌套状态切换。
-    func submit(_ command: OperationCommand, to manager: ModoraManager) {
+    package func submit(_ command: OperationCommand, to manager: ModoraManager) {
         let origin: OperationOrigin?
         switch command {
         case .open, .route, .start, .prewarm, .back, .startSession, .event,

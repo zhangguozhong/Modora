@@ -1,6 +1,9 @@
 import SwiftUI
 import XCTest
 import ModoraCore
+import ModoraModule
+import ModoraRouter
+import ModoraService
 
 private final class Flaky: SubApplication {
     static var attempts = 0

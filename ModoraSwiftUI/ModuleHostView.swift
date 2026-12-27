@@ -1,7 +1,6 @@
 import SwiftUI
-#if !MODORA_COCOAPODS
 import ModoraCore
-#endif
+import ModoraRouter
 
 private struct ModoraRouterKey: EnvironmentKey {
     static let defaultValue: ModuleRouter? = nil
@@ -67,11 +66,7 @@ public extension ModoraManager {
 
 #endif
 
-#if MODORA_COCOAPODS
-extension AnyView: RouteScopeRetaining {}
-#else
-extension SwiftUI.AnyView: ModoraCore.RouteScopeRetaining {}
-#endif
+extension SwiftUI.AnyView: ModoraRouter.RouteScopeRetaining {}
 
 /// AnyView 的副本共享视图树中的租约。组件不必先挂载到窗口才能持有服务，
 /// 移出视图树后，调用方仍保留的副本也可以继续使用。独立路由器覆盖外层页面的环境值。

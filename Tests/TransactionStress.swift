@@ -1,5 +1,10 @@
 import Foundation
+#if MODORA_LEGACY_CORE
 import ModoraCore
+#else
+import ModoraRouter
+import ModoraService
+#endif
 
 /// 同一窗口连续交替执行成功操作、失败操作和卸载。另一个窗口始终持有独立服务，
 /// 用对象身份检测错误清理，用弱引用和清理计数检测操作结束后的残留。

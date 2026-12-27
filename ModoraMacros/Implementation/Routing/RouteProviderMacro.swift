@@ -41,7 +41,7 @@ public struct RouteProviderMacro: MemberMacro, ExtensionMacro, PeerMacro, Member
         }
         return [
             """
-            @MainActor public static var modoraOwner: (any SubApplication.Type)? {
+            @MainActor public static var modoraOwner: (any ApplicationEntry.Type)? {
                 \(raw: owner)
             }
             """

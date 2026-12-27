@@ -17,6 +17,10 @@ public struct ModoraConfiguration: Equatable, Sendable {
     /// 系统事件的默认预算（秒），可在提交时根据系统任务剩余时间覆盖。
     public var eventTimeout: Double
 
+    /// 单次子应用进入校验预算（秒）。默认不设期限，避免改变既有项目的等待策略。
+    /// 非正值或非有限值立即拒绝。超时会取消校验任务，业务异步操作应响应取消。
+    public var entryValidationTimeout: Double?
+
     /// 已完成通知身份的最大保留数量。零只合并正在处理的重复回调。
     public var notificationHistoryLimit: Int
 
@@ -27,7 +31,8 @@ public struct ModoraConfiguration: Equatable, Sendable {
         isLoggingEnabled: Bool = true,
         eventTimeout: Double = 25,
         notificationHistoryLimit: Int = 128,
-        navigationTiming: NavigationTimingPolicy = .automatic
+        navigationTiming: NavigationTimingPolicy = .automatic,
+        entryValidationTimeout: Double? = nil
     ) {
         self.navigationTiming = navigationTiming
         self.maximumNavigationHops = maximumNavigationHops
@@ -35,6 +40,7 @@ public struct ModoraConfiguration: Equatable, Sendable {
         self.maximumLogCount = maximumLogCount
         self.isLoggingEnabled = isLoggingEnabled
         self.eventTimeout = eventTimeout
+        self.entryValidationTimeout = entryValidationTimeout
         self.notificationHistoryLimit = notificationHistoryLimit
     }
 
@@ -47,7 +53,8 @@ public struct ModoraConfiguration: Equatable, Sendable {
             isLoggingEnabled: isLoggingEnabled,
             eventTimeout: eventTimeout,
             notificationHistoryLimit: max(0, notificationHistoryLimit),
-            navigationTiming: navigationTiming
+            navigationTiming: navigationTiming,
+            entryValidationTimeout: entryValidationTimeout
         )
     }
 }

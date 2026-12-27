@@ -12,11 +12,11 @@ public enum SceneConnectionState: Equatable, Sendable {
 }
 
 /// 内部只保存一个带上下文的枚举，避免连接标志与窗口对象分开修改。
-enum SceneBinding {
+package enum SceneBinding {
     case unconnected
     case connected(SceneContext)
     case disconnected
-    var scene: SceneContext? {
+    package var scene: SceneContext? {
         if case .connected(let context) = self {
             return context
         }

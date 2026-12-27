@@ -3,17 +3,16 @@
 # 可复用 route-performance.sh 输出目录下的 after，脚本不做网络解析。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source Tests/modules.sh
 mkdir -p .work
 out=$(mktemp -d "$PWD/.work/service.XXXXXX")
 echo "Results: $out"
 for name in before after; do
     if [[ "$name" == before ]]; then dir=$1; else dir=$2; fi
     dir=$(cd "$dir" && pwd)
-    flags=(-O)
+    flags=(Tests/ServicePerformance.swift)
     if [[ "$name" == after || "${MODORA_BOTH_STANDALONE:-0}" == 1 ]]; then flags+=(-DSTANDALONE); fi
-    xcrun swiftc "${flags[@]}" -whole-module-optimization -parse-as-library -I "$dir" -L "$dir" \
-        -load-plugin-library "$dir/libModoraMacros.dylib" -lModoraCore -lModoraRegistry \
-        Tests/ServicePerformance.swift -o "$out/$name"
+    modora_compile_probe "$dir" "${flags[@]}" -o "$out/$name"
 done
 python3 - "$out" "${3:-21}" "${4:-1000}" <<'PY'
 import csv, os, pathlib, statistics, subprocess, sys
