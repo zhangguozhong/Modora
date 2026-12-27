@@ -63,6 +63,15 @@ end
 
 Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '0.8.0'`.
 
+**For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
+
+| Option | Podfile declaration | When to use it |
+| --- | --- | --- |
+| Modora subspec (recommended) | `pod 'Modora/Router', '0.8.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '0.8.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 0.8.0'`. |
+
+`Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
+
 For modules, routing and services, replace `pod 'Modora', '0.8.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
@@ -79,7 +88,7 @@ import ModoraService
 
 - The official CDN alone cannot resolve Modora. If your cached index is out of date, run `pod repo list` to find the local name of the Leo source, then run `pod repo update <local-name>`.
 - To upgrade an existing installation, refresh the index, run `pod update Modora --no-repo-update`, and check the version in `Podfile.lock`.
-- When migrating from Git or a local path, remove `:git`, `:tag`, or `:path` from the old declaration. Check that Podfile.lock lists Modora under the Leo source in `SPEC REPOS`.
+- When migrating from Git or a local path, remove `:git`, `:tag`, or `:path` from the old declaration. Check that the selected pods appear under the Leo source in the `SPEC REPOS` section of `Podfile.lock`.
 
 The pod builds the macro plugin on your Mac using the Xcode command-line tools and the Python 3 standard library. Preserve `$(inherited)` in both `OTHER_SWIFT_FLAGS` and `OTHER_LDFLAGS`. The plugin runs only at compile time. Do not embed it in your app.
 

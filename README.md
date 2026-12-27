@@ -63,6 +63,15 @@ end
 
 将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '0.8.0'`。
 
+**应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
+
+| 接入方式 | Podfile 声明 | 推荐场景 |
+| --- | --- | --- |
+| 统一入口（推荐） | `pod 'Modora/Router', '0.8.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '0.8.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 0.8.0'`。 |
+
+`Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
+
 如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '0.8.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
@@ -79,7 +88,7 @@ import ModoraService
 
 - 仅配置官方 CDN 无法解析 Modora。若本机已缓存旧索引，请用 `pod repo list` 查看 Leo 源的本地名称，再执行 `pod repo update <本地名称>` 同步该源。
 - 已安装旧版本的项目可在同步索引后执行 `pod update Modora --no-repo-update`，并核对 `Podfile.lock` 中的版本。
-- 从 Git 或本地路径迁移时，移除旧声明中的 `:git`、`:tag` 或 `:path`，确认 Podfile.lock 中的 Modora 位于 Leo 源的 `SPEC REPOS` 下。
+- 从 Git 或本地路径迁移时，移除旧声明中的 `:git`、`:tag` 或 `:path`，在 `Podfile.lock` 的 `SPEC REPOS` 中确认所选 Pod 来自 Leo 源。
 
 Pod 通过 Xcode 命令行工具和 Python 3 标准库在 Mac 上构建宏插件。请保留 `OTHER_SWIFT_FLAGS` 与 `OTHER_LDFLAGS` 的 `$(inherited)` 设置。插件仅用于编译，不需要嵌入 App。
 
