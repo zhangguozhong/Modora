@@ -1,0 +1,3 @@
+@SubApp final class NoProvider: SubApplication {
+    func inject(_ s: InjectionContext) throws { _ = try s.resolve(Missing.self) }
+}

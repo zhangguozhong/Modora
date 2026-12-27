@@ -1,0 +1,3 @@
+@SubApp final class Provider: SubApplication {
+    static var provides: [Any.Type] { [A.self, A.self] }
+}

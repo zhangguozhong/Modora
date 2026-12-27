@@ -1,0 +1,5 @@
+platform :ios, '15.0'
+use_frameworks! :linkage => :static
+target 'ModoraPodExample' do
+  pod 'Modora', :path => '../..'
+end

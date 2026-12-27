@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "indentation": {
+    "spaces": 4
+  },
+  "lineLength": 100,
+  "lineBreakBeforeEachArgument": true,
+  "lineBreakBetweenDeclarationAttributes": true,
+  "tabWidth": 4,
+  "indentConditionalCompilationBlocks": false,
+  "multiElementCollectionTrailingCommas": false,
+  "prioritizeKeepingFunctionOutputTogether": true,
+  "rules": {
+    "DoNotUseSemicolons": true,
+    "OneCasePerLine": true
+  }
+}

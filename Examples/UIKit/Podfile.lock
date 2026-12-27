@@ -1,0 +1,18 @@
+PODS:
+  - Modora/Core (0.4.2)
+  - Modora/UIKit (0.4.2):
+    - Modora/Core
+
+DEPENDENCIES:
+  - Modora/UIKit (from `../..`)
+
+EXTERNAL SOURCES:
+  Modora:
+    :path: "../.."
+
+SPEC CHECKSUMS:
+  Modora: 1031094de0cabeea01408120cf1e098ead509416
+
+PODFILE CHECKSUM: e75be90c254e61bf44dc9aabb77c6905a3d4c342
+
+COCOAPODS: 1.16.2

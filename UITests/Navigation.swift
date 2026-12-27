@@ -1,0 +1,91 @@
+import XCTest
+
+final class Navigation: XCTestCase {
+    @MainActor
+    func testRoundTrip() {
+        let app = XCUIApplication()
+        app.launch()
+        let wallet = app.cells.containing(.staticText, identifier: "Wallet").firstMatch
+        XCTAssertTrue(wallet.waitForExistence(timeout: 8))
+        wallet.buttons["打开"].tap()
+        app.buttons["收听会员电台"].tap()
+        XCTAssertTrue(app.staticTexts["午夜爵士"].waitForExistence(timeout: 3))
+        app.buttons["写一条收听笔记"].tap()
+        XCTAssertTrue(app.staticTexts["收听笔记 · 午夜爵士"].waitForExistence(timeout: 3))
+        app.buttons["返回电台"].tap()
+        XCTAssertTrue(app.staticTexts["午夜爵士"].waitForExistence(timeout: 3))
+    }
+}
+
+extension Navigation {
+    @MainActor
+    func testBackAndReset() {
+        let app = XCUIApplication()
+        app.launch()
+        let radio = app.cells.containing(.staticText, identifier: "Radio").firstMatch
+        XCTAssertTrue(radio.waitForExistence(timeout: 8))
+        let idle = app.staticTexts.matching(identifier: "未创建")
+        let originalCount = idle.count
+        radio.buttons["打开"].tap()
+        app.buttons["写一条收听笔记"].tap()
+        XCTAssertTrue(app.staticTexts["第 1 次打开"].waitForExistence(timeout: 4))
+        app.buttons["上一页"].tap()
+        XCTAssertTrue(app.buttons["写一条收听笔记"].waitForExistence(timeout: 3))
+        app.buttons["重置登录会话"].tap()
+        let gone = expectation(
+            for: NSPredicate(format: "exists == false"),
+            evaluatedWith: app.buttons["写一条收听笔记"]
+        )
+        wait(for: [gone], timeout: 4)
+        XCTAssertEqual(idle.count, originalCount)
+    }
+}
+
+extension Navigation {
+    @MainActor
+    func testUnloadEnableAndPressure() {
+        let app = XCUIApplication()
+        app.launch()
+        let notes = app.cells.containing(.staticText, identifier: "Notes").firstMatch
+        let wallet = app.cells.containing(.staticText, identifier: "Wallet").firstMatch
+        XCTAssertTrue(notes.waitForExistence(timeout: 8))
+        notes.buttons["打开"].tap()
+        XCTAssertTrue(app.staticTexts["第 1 次打开"].waitForExistence(timeout: 4))
+        wallet.buttons["打开"].tap()
+        app.buttons["模拟内存警告"].tap()
+        XCTAssertTrue(notes.staticTexts["未创建"].waitForExistence(timeout: 3))
+        notes.buttons["模块管理"].tap()
+        app.buttons["安全卸载"].tap()
+        XCTAssertTrue(notes.buttons["启用"].waitForExistence(timeout: 3))
+        notes.buttons["启用"].tap()
+        notes.buttons["打开"].tap()
+        XCTAssertTrue(app.staticTexts["第 1 次打开"].waitForExistence(timeout: 3))
+    }
+}
+
+extension Navigation {
+    /// 真正让模拟器应用进入后台再激活，确认窗口事件不会清空页面或再次触发子应用进入。
+    @MainActor
+    func testSceneRoundTripKeepsCurrentPage() {
+        let app = XCUIApplication()
+        app.launch()
+        let notes = app.cells.containing(.staticText, identifier: "Notes").firstMatch
+        XCTAssertTrue(notes.waitForExistence(timeout: 8))
+        notes.buttons["打开"].tap()
+        let firstVisit = app.staticTexts["第 1 次打开"]
+        XCTAssertTrue(firstVisit.waitForExistence(timeout: 4))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(
+            app.wait(for: .runningBackground, timeout: 5)
+                || app.state == .runningBackgroundSuspended
+        )
+        app.activate()
+        XCTAssertTrue(firstVisit.waitForExistence(timeout: 5))
+        let foreground = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "返回前台"))
+            .firstMatch
+        if !foreground.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(foreground.waitForExistence(timeout: 4))
+    }
+}

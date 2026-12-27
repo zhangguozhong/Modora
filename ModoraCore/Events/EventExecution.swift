@@ -1,0 +1,17 @@
+import Foundation
+
+/// 事件处理者及其继承任务共享写入许可。系统完成、超时或卸载后撤销许可，
+/// 即使业务忽略取消请求也不能通过原处理任务向管理器写入新的导航命令。
+@MainActor
+final class EventExecution {
+    @TaskLocal
+    static var current: EventExecution?
+    private(set) var valid = true
+    var task: Task<Void, Never>?
+    func revoke(cancel: Bool) {
+        valid = false
+        if cancel {
+            task?.cancel()
+        }
+    }
+}

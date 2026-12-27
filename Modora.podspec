@@ -1,0 +1,58 @@
+# 支持 Git 标签和本地路径接入，注册层与核心层编译到同一个模块。
+Pod::Spec.new do |s|
+  s.name = 'Modora'
+  s.version = '0.4.2'
+  s.summary = 'Typed sub-app discovery, navigation and lifecycle management.'
+  s.homepage = 'https://github.com/zhangguozhong/Modora'
+  s.author = 'zhangguozhong'
+  s.license = { :type => 'MIT', :file => 'LICENSE' }
+  s.source = { :git => "#{s.homepage}.git", :tag => s.version.to_s }
+  s.ios.deployment_target = '15.0'
+  s.osx.deployment_target = '12.0'
+  s.swift_versions = ['5.0']
+  # 业务只需服务时可以单独选择 Core，不链接 SwiftUI 适配层。
+  s.default_subspecs = 'SwiftUI', 'UIKit'
+  # 宿主与 Pod 都需要加载宏。按 Xcode 版本隔离插件，避免误用旧编译器生成的动态库。
+  # BUILD_DIR 不带目标平台后缀，Pod 与业务 target 共享同一份 Mac 插件。
+  plugin = '$(BUILD_DIR)/ModoraPlugins/$(XCODE_VERSION_ACTUAL)/libModoraMacros.dylib'
+  response = plugin.sub(/\.dylib$/, '.resp')
+  # 每次先验证摘要，只有内容变化或产物损坏才运行 swiftc。
+  inputs = %w[build.sh build_plugin.py ModoraCompilerPlugin.swift]
+  # 编译脚本必须属于 Core，否则仅选择子规格的工程会丢失宏插件。
+  s.subspec 'Core' do |core|
+    macro_sources = Dir[File.join(__dir__, 'ModoraMacros/Implementation/*.swift')].sort
+    core.script_phase = {
+      :name => 'Build Modora host macro plugin',
+      :execution_position => :before_compile,
+      :always_out_of_date => '1',
+      :input_files => inputs.map { |file| "$(PODS_TARGET_SRCROOT)/ModoraMacros/#{file}" } + macro_sources.map { |file| "$(PODS_TARGET_SRCROOT)/ModoraMacros/Implementation/#{File.basename(file)}" },
+      :output_files => [plugin, response],
+      :script => <<-SH
+        set -eu
+        SRCROOT="$PODS_TARGET_SRCROOT" sh "$PODS_TARGET_SRCROOT/ModoraMacros/build.sh"
+      SH
+    }
+    # 与 SwiftPM 共用全部核心子目录，宏展开所需的公开辅助函数也随 Core 分发。
+    core.source_files = 'ModoraRegistry/**/*.swift', 'ModoraCore/**/*.swift'
+  end
+  s.subspec 'UIKit' do |ui|
+    ui.dependency 'Modora/Core'
+    ui.source_files = 'ModoraUIKit/**/*.swift'
+  end
+  s.subspec 'SwiftUI' do |ui|
+    ui.dependency 'Modora/Core'
+    ui.source_files = 'ModoraSwiftUI/**/*.swift'
+  end
+  s.preserve_paths = ['ModoraMacros/Implementation/*.swift'] + inputs.map { |file| "ModoraMacros/#{file}" }
+
+  flags = %Q($(inherited) "@#{response}" -load-plugin-library "#{plugin}")
+  s.pod_target_xcconfig = {
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS' => '$(inherited) MODORA_COCOAPODS',
+    'OTHER_SWIFT_FLAGS' => flags,
+    'ENABLE_USER_SCRIPT_SANDBOXING' => 'NO'
+  }
+  s.user_target_xcconfig = {
+    'OTHER_SWIFT_FLAGS' => flags,
+    'OTHER_LDFLAGS' => '$(inherited) -ObjC'
+  }
+end

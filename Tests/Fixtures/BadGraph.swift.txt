@@ -1,0 +1,9 @@
+@SubApp final class Alpha: SubApplication {
+    static var provides: [Any.Type] { [A.self] }
+    func inject(_ s: InjectionContext) throws { _ = try s.resolve(B.self) }
+}
+@SubApp final class Beta: SubApplication {
+    static var provides: [Any.Type] { [B.self] }
+    func inject(_ s: InjectionContext) throws { _ = try s.resolve(A.self) }
+    static var destinations: [ModuleDestination] { [ModuleDestination(Screen.self) {}, ModuleDestination(Screen.self) {}] }
+}

@@ -1,0 +1,97 @@
+name: ModoraDemo
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_VERSION: "5.0"
+    OTHER_LDFLAGS: "$(inherited) -ObjC"
+    # 宏运行在 Mac 上。真机与模拟器共用同一个插件路径，避免索引进程重复加载同名模块。
+    MODORA_PLUGIN_BASE: '$(BUILD_DIR)/ModoraPlugins/$(XCODE_VERSION_ACTUAL)/libModoraMacros'
+    MODORA_HOST_PLUGIN: '$(MODORA_PLUGIN_BASE).dylib'
+    OTHER_SWIFT_FLAGS: '$(inherited) "@$(MODORA_PLUGIN_BASE).resp" -load-plugin-library "$(MODORA_HOST_PLUGIN)"'
+targets:
+  ModoraRegistry:
+    type: framework
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - ModoraRegistry
+      - path: ModoraMacros
+        buildPhase: none
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraRegistry
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    preBuildScripts:
+      - name: Build Modora Macros
+        script: sh "$SRCROOT/ModoraMacros/build.sh"
+        # 每次验证输入与输出摘要。命中时不改写 dylib，避免下游 Swift 文件失效。
+        inputFiles:
+          - $(SRCROOT)/ModoraMacros/build.sh
+          - $(SRCROOT)/ModoraMacros/build_plugin.py
+          - $(SRCROOT)/ModoraMacros/ModoraCompilerPlugin.swift
+          - $(SRCROOT)/ModoraMacros/Implementation
+          - $(SRCROOT)/ModoraMacros/Implementation/ModoraRegistrationMacro.swift
+          - $(SRCROOT)/ModoraMacros/Implementation/SubAppMacro.swift
+        basedOnDependencyAnalysis: false
+        outputFiles: ["$(MODORA_HOST_PLUGIN)", "$(MODORA_PLUGIN_BASE).resp"]
+  ModoraCore:
+    type: framework
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources: [ModoraCore]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraCore
+    dependencies:
+      - target: ModoraRegistry
+
+  ModoraDemo:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: ModoraSwiftUI
+      - path: ModoraUIKit
+      - path: App
+        type: syncedFolder
+    postBuildScripts:
+      - name: Verify module graph and linked records
+        basedOnDependencyAnalysis: false
+        shell: /bin/bash
+        script: |
+          set -eu
+          files=()
+          while IFS= read -r -d '' file; do files+=("$file"); done < <(find "$SRCROOT/App" -name '*.swift' -print0)
+          "$SRCROOT/Tools/check.sh" --binary "$TARGET_BUILD_DIR/$EXECUTABLE_PATH" "${files[@]}"
+    dependencies:
+      - target: ModoraRegistry
+      - target: ModoraCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraDemo
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ENABLE_DEBUG_DYLIB: NO
+  ModoraUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraUITests
+        TEST_TARGET_NAME: ModoraDemo
+    dependencies:
+      - target: ModoraDemo
+schemes:
+  ModoraDemo:
+    build:
+      targets:
+        ModoraDemo: all
+    test:
+      targets:
+        - ModoraUITests

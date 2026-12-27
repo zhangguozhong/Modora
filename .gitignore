@@ -1,0 +1,15 @@
+.build/
+.build*.log
+xcuserdata/
+.DS_Store
+.work/
+Examples/CocoaPods/Pods/
+/Package.resolved
+.swiftpm/
+Pods/
+*.xcuserstate
+*.xcworkspace/
+DerivedData/
+__pycache__/
+*.pyc
+/*.zip
