@@ -40,7 +40,7 @@ def exercise(work):
         assert "HIT" in run(flags)
     assert "BUILT" in run(XCODE_PRODUCT_BUILD_VERSION="test-build")
     assert "BUILT" in run()
-    file = source / "Implementation/SubAppMacro.swift"
+    file = source / "Implementation/Modules/SubAppMacro.swift"
     times = file.stat()
     file.write_text(file.read_text() + "\n// 保留时间戳的源码修改\n")
     os.utime(file, ns=(times.st_atime_ns, times.st_mtime_ns))
@@ -48,7 +48,11 @@ def exercise(work):
     extra = file.parent / "Extra.swift"
     extra.write_text("struct Extra {}")
     assert "BUILT" in run()
-    extra.unlink()
+    # 同名文件迁移目录也必须失效，避免增量构建只比较文件名。
+    moved = source / "Implementation/Routing" / extra.name
+    extra.rename(moved)
+    assert "BUILT" in run()
+    moved.unlink()
     assert "BUILT" in run()
     print("PASS: 条件切换、工具链标识、内容修改及文件增删")
 

@@ -4,7 +4,7 @@ import SwiftSyntax
 
 // 只分析源文件中可以直接识别的声明和服务请求。扩展、别名等动态关系仍由容器校验。
 // SwiftSyntax 新旧版本访问成员和参数的接口不同，分支只影响语法读取。
-private let registrationMarkers: Set<String> = ["SubApp", "BizModule", "Registered"]
+private let registrationMarkers: Set<String> = ["SubApp", "BizModule", "Registered", "RouteProvider"]
 
 final class Uses: SyntaxVisitor {
     var services: [String] = []
@@ -55,17 +55,18 @@ var errors = [String]()
 for file in CommandLine.arguments.dropFirst() {
     let tree = Parser.parse(source: try String(contentsOfFile: file, encoding: .utf8))
     for statement in tree.statements {
-        guard let type = statement.item.as(ClassDeclSyntax.self) else {
+        // 路由提供者可以是结构体或枚举，每组只有一个注册锚点。普通页面的 @Injectable 不生成锚点。
+        let record = statement.item.as(ClassDeclSyntax.self)
+        let group = statement.item.as(StructDeclSyntax.self)
+        let enumeration = statement.item.as(EnumDeclSyntax.self)
+        guard let attributes = record?.attributes ?? group?.attributes ?? enumeration?.attributes,
+            let members = record?.memberBlock.members ?? group?.memberBlock.members ?? enumeration?.memberBlock.members else {
             continue
         }
         #if compiler(<5.10)
-        guard let attributes = type.attributes else {
-            continue
-        }
-        let name = type.identifier.text
+        let name = record?.identifier.text ?? group?.identifier.text ?? enumeration?.identifier.text ?? ""
         #else
-        let attributes = type.attributes
-        let name = type.name.text
+        let name = record?.name.text ?? group?.name.text ?? enumeration?.name.text ?? ""
         #endif
         let markers = attributes.compactMap {
             $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(separator: ".").last
@@ -80,12 +81,29 @@ for file in CommandLine.arguments.dropFirst() {
         count += 1
         let owner = file + "/" + name
         let uses = Uses(viewMode: .sourceAccurate)
-        for member in type.memberBlock.members {
+        for member in members {
             let decl = member.decl
             #if compiler(<5.10)
             let function = decl.as(FunctionDeclSyntax.self)?.identifier.text
             #else
             let function = decl.as(FunctionDeclSyntax.self)?.name.text
+            #endif
+            #if compiler(>=5.10)
+            if let method = decl.as(FunctionDeclSyntax.self),
+                method.attributes.contains(where: {
+                    $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(separator: ".").last == "Route"
+                }), let request = method.signature.parameterClause.parameters.first {
+                uses.routes.append(request.type.trimmedDescription)
+            }
+            if let property = decl.as(VariableDeclSyntax.self),
+                property.attributes.contains(where: {
+                    $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(separator: ".").last == "Injected"
+                }), var contract = property.bindings.first?.typeAnnotation?.type.trimmedDescription {
+                if contract.hasPrefix("any ") {
+                    contract.removeFirst(4)
+                }
+                uses.dependencies.append(contract)
+            }
             #endif
             uses.section =
                 decl.as(VariableDeclSyntax.self)?.bindings.first?.pattern.trimmedDescription

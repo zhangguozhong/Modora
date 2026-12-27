@@ -1,8 +1,8 @@
 # 支持 Git 标签和本地路径接入，注册层与核心层编译到同一个模块。
 Pod::Spec.new do |s|
   s.name = 'Modora'
-  s.version = '0.5.0'
-  s.summary = 'Typed sub-app discovery, injectable navigation and lifecycle management.'
+  s.version = '0.6.0'
+  s.summary = 'Typed routes, isolated component lifetimes and dependency injection for Swift.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'
   s.license = { :type => 'MIT', :file => 'LICENSE' }
@@ -22,13 +22,12 @@ Pod::Spec.new do |s|
   s.subspec 'Core' do |core|
     # Git 安装会按选中的子规格裁剪文件。把插件和脚本归入所有入口依赖的 Core，
     # 确保只选 UIKit、SwiftUI 或 Core 时也能从干净检出构建宿主插件。
-    core.preserve_paths = ['ModoraMacros/Implementation/*.swift'] + inputs.map { |file| "ModoraMacros/#{file}" }
-    macro_sources = Dir[File.join(__dir__, 'ModoraMacros/Implementation/*.swift')].sort
+    core.preserve_paths = ['ModoraMacros/Implementation/**/*.swift'] + inputs.map { |file| "ModoraMacros/#{file}" }
     core.script_phase = {
       :name => 'Build Modora host macro plugin',
       :execution_position => :before_compile,
       :always_out_of_date => '1',
-      :input_files => inputs.map { |file| "$(PODS_TARGET_SRCROOT)/ModoraMacros/#{file}" } + macro_sources.map { |file| "$(PODS_TARGET_SRCROOT)/ModoraMacros/Implementation/#{File.basename(file)}" },
+      :input_files => inputs.map { |file| "$(PODS_TARGET_SRCROOT)/ModoraMacros/#{file}" } + ['$(PODS_TARGET_SRCROOT)/ModoraMacros/Implementation'],
       :output_files => [plugin, response],
       :script => <<-SH
         set -eu

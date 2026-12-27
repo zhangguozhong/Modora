@@ -13,7 +13,7 @@ extension ModoraManager {
     func invalidateOutstanding(_ boundary: ModuleCommand) {
         let expired = contextGeneration
         contextGeneration = UUID()
-        activation?.cancel()
+        currentActivation?.cancel()
         scheduler.discardPendingRequests()
         // 替换窗口的边界属于新代次，旧命令只保留状态迁移和退出清理。
         if case .lifecycle(let change, _) = boundary {
@@ -26,7 +26,13 @@ extension ModoraManager {
 
     /// 等待当前命令队列清空。只能从容器外部等待，避免生命周期回调等待自己完成。
     public func waitUntilIdle() async {
-        await scheduler.waitUntilIdle()
+        // 对象析构可能刚刚记录释放请求，主线程唤醒任务还没运行。等待时也纳入这批工作。
+        repeat {
+            if !routeScopes.isEmpty {
+                releaseCoordinator.scheduleIfNeeded()
+            }
+            await scheduler.waitUntilIdle()
+        } while !routeScopes.isEmpty && releaseCoordinator.hasPending
     }
 
     func enqueue(_ command: ModuleCommand) {
@@ -46,6 +52,8 @@ extension ModoraManager {
             }
         }
         switch command {
+        case .resolveService(let run), .resolveRoute(let run), .performAction(let run): await run()
+        case .releaseScopes: finishResolvedScopes(releaseCoordinator.drain())
         case .startSession: await resumeSession()
         case .start(let item):
             guard !isDisconnected else {

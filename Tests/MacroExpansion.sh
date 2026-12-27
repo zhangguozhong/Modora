@@ -6,9 +6,13 @@ host="$(dirname "$(xcrun -f swiftc)")/../lib/swift/host"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+sources=()
+while IFS= read -r -d "" file; do
+    sources+=("$file")
+done < <(find ModoraMacros/Implementation -name '*.swift' -print0)
 check() {
     xcrun --sdk macosx swiftc -swift-version 5 -I "$host" -L "$host" -Xlinker -rpath -Xlinker "$host" \
-        "$@" ModoraMacros/Implementation/*.swift Tests/MacroExpansion.swift -o "$work/expansion"
+        "$@" "${sources[@]}" Tests/MacroExpansion.swift -o "$work/expansion"
     "$work/expansion"
 }
 

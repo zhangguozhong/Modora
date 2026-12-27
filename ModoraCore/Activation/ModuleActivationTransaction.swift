@@ -14,6 +14,8 @@ final class ModuleActivationTransaction {
     var dependencyResolutionPath: [ModuleDescriptor] = []
     var pendingInstances: [ModuleDescriptor.ID: any ApplicationModule] = [:]
     var pendingActivationOrder: [ModuleDescriptor] = []
+    var candidatePage: PageScope?
+    private var preparedCount = 0
     var renderingToken: UUID?
     var pendingRedirects: [any ModuleRoute] = []
     private(set) var isCancelled = false
@@ -24,7 +26,7 @@ final class ModuleActivationTransaction {
         self.intent = intent
         generation = manager.contextGeneration
         originalServices = manager.serviceContainer
-        creationCheckpoint = manager.liveModulesInCreationOrder.count
+        creationCheckpoint = manager.storage.creationOrder.count
     }
 
     func cancel() {
@@ -39,6 +41,7 @@ final class ModuleActivationTransaction {
         graph: DependencyGraph
     ) {
         if pendingInstances[id] != nil || activatingModuleID == id
+            || candidatePage?.providers.contains(id) == true
             || (policy == .cascade
                 && !graph.transitiveConsumers(of: [id]).isDisjoint(
                     with: pendingActivationOrder.map(\.id)
@@ -49,7 +52,8 @@ final class ModuleActivationTransaction {
     }
 
     func isCurrent(in manager: ModoraManager) -> Bool {
-        !isCancelled && generation == manager.contextGeneration && manager.activation === self
+        !isCancelled && generation == manager.contextGeneration
+            && manager.currentActivation === self
     }
 
     /// 截止检查可能同步触发 completion 和重入，检查之后再判断事务有效性。
@@ -64,29 +68,32 @@ final class ModuleActivationTransaction {
         }
     }
 
-    /// 依赖顺序已在注入期间建立。每个事务最多分配一个准备任务，热路径无需创建子任务。
+    /// 依赖顺序已在注入期间建立。模块与页面可分两批追加依赖，第二批只准备尚未发布的实例。
     func prepare(in manager: ModoraManager) async throws {
-        guard !pendingActivationOrder.isEmpty else {
+        guard !pendingInstances.isEmpty else {
             return
         }
         let task = Task { @MainActor in
-            for entry in self.pendingActivationOrder {
+            for entry in self.pendingActivationOrder.dropFirst(self.preparedCount) {
                 try self.validate(in: manager)
                 try Task.checkCancellation()
                 guard let instance = self.pendingInstances[entry.id] else {
-                    throw CancellationError()
+                    continue
                 }
                 let start = DispatchTime.now().uptimeNanoseconds
                 do {
-                    try await instance.prepare()
+                    try await ServiceResolution.$isPreparing.withValue(true) {
+                        try await instance.prepare()
+                    }
                 } catch {
                     throw ModoraError.initializationFailed(module: entry.type, underlying: error)
                 }
                 try Task.checkCancellation()
                 try self.validate(in: manager)
+                self.preparedCount += 1
                 self.pendingInstances[entry.id] = nil
                 manager.instances[entry.id] = instance
-                manager.liveModulesInCreationOrder.append(entry)
+                manager.storage.creationOrder.append(entry)
                 manager.moduleStates[entry.id] = .ready
                 manager.dispatchLifecycleEvent(.create, to: entry)
                 manager.startupDurations[entry.id] =
@@ -102,6 +109,8 @@ final class ModuleActivationTransaction {
 
     /// 清理本次创建但未发布的实例，再按依赖顺序撤销已发布部分。旧页面及其服务保持原状。
     func rollback(in manager: ModoraManager) {
+        candidatePage?.release()
+        candidatePage = nil
         if generation == manager.contextGeneration {
             manager.exitingToken = nil
         }
@@ -109,14 +118,16 @@ final class ModuleActivationTransaction {
             guard let instance = pendingInstances.removeValue(forKey: entry.id) else {
                 continue
             }
-            manager.cleanupActionsByModule.removeValue(forKey: entry.id)?.release()
+            let actions = manager.storage.cleanup.removeValue(forKey: entry.id)
+            actions?.release()
             instance.moduleWillDestroy()
             _ = instance.handle(.destroy)
+            actions?.invalidate()
             manager.moduleStates[entry.id] = .failed
-            manager.graph.remove(entry.id)
+            manager.dependencies.remove(entry.id)
         }
-        let created = Array(manager.liveModulesInCreationOrder.dropFirst(creationCheckpoint))
-        for entry in manager.graph.releaseOrder(created) {
+        let created = Array(manager.storage.creationOrder.dropFirst(creationCheckpoint))
+        for entry in manager.dependencies.graph.releaseOrder(created) {
             manager.releaseModuleInstance(entry, preservingHistory: true)
             manager.startupDurations[entry.id] = nil
         }

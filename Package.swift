@@ -42,11 +42,11 @@ let package = Package(
                 .product(name: "SwiftSyntaxBuilder", package: "swift-syntax")
             ],
             path: "ModoraMacros",
-            // SwiftPM 自行增量构建可执行插件，无需运行宿主动态库构建器。
+            // SwiftPM 递归编译 Implementation 中的注册、路由及注入宏。仅动态库接入需要下列构建脚本。
             exclude: ["build.sh", "build_plugin.py"]
         ),
         .target(name: "ModoraRegistry", dependencies: ["ModoraMacros"], path: "ModoraRegistry"),
-        // 保留单一核心产品，递归收集导航协议、激活和生命周期实现，宿主无需依赖 UI 适配层。
+        // 保留单一核心产品，递归收集独立作用域、路由、操作准备和生命周期实现，宿主无需依赖 UI 适配层。
         .target(
             name: "ModoraCore",
             dependencies: ["ModoraRegistry", "ModoraMacros"],

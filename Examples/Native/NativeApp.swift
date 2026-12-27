@@ -27,36 +27,82 @@ final class TitleProvider: BizModule, TitleSource, RemoteNotificationHandling {
     static var provides: [Any.Type] {
         [TitleSource.self]
     }
-    let title = "Modora · UIKit"
-}
-
-struct ShowWelcome: ModuleRoute {}
-
-@SubApp
-final class WelcomeScreen: SubApplication {
-    private var source: TitleSource?
-    func inject(_ context: InjectionContext) throws {
-        source = try context.resolve(TitleSource.self)
-    }
-
-    static var destinations: [ModuleDestination] {
+    // 展示从页面工厂直接返回根对象。框架移交根对象的所有权，同一页面的其他缓存仍有效。
+    static var factories: [ServiceFactory] {
         [
-            ModuleDestination(ShowWelcome.self) { (screen: WelcomeScreen, _, router) in
-                screen.home(router)
+            ServiceFactory(WelcomeCard.self, scope: .page) {
+                WelcomeCard()
             }
         ]
     }
+    let title = "Modora · UIKit"
+}
 
-    func home(_ router: ModuleRouter) -> UIViewController {
-        let page = UIViewController()
+// 业务契约可移入单独的接口包。调用方只依赖协议，VC 和卡片的实际类型留在实现模块内。
+/// 控制器契约让调用方可直接使用 view 或将结果压入已有导航栈。
+protocol WelcomeDisplaying: UIViewControllerContract {
+    var greeting: String {
+        get
+    }
+}
+
+/// 卡片契约允许调用方直接嵌入视图。具体实现可以在 UILabel 与自定义 UIView 之间切换。
+protocol CardDisplaying: UIViewContract {
+    func refresh()
+}
+struct ShowWelcome: TypedRoute {
+    typealias Output = any WelcomeDisplaying
+}
+struct MakeCard: TypedRoute {
+    typealias Output = any CardDisplaying
+}
+
+@Injectable
+final class WelcomeCard: UILabel, CardDisplaying {
+    @Injected
+    private var source: any TitleSource
+
+    func refresh() {
+        text = source.title
+        accessibilityLabel = text
+    }
+}
+
+/// 无子应用也能注册路由。工厂只负责构造对象，框架在交给导航器前绑定控制器属性。
+@RouteProvider
+enum WelcomeRoutes {
+    @Route
+    static func card(_ request: MakeCard, context: RouteContext) throws -> WelcomeCard {
+        try context.resolve(WelcomeCard.self)
+    }
+
+    @Route
+    static func welcome(_ request: ShowWelcome) -> WelcomeController {
+        WelcomeController()
+    }
+}
+
+@Injectable
+final class WelcomeController: UIViewController, WelcomeDisplaying {
+    var greeting: String {
+        source.title
+    }
+
+    @Injected
+    private var source: any TitleSource
+    // 页面和子视图继续跳转时使用该路由器，无需跨窗口查找全局管理器。
+    @Injected
+    private var modoraRouter: ModuleRouter
+
+    override func loadView() {
         let label = UILabel()
         label.textAlignment = .center
         label.font = .preferredFont(forTextStyle: .title2)
         label.adjustsFontForContentSizeCategory = true
         label.backgroundColor = .systemBackground
-        label.text = source?.title
-        page.view = label
-        return page
+        // 容器交付后首次加载视图，此时异步 prepare 已经成功结束。
+        label.text = source.title
+        view = label
     }
 }
 
@@ -106,7 +152,11 @@ private final class WindowNavigator: ModuleNavigator {
         var stack = navigation.viewControllers
         // 宿主已主动移除该位置时，不应抢占其他页面。
         let previous = displayed ?? placeholder
-        guard let index = stack.firstIndex(where: { $0 === previous }) else {
+        guard
+            let index = stack.firstIndex(where: {
+                $0 === previous
+            })
+        else {
             return
         }
         // 本示例对打开和返回采用相同的替换策略。需要压栈动画时，可在这里区分 open 与 back。
@@ -192,13 +242,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard ProcessInfo.processInfo.arguments.contains("--verify-modora") else {
             return
         }
-        // 仅集成测试执行。检查路由结果、父子控制器解绑和直接打开首页。
+        // 仅集成测试执行。检查路由结果、页面解绑和重新访问独立路由。
         Task {
             await modora.waitUntilIdle()
             precondition(
                 modora.lifecycleSnapshot.hasLaunched && modora.lifecycleSnapshot.scene != nil
             )
-            guard let entry = modora.descriptor(for: WelcomeScreen.self) else {
+            guard let entry = modora.descriptor(for: WelcomeRoutes.self) else {
                 preconditionFailure()
             }
             @MainActor
@@ -208,15 +258,25 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 }
                 return host.children.first
             }
-            precondition(modora.instances.count == 2)
+            precondition(modora.subApps.isEmpty && modora.instances.count == 2)
             precondition(visiblePage() === (modora.currentPage as? UIViewController))
             precondition((visiblePage()?.view as? UILabel)?.text == TitleProvider().title)
+            // 外部可直接配置控制器、把业务卡片嵌入自己的布局。resolve 不接管宿主导航栈。
+            do {
+                try await verifyComponents()
+            } catch {
+                preconditionFailure(error.localizedDescription)
+            }
+            await Task.yield()
+            await modora.waitUntilIdle()
             unloadPage()
             await modora.waitUntilIdle()
             precondition(host.children.isEmpty && modora.instances.isEmpty)
-            precondition(navigation.viewControllers.count == 1 && navigation.topViewController === host)
+            precondition(
+                navigation.viewControllers.count == 1 && navigation.topViewController === host
+            )
             modora.enable(entry)
-            modora.open(entry)
+            modora.open(ShowWelcome())
             await modora.waitUntilIdle()
             precondition(
                 visiblePage() != nil
@@ -228,16 +288,33 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     @objc
     private func unloadPage() {
-        guard let entry = modora.descriptor(for: WelcomeScreen.self), modora.activeModuleID != nil
+        guard let entry = modora.descriptor(for: WelcomeRoutes.self), modora.activeModuleID != nil
         else {
             return
         }
         modora.unload(entry, policy: .releaseUnused)
     }
 
+    private func verifyComponents() async throws {
+        let token = modora.presentationID
+        let controller = try await modora.resolve(ShowWelcome())
+        // 两次解析拥有独立页面缓存。业务可自行嵌入卡片，宿主导航状态保持不变。
+        let card = try await modora.resolve(MakeCard())
+        let sibling = try await modora.resolve(MakeCard())
+        precondition(card !== sibling)
+        card.refresh()
+        controller.view.addSubview(card)
+        precondition(controller.greeting == card.accessibilityLabel)
+        precondition(modora.presentationID == token)
+        card.removeFromSuperview()
+        // 离开视图层级与对象释放是不同的时机。仍持有时可继续读取原窗口服务。
+        card.refresh()
+        precondition(controller.greeting == card.accessibilityLabel)
+    }
+
     @objc
     private func openPage() {
-        guard let entry = modora.descriptor(for: WelcomeScreen.self), modora.activeModuleID == nil
+        guard let entry = modora.descriptor(for: WelcomeRoutes.self), modora.activeModuleID == nil
         else {
             return
         }

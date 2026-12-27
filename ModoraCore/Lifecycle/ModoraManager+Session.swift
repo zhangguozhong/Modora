@@ -25,14 +25,15 @@ extension ModoraManager {
 
     /// 重置时先退出当前页面，再按实际依赖顺序释放实例，最后清除对应作用域的服务。
     func applyReset(_ scope: ResetScope) {
+        releaseResolvedScopes()
         history.removeAll()
         canGoBack = false
-        if let current = liveModulesInCreationOrder.first(where: {
+        if let current = storage.creationOrder.first(where: {
             $0.id == activeModuleID
         }) {
             exitModule(current)
         }
-        for item in graph.releaseOrder(liveModulesInCreationOrder)
+        for item in dependencies.graph.releaseOrder(storage.creationOrder)
         where scope == .allInstances || item.type.lifetime == .session {
             releaseModuleInstance(item)
         }

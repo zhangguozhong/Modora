@@ -6,7 +6,9 @@ extension ModoraManager {
         moduleCatalog = ModuleCatalog(
             modules.filter {
                 !disabledModuleIDs.contains($0.id)
-            }
+            },
+            byID: modulesByID,
+            disabled: disabledModuleIDs
         )
         configurationIssues = registryIssues + moduleCatalog.issues
         lastError = configurationIssues.first

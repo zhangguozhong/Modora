@@ -3,6 +3,22 @@ import SwiftUI
 import ModoraCore
 #endif
 
+private struct ModoraRouterKey: EnvironmentKey {
+    static let defaultValue: ModuleRouter? = nil
+}
+
+public extension EnvironmentValues {
+    /// 当前页面的子视图可用 @Environment(\.modoraRouter) 获取。未挂载时为空。
+    var modoraRouter: ModuleRouter? {
+        get {
+            self[ModoraRouterKey.self]
+        }
+        set {
+            self[ModoraRouterKey.self] = newValue
+        }
+    }
+}
+
 /// 在 SwiftUI 视图中观察当前页面。宿主负责持有容器、转发生命周期及处理空页面。
 public struct ModuleHostView: View {
     @ObservedObject
@@ -19,7 +35,9 @@ public struct ModuleHostView: View {
             } else {
                 nativePage
             }
-        }.id(modora.presentationID)
+        }
+        .environment(\.modoraRouter, modora.currentRouter)
+        .id(modora.presentationID)
     }
 
     /// 在支持 UIKit 的平台桥接原生控制器。无法展示的业务数据留给宿主读取。
@@ -48,3 +66,39 @@ public extension ModoraManager {
 }
 
 #endif
+
+#if MODORA_COCOAPODS
+extension AnyView: RouteScopeRetaining {}
+#else
+extension SwiftUI.AnyView: ModoraCore.RouteScopeRetaining {}
+#endif
+
+/// AnyView 的副本共享视图树中的租约。组件不必先挂载到窗口才能持有服务，
+/// 移出视图树后，调用方仍保留的副本也可以继续使用。独立路由器覆盖外层页面的环境值。
+extension AnyView {
+    @MainActor
+    public func retainingRouteScope(_ lifetime: AnyObject, router: ModuleRouter) -> AnyView {
+        AnyView(
+            ScopedRouteView(content: self, lifetime: lifetime)
+                .environment(\.modoraRouter, router)
+        )
+    }
+}
+
+private struct ScopedRouteView: View {
+    let content: AnyView
+    let lifetime: AnyObject
+    var body: some View {
+        content
+    }
+}
+
+public extension RouteContext {
+    /// 在类型擦除之前绑定具体 View。已经包入 AnyView 的内部结构不能再可靠地反射或注入。
+    func view<Content: View>(_ content: Content) throws -> AnyView {
+        if let target = content as? any ServiceInjectable {
+            _ = try bind(target)
+        }
+        return AnyView(content)
+    }
+}

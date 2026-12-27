@@ -1,0 +1,227 @@
+import Foundation
+
+extension ModoraManager {
+    /// 先验证唯一目的地，再交给统一的激活入口执行权限检查、注入与页面构建。
+    func presentRoute(_ route: any ModuleRoute) async {
+        let type = Swift.type(of: route)
+        let entry: ModuleDescriptor
+        let destination: ModuleDestination
+        switch moduleCatalog.routes.lookup(type) {
+        case .failure(let error):
+            reportError(error)
+            return
+        case .success(let match):
+            (entry, destination) = match
+        }
+        guard !destination.isAction else {
+            reportError(.notNavigable(entry.type))
+            return
+        }
+        if canNavigate {
+            await activate(
+                entry,
+                intent: .present(route: route, navigation: .push),
+                destination: destination
+            )
+        }
+    }
+
+    /// 路由只弱持有管理器，通过代次和页面令牌识别所属事务，不捕获事务快照。
+    func render(
+        _ item: ModuleDescriptor,
+        module: any ApplicationModule,
+        destination: ModuleDestination?,
+        route: (any ModuleRoute)?,
+        navigation: ActivationIntent.Navigation,
+        transaction: ModuleActivationTransaction
+    ) async throws {
+        let app = module as? any SubApplication
+        let epoch = transaction.generation
+        let token = UUID()
+        transaction.renderingToken = token
+        // 允许页面构建期间发起下一次跳转。页面被替换后，旧路由器携带的令牌随即失效。
+        let router = ModuleRouter(manager: self, token: token, generation: epoch)
+        var pendingServices: InjectionContext?
+        // 只有路由方法或可注入页面需要创建作用域。普通首页和旧式路由保留直接构建路径。
+        func pageServices() -> InjectionContext {
+            if let pendingServices {
+                return pendingServices
+            }
+            let scope = PageScope(owner: item)
+            transaction.candidatePage = scope
+            let services = ServiceResolver.makeContext(
+                in: self,
+                for: item,
+                transaction: transaction,
+                page: scope
+            )
+            services.router = router
+            pendingServices = services
+            return services
+        }
+        let next: Any
+        do {
+            // 页面构建同步完成，随后关闭解析器。只允许传出已绑定的对象或页面路由器。
+            defer {
+                if let scope = transaction.candidatePage, let services = pendingServices {
+                    scope.cleanup = services.cleanup
+                    scope.providers = services.dependencies
+                    scope.moduleProviders = services.persistentProviders
+                    services.close()
+                }
+            }
+            if let route {
+                let type = Swift.type(of: route)
+                let key = ObjectIdentifier(type)
+                // 激活和目录变更由同一窗口队列串行执行。本次打开复用已验证目标；
+                // 返回历史只保存请求，须在当前目录重新验证。跨代次请求由事务校验拦截。
+                let target: ModuleDestination
+                if let destination {
+                    target = destination
+                } else {
+                    let (owner, historical) = try moduleCatalog.routes.lookup(type).get()
+                    guard owner.id == item.id, !historical.isAction
+                    else {
+                        throw ModoraError.routeNotFound(type)
+                    }
+                    target = historical
+                }
+                do {
+                    next = try RouteBuilder.render(
+                        target,
+                        module: module,
+                        route: route,
+                        router: router,
+                        services: pageServices
+                    )
+                } catch let error as ModoraError {
+                    throw error
+                } catch {
+                    throw ModoraError.routeFailed(route: type, underlying: error)
+                }
+                if let source = moduleCatalog.routes.sources[key] {
+                    pageServices().dependencies.insert(source)
+                }
+                appendLog(for: item, message: "路由 \(type)")
+            } else if let app {
+                next = app.home(router)
+            } else {
+                throw ModoraError.notNavigable(item.type)
+            }
+            try RouteBuilder.bind(next, services: pageServices())
+        }
+        // 页面可能引入模块初始化时尚未请求的服务。等待新增依赖完成 prepare 再发布。
+        if !transaction.pendingInstances.isEmpty {
+            try transaction.validate(in: self)
+            try await transaction.prepare(in: self)
+        }
+        // publish 入口统一检查代次，保留业务回调前后的校验。
+        try publish(
+            item,
+            app: app,
+            route: route,
+            page: next,
+            router: router,
+            token: token,
+            navigation: navigation,
+            transaction: transaction
+        )
+        transaction.renderingToken = nil
+        if transaction.isCurrent(in: self) {
+            for redirect in transaction.pendingRedirects {
+                open(redirect)
+            }
+        }
+    }
+
+    /// 所有 will 回调都允许业务重入。历史、共享服务和新页面只在最终校验后提交。
+    func publish(
+        _ item: ModuleDescriptor,
+        app: (any SubApplication)?,
+        route: (any ModuleRoute)?,
+        page: Any,
+        router: ModuleRouter,
+        token: UUID,
+        navigation: ActivationIntent.Navigation,
+        transaction: ModuleActivationTransaction
+    ) throws {
+        let prior = presentation
+        let previous = prior.flatMap {
+            modulesByID[$0.id]
+        }
+        // 同一子应用内切换参数路由会生成新页面，但不重复触发子应用级退出和进入。
+        let entering = prior?.id != item.id
+        try transaction.validate(in: self)
+        if entering {
+            if let old = previous {
+                announceExit(old)
+                try transaction.validate(in: self)
+            }
+            app?.subAppWillEnter()
+            try transaction.validate(in: self)
+            if let old = previous {
+                exitModule(old, announce: false)
+            }
+            try transaction.validate(in: self)
+        }
+        if lastError != nil {
+            lastError = nil
+        }
+        try transaction.validate(in: self)
+        // 返回目标已由调度器从历史末尾读取。等页面构建和进入前检查通过再移除记录，
+        // 这样路由构建抛错时仍可重试。连续打开同一首页不额外增加返回层级。
+        history.commit(
+            navigation,
+            previous: previous,
+            prior: prior,
+            route: route,
+            entering: entering,
+            limit: configuration.maximumHistoryCount
+        )
+        if canGoBack != !history.isEmpty {
+            canGoBack = !history.isEmpty
+        }
+        try transaction.validate(in: self)
+        applicationContext.serviceStore.commit(serviceContainer.application.values)
+        // 这里先发布给现有容器。随后 subAppDidEnter 仍可能请求登出，注入的导航器会在
+        // 命令结束时核对事务代次，过滤掉本次进入期间已经失效的页面。
+        dependencies.replacePageScope(transaction.candidatePage)
+        transaction.candidatePage = nil
+        presentation = ModulePresentation(
+            id: item.id,
+            route: route,
+            token: token,
+            page: page is Void ? nil : page,
+            router: router,
+            generation: transaction.generation
+        )
+        if entering && transaction.isCurrent(in: self) {
+            moduleStates[item.id] = .active
+            if transaction.isCurrent(in: self) {
+                dispatchLifecycleEvent(.enter, to: item)
+            }
+        }
+    }
+
+    /// willExit 内可能发出重置或断开。后续清理复用相同页面标识，每页只通知一次。
+    func announceExit(_ item: ModuleDescriptor) {
+        guard let token = presentationID, token != exitingToken else {
+            return
+        }
+        exitingToken = token
+        (instances[item.id] as? SubApplicationLifecycle)?.subAppWillExit()
+    }
+
+    /// 结束当前页面的逻辑展示，模块实例仍可按保留策略继续存在。
+    /// 跨模块切换已提前调用 announceExit，此时传入 false，避免重复触发退出前回调。
+    func exitModule(_ item: ModuleDescriptor, announce: Bool = true) {
+        if announce {
+            announceExit(item)
+        }
+        exitingToken = nil
+        presentation = nil
+        dependencies.replacePageScope(nil)
+        moduleStates[item.id] = .inactive
+        dispatchLifecycleEvent(.exit, to: item)
+    }
+}

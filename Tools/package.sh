@@ -25,7 +25,10 @@ for project in Examples/*/*.xcodeproj/project.pbxproj; do
         cp "$exampleDir/Podfile" "$distribution/$exampleDir/"
     fi
 done
-cp README.md LICENSE "$distribution/"
+mkdir -p "$distribution/Tests"
+cp -R Tests/RouteModules Tests/route-modules.sh "$distribution/Tests/"
+cp Tests/{UIKitContracts.sh,PluginCache.py,PluginIndex.sh,PluginIncremental.sh,MacroExpansion.sh,MacroExpansion.swift,compare-routes.py,RouteMemory.swift,route-memory.sh,RouteStress.swift,route-stress.sh,RoutePerformance.swift,route-performance.sh,PlainSwift.swift,plain.sh} "$distribution/Tests/"
+cp -R Documentation README.md LICENSE .swift-format "$distribution/"
 cp -R App UITests project.yml "$distribution/"
 mkdir -p "$distribution/ModoraDemo.xcodeproj/xcshareddata/xcschemes"
 cp ModoraDemo.xcodeproj/project.pbxproj "$distribution/ModoraDemo.xcodeproj/"

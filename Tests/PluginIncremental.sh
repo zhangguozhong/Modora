@@ -38,7 +38,7 @@ for marker in First Second; do
 from pathlib import Path
 import re
 import sys
-file = Path("ModoraMacros/Implementation/SubAppMacro.swift")
+file = Path("ModoraMacros/Implementation/Modules/SubAppMacro.swift")
 text, count = re.subn(r'literal: (?:"First_" \+ )?className\(type\)',
                       f'literal: "{sys.argv[1]}_" + className(type)', file.read_text())
 assert count == 1

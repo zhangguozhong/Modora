@@ -92,7 +92,7 @@ def build(output):
     conditions = os.getenv("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
     flags = ["-D" + flag for flag in FORMATS if flag in conditions]
     manifest = output.with_suffix(".resp")
-    sources = sorted((ROOT / "Implementation").glob("*.swift"))
+    sources = sorted((ROOT / "Implementation").rglob("*.swift"))
     if not sources:
         raise RuntimeError("没有找到宏实现源码")
     key = fingerprint(compiler, sdk, host, sources, flags, output)
@@ -108,7 +108,7 @@ def build(output):
                    *sources, "-Xlinker", "-install_name", "-Xlinker", output, "-o", plugin]
         subprocess.run(command, env=dict(os.environ, SDKROOT=str(sdk)), check=True)
         validate(plugin)
-        current = sorted((ROOT / "Implementation").glob("*.swift"))
+        current = sorted((ROOT / "Implementation").rglob("*.swift"))
         if fingerprint(compiler, sdk, host, current, flags, output) != key:
             raise RuntimeError("编译期间输入发生变化，请重新构建")
         stamp = Path(directory) / manifest.name

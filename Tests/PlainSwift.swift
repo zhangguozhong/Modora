@@ -39,10 +39,33 @@ private final class ReportNavigator: ModuleNavigator {
     }
 }
 
+private struct ReadClock: TypedRoute {
+    typealias Output = ClockOutput
+}
+private struct Tick: ActionRoute {}
+
+@RouteProvider
+private enum ClockRoutes {
+    @Route
+    static func tick(_ request: Tick) {}
+
+    @Route
+    static func clock(_ request: ReadClock) -> ClockOutput {
+        ClockOutput()
+    }
+}
+
+@Injectable
+@MainActor
+private struct ClockOutput {
+    @Injected
+    var source: any ClockReading
+}
+
 @main
 struct PlainSwift {
     @MainActor
-    static func main() async {
+    static func main() async throws {
         let modora = ModoraManager()
         guard let report = modora.descriptor(for: Report.self) else {
             preconditionFailure()
@@ -61,6 +84,13 @@ struct PlainSwift {
         custom.resetSession()
         await custom.waitUntilIdle()
         precondition(navigator.value == nil)
+        precondition(modora.canOpen(ReadClock()))
+        try await modora.perform(Tick())
+        let value = try await modora.resolve(ReadClock())
+        precondition(value.source.value == 42 && modora.currentPage == nil)
+        modora.open(ReadClock())
+        await modora.waitUntilIdle()
+        precondition((modora.currentPage as? ClockOutput)?.source.value == 42)
         print("PASS: ModoraCore, plain Swift")
     }
 }

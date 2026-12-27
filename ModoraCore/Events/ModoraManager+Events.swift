@@ -33,8 +33,8 @@ extension ModoraManager {
         ) {
             [weak self] identifier, result in
             self?.events.pending[identifier] = nil
-            if self?.activation?.intent.preparingEventID == identifier {
-                self?.activation?.cancel()
+            if self?.currentActivation?.intent.preparingEventID == identifier {
+                self?.currentActivation?.cancel()
             }
             if let self, self.needsReclamation {
                 EventExecution.$current.withValue(nil) {

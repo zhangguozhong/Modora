@@ -15,11 +15,11 @@ public final class ModoraManager: ObservableObject {
     public internal(set) var disabledModuleIDs: Set<ModuleDescriptor.ID> = []
     let registryIssues: [ModoraError]
     let modulesByID: [ModuleDescriptor.ID: ModuleDescriptor]
-    var cleanupActionsByModule: [ModuleDescriptor.ID: ModuleCleanupActions] = [:]
+    var storage = ModuleStorage()
 
     // 连接意图先于异步队列更新，切换窗口时能立即作废旧请求。
     var requestedSceneContext: SceneContext?
-    let idleClock = IdleReclamationTimer()
+    let reclamationTimer = IdleReclamationTimer()
 
     public let applicationContext: ApplicationContext
     let lifecycle = LifecycleState()
@@ -70,6 +70,11 @@ public final class ModoraManager: ObservableObject {
         presentation?.page
     }
 
+    /// 当前页面可用的路由器。不要用全局单例跨窗口保存。
+    public var currentRouter: ModuleRouter? {
+        presentation?.router
+    }
+
     /// 同一模块多次访问也产生新标识，防止 SwiftUI 复用旧页面状态。
     public var presentationID: UUID? {
         presentation?.token
@@ -110,12 +115,16 @@ public final class ModoraManager: ObservableObject {
         applicationContext: ApplicationContext? = nil,
         navigator: any ModuleNavigator
     ) {
-        self.init(types: types, configuration: configuration, applicationContext: applicationContext)
+        self.init(
+            types: types,
+            configuration: configuration,
+            applicationContext: applicationContext
+        )
         self.navigator = navigator
     }
 
     // 返回时按入口和原请求重建页面。路由参数应尽量使用轻量数据，避免间接持有旧页面。
-    var history: [(ModuleDescriptor, (any ModuleRoute)?)] = []
+    var history = NavigationHistory()
     /// 表示管理器中还有返回记录。宿主导航栈可能同时包含未由 Modora 管理的页面。
     @Published
     public internal(set) var canGoBack = false
@@ -128,13 +137,17 @@ public final class ModoraManager: ObservableObject {
 
     var moduleCatalog: ModuleCatalog
     var serviceContainer = ServiceContainer()
-
-    // 注入关系由依赖图维护，实际创建顺序只用于生命周期与同组排序。
-    var graph = DependencyGraph()
-    var liveModulesInCreationOrder: [ModuleDescriptor] = []
+    let dependencies = DependencyTracker()
+    var pageScope: PageScope? {
+        dependencies.page
+    }
+    var routeScopes: RouteScopeStore {
+        dependencies.components
+    }
+    lazy var releaseCoordinator = RouteReleaseCoordinator(manager: self)
 
     // 临时状态随事务一起释放，不让旧的准备任务或缓存混入下一次命令。
-    var activation: ModuleActivationTransaction?
+    var currentActivation: ModuleActivationTransaction?
     let scheduler = ModuleCommandScheduler()
     var exitingToken: UUID?
     var contextGeneration = UUID()
@@ -142,10 +155,9 @@ public final class ModoraManager: ObservableObject {
 
     public let configuration: ModoraConfiguration
 
-    /// 显式启动的服务视为宿主持有的根节点，直至销毁、卸载或会话重置。
-    var pinnedModuleIDs = Set<ModuleDescriptor.ID>()
-
     public let subApps: [ModuleDescriptor]
+    /// 路由组单独列出，避免混入服务列表或子应用菜单。
+    public let routeProviders: [ModuleDescriptor]
     public let bizModules: [ModuleDescriptor]
 
     /// 默认复用进程快照。显式传入类型可以用于测试隔离或接入新加载的动态库。
@@ -164,7 +176,10 @@ public final class ModoraManager: ObservableObject {
             $0.isSubApp
         }
         bizModules = items.filter {
-            !$0.isSubApp
+            !$0.isSubApp && $0.routeProvider == nil
+        }
+        routeProviders = items.filter {
+            $0.routeProvider != nil
         }
         modulesByID = Dictionary(
             uniqueKeysWithValues: items.map {
@@ -173,7 +188,7 @@ public final class ModoraManager: ObservableObject {
         )
         registryIssues =
             types == nil ? ModoraTypeRegistry.snapshot.issues.map(ModoraError.discoveryFailed) : []
-        moduleCatalog = ModuleCatalog(items)
+        moduleCatalog = ModuleCatalog(items, byID: modulesByID)
         configurationIssues = registryIssues + moduleCatalog.issues
         self.configuration = configuration.normalized
         lastError = configurationIssues.first
@@ -204,6 +219,11 @@ public final class ModoraManager: ObservableObject {
         modulesByID[ObjectIdentifier(type)]
     }
 
+    /// 通过路由提供者本身获取管理描述，不要求宿主识别内部适配类型。
+    public func descriptor<P: RouteProviding>(for provider: P.Type) -> ModuleDescriptor? {
+        modulesByID[ObjectIdentifier(modoraRouteType(provider))]
+    }
+
     /// 打开本容器已登记的入口。调用只提交请求，页面在依赖准备成功后切换。
     public func open(_ item: ModuleDescriptor) {
         guard EventExecution.current?.valid != false else {
@@ -232,7 +252,9 @@ public final class ModoraManager: ObservableObject {
             return
         }
         // 准备阶段的实例还未发布。先请求取消，等待当前操作回滚后再变更索引。
-        activation?.cancelIfAffected(by: item.id, policy: policy, graph: graph)
+        currentActivation?.cancelIfAffected(by: item.id, policy: policy, graph: dependencies.graph)
+        // 同一调用栈中先释放组件再卸载时，确保清理命令排在卸载之前。
+        releaseCoordinator.scheduleIfNeeded()
         enqueue(.unload(local, policy))
     }
 
@@ -262,6 +284,7 @@ public final class ModoraManager: ObservableObject {
             reportError(.moduleNotFound(item.type))
             return
         }
+        releaseCoordinator.scheduleIfNeeded()
         enqueue(.destroy(local))
     }
 
@@ -285,23 +308,4 @@ public final class ModoraManager: ObservableObject {
         enqueue(.startSession)
     }
 
-    func reportError(_ error: ModoraError) {
-        lastError = error
-        onDiagnostic?(error.localizedDescription)
-    }
-
-    func appendLog(for item: ModuleDescriptor, message: @autoclosure () -> String) {
-        guard configuration.isLoggingEnabled else {
-            return
-        }
-        logSequence += 1
-        let line = "\(logSequence)  \(item.name)  \(message())"
-        if configuration.maximumLogCount > 0 {
-            logs.insert(line, at: 0)
-            if logs.count > configuration.maximumLogCount {
-                logs.removeLast()
-            }
-        }
-        onDiagnostic?(line)
-    }
 }

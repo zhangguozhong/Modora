@@ -1,0 +1,59 @@
+import Foundation
+
+/// 仅在当前窗口的同一条命令内有效。计划只持有描述与标识，不延长组件或服务寿命。
+struct ModuleUnloadPlan {
+    let disabled: Set<ModuleDescriptor.ID>
+    let releaseOrder: [ModuleDescriptor]
+    let scopes: Set<UUID>
+    let exitingPage: ModuleDescriptor?
+}
+
+extension ModoraManager {
+    /// 计算阶段不退出页面、不触发业务回调。先判断所有阻塞条件，再按依赖顺序筛选实例。
+    /// releaseUnused 额外释放未使用的上游，但不禁用它们的注册入口。
+    func makeUnloadPlan(
+        for item: ModuleDescriptor,
+        policy: ModuleUnloadPolicy
+    ) -> Result<ModuleUnloadPlan, ModoraError> {
+        let impact = dependencies.impact(of: item.id, cascade: policy == .cascade)
+        let downstream = impact.modules
+        if policy != .cascade, let client = routeScopes.consumer(of: downstream) {
+            return .failure(.unloadRejected(module: item.type, consumer: client.type))
+        }
+        if policy != .cascade,
+            let client = storage.creationOrder.first(where: {
+                $0.id != item.id && downstream.contains($0.id)
+            })
+        {
+            return .failure(.unloadRejected(module: item.type, consumer: client.type))
+        }
+        let victims = policy == .cascade ? downstream : [item.id]
+        var release = victims
+        if policy == .releaseUnused {
+            let upstream = dependencies.graph.transitiveProviders(of: victims)
+            let keep = Set(
+                storage.creationOrder.compactMap { candidate -> ObjectIdentifier? in
+                    guard !victims.contains(candidate.id) else {
+                        return nil
+                    }
+                    return !upstream.contains(candidate.id) || isProtectedFromReclamation(candidate)
+                        ? candidate.id : nil
+                }
+            )
+            release.formUnion(
+                upstream.subtracting(dependencies.graph.transitiveProviders(of: keep))
+            )
+        }
+
+        return .success(
+            ModuleUnloadPlan(
+                disabled: victims,
+                releaseOrder: dependencies.graph.releaseOrder(storage.creationOrder).filter {
+                    release.contains($0.id)
+                },
+                scopes: policy == .cascade ? routeScopes.matching(downstream) : [],
+                exitingPage: impact.exitPage ? pageScope?.owner : nil
+            )
+        )
+    }
+}

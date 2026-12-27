@@ -8,12 +8,15 @@ struct ModuleCatalog {
         case factory(ModuleDescriptor, ServiceFactory)
     }
     var services: [ObjectIdentifier: Provider] = [:]
-    var routes: [ObjectIdentifier: (ModuleDescriptor, ModuleDestination)] = [:]
+    private(set) var routes = RouteTable()
     var invalidServices = Set<ObjectIdentifier>()
-    var invalidRoutes = Set<ObjectIdentifier>()
     var issues: [ModoraError] = []
 
-    init(_ items: [ModuleDescriptor]) {
+    init(
+        _ items: [ModuleDescriptor],
+        byID: [ObjectIdentifier: ModuleDescriptor],
+        disabled: Set<ObjectIdentifier> = []
+    ) {
         for item in items {
             for type in item.type.provides {
                 add(type, .module(item))
@@ -21,24 +24,35 @@ struct ModuleCatalog {
             for factory in item.type.factories {
                 add(factory.type, .factory(item, factory))
             }
-            guard let app = item.subApplicationType else {
-                continue
-            }
-            for destination in app.destinations {
-                let key = ObjectIdentifier(destination.key)
-                // 检查目标闭包声明的模块类型，避免路由被挂载到其他模块。
-                guard destination.owner == item.id else {
-                    issues.append(.invalidDestination(module: item.type, route: destination.key))
-                    continue
-                }
-                if routes[key] != nil {
-                    invalidRoutes.insert(key)
-                    issues.append(.duplicateRoute(destination.key))
+            if let app = item.subApplicationType {
+                add(app.destinations, to: item)
+                add(app.modoraRoutes, to: item)
+            } else if let provider = item.routeProvider {
+                // 绑定的路由复用所属子应用实例。禁用子应用时绝不能退化为独立路由。
+                let target: ModuleDescriptor
+                if let owner = provider.modoraOwner {
+                    guard let entry = byID[ObjectIdentifier(owner)], !disabled.contains(entry.id)
+                    else {
+                        if !disabled.contains(ObjectIdentifier(owner)) {
+                            issues.append(.moduleNotFound(owner))
+                        }
+                        continue
+                    }
+                    target = entry
                 } else {
-                    routes[key] = (item, destination)
+                    target = item
                 }
+                add(provider.modoraDestinations(for: target.type), to: target, source: item.id)
             }
         }
+    }
+
+    private mutating func add(
+        _ destinations: [ModuleDestination],
+        to item: ModuleDescriptor,
+        source: ObjectIdentifier? = nil
+    ) {
+        routes.add(destinations, to: item, source: source, issues: &issues)
     }
 
     private mutating func add(_ type: Any.Type, _ provider: Provider) {

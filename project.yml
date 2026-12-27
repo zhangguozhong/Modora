@@ -30,8 +30,6 @@ targets:
           - $(SRCROOT)/ModoraMacros/build_plugin.py
           - $(SRCROOT)/ModoraMacros/ModoraCompilerPlugin.swift
           - $(SRCROOT)/ModoraMacros/Implementation
-          - $(SRCROOT)/ModoraMacros/Implementation/ModoraRegistrationMacro.swift
-          - $(SRCROOT)/ModoraMacros/Implementation/SubAppMacro.swift
         basedOnDependencyAnalysis: false
         outputFiles: ["$(MODORA_HOST_PLUGIN)", "$(MODORA_PLUGIN_BASE).resp"]
   ModoraCore:

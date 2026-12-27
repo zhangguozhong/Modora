@@ -63,7 +63,7 @@ extension ModoraManager {
     }
 
     func notifyTermination() {
-        for item in liveModulesInCreationOrder.reversed() {
+        for item in storage.creationOrder.reversed() {
             (instances[item.id] as? ApplicationLifecycle)?.applicationWillTerminate()
         }
     }
@@ -98,18 +98,18 @@ extension ModoraManager {
                 return
             }
             lifecycle.hasLaunched = true
-            for item in liveModulesInCreationOrder {
+            for item in storage.creationOrder {
                 (instances[item.id] as? ApplicationLifecycle)?.applicationDidFinishLaunching()
             }
         case .protectedData(let available):
             lifecycle.protectedData = available
-            for item in liveModulesInCreationOrder {
+            for item in storage.creationOrder {
                 (instances[item.id] as? ProtectedDataHandling)?.protectedDataAvailabilityChanged(
                     available
                 )
             }
         case .timeChanged:
-            for item in liveModulesInCreationOrder {
+            for item in storage.creationOrder {
                 (instances[item.id] as? SignificantTimeChangeHandling)?.significantTimeDidChange()
             }
         case .connect(let scene):
@@ -121,7 +121,7 @@ extension ModoraManager {
             }
             isDisconnected = false
             lifecycle.scene = scene
-            for item in liveModulesInCreationOrder {
+            for item in storage.creationOrder {
                 (instances[item.id] as? SceneLifecycle)?.sceneDidConnect(scene)
             }
             await prewarmScene(.sceneConnection, generation: generation)
@@ -135,20 +135,22 @@ extension ModoraManager {
             }
             lifecycle.phase = next
             if old == .foregroundActive {
-                for item in liveModulesInCreationOrder.reversed() {
+                for item in storage.creationOrder.reversed() {
                     (instances[item.id] as? SceneLifecycle)?.sceneWillResignActive()
                 }
             }
             if next == .unattached {
-                for item in liveModulesInCreationOrder.reversed() {
+                for item in storage.creationOrder.reversed() {
                     (instances[item.id] as? SceneLifecycle)?.sceneDidDisconnect()
                 }
                 isDisconnected = true
                 lifecycle.scene = nil
                 lifecycle.hasActivated = false
                 lifecycle.isForeground = false
+                // 清理先于模块销毁，确保回调仍能使用当前窗口的服务。直接替换场景也经过此处。
+                releaseResolvedScopes()
                 // 断开只释放当前窗口的运行资源，持久化恢复数据由宿主在丢弃会话时处理。
-                for item in graph.releaseOrder(liveModulesInCreationOrder) {
+                for item in dependencies.graph.releaseOrder(storage.creationOrder) {
                     releaseModuleInstance(item)
                 }
                 serviceContainer = ServiceContainer()
@@ -156,20 +158,20 @@ extension ModoraManager {
                 canGoBack = false
             } else if next == .background {
                 lifecycle.isForeground = false
-                for item in liveModulesInCreationOrder.reversed() {
+                for item in storage.creationOrder.reversed() {
                     (instances[item.id] as? SceneLifecycle)?.sceneDidEnterBackground()
                     dispatchLifecycleEvent(.background, to: item)
                 }
             } else {
                 if !lifecycle.isForeground {
                     lifecycle.isForeground = true
-                    for item in liveModulesInCreationOrder {
+                    for item in storage.creationOrder {
                         (instances[item.id] as? SceneLifecycle)?.sceneWillEnterForeground()
                         dispatchLifecycleEvent(.foreground, to: item)
                     }
                 }
                 if next == .foregroundActive {
-                    for item in liveModulesInCreationOrder {
+                    for item in storage.creationOrder {
                         (instances[item.id] as? SceneLifecycle)?.sceneDidBecomeActive()
                     }
                     if !lifecycle.hasActivated {
