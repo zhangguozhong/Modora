@@ -1,5 +1,7 @@
 # Modora
 
+**简体中文** · [English](README.en.md)
+
 [![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-F05138)](Package.swift)
 [![iOS 15+](https://img.shields.io/badge/iOS-15%2B-007AFF)](#安装)
 [![macOS 12+](https://img.shields.io/badge/macOS-12%2B-555555)](#安装)
