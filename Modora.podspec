@@ -1,7 +1,7 @@
 # 支持 Git 标签和本地路径接入，注册层与核心层编译到同一个模块。
 Pod::Spec.new do |s|
   s.name = 'Modora'
-  s.version = '0.4.2'
+  s.version = '0.4.3'
   s.summary = 'Typed sub-app discovery, navigation and lifecycle management.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'
@@ -20,6 +20,9 @@ Pod::Spec.new do |s|
   inputs = %w[build.sh build_plugin.py ModoraCompilerPlugin.swift]
   # 编译脚本必须属于 Core，否则仅选择子规格的工程会丢失宏插件。
   s.subspec 'Core' do |core|
+    # Git 安装会按选中的子规格裁剪文件。把插件和脚本归入所有入口依赖的 Core，
+    # 确保只选 UIKit、SwiftUI 或 Core 时也能从干净检出构建宿主插件。
+    core.preserve_paths = ['ModoraMacros/Implementation/*.swift'] + inputs.map { |file| "ModoraMacros/#{file}" }
     macro_sources = Dir[File.join(__dir__, 'ModoraMacros/Implementation/*.swift')].sort
     core.script_phase = {
       :name => 'Build Modora host macro plugin',
@@ -43,7 +46,6 @@ Pod::Spec.new do |s|
     ui.dependency 'Modora/Core'
     ui.source_files = 'ModoraSwiftUI/**/*.swift'
   end
-  s.preserve_paths = ['ModoraMacros/Implementation/*.swift'] + inputs.map { |file| "ModoraMacros/#{file}" }
 
   flags = %Q($(inherited) "@#{response}" -load-plugin-library "#{plugin}")
   s.pod_target_xcconfig = {

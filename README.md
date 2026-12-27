@@ -13,7 +13,7 @@ Modora 是一个 Swift 模块管理框架。用 `@BizModule` 声明服务，用 
 
 ### Swift Package Manager
 
-在 Xcode 中选择 **File → Add Package Dependencies**，输入仓库地址，选择版本 `0.4.2`。
+在 Xcode 中选择 **File → Add Package Dependencies**，输入仓库地址，选择版本 `0.4.3`。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -22,7 +22,7 @@ https://github.com/zhangguozhong/Modora.git
 也可以在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.4.2")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.4.3")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -36,7 +36,7 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', :git => 'https://github.com/zhangguozhong/Modora.git', :tag => '0.4.2'
+  pod 'Modora', :git => 'https://github.com/zhangguozhong/Modora.git', :tag => '0.4.3'
 end
 ```
 
