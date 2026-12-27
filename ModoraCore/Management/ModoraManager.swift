@@ -48,7 +48,19 @@ public final class ModoraManager: ObservableObject {
     public internal(set) var lastError: ModoraError?
 
     @Published
-    var presentation: Presentation?
+    var presentation: ModulePresentation? {
+        didSet {
+            // 此处只记录变动，业务回调和事务校验全部结束后才通知宿主。
+            needsNavigationUpdate = navigator != nil
+        }
+    }
+
+    // 同一命令可能多次写入 presentation。只保留是否需要通知，避免为中间状态创建事件队列。
+    var needsNavigationUpdate = false
+    // 最后一次发给导航器的令牌。进入回调可能使刚写入的页面失效，因此不能用当前令牌代替它。
+    var deliveredPresentationID: UUID?
+
+    /// 当前逻辑入口的类型标识。判断子应用是否已进入时应读取此值，无界面入口也可以处于活动状态。
     public var activeModuleID: ModuleDescriptor.ID? {
         presentation?.id
     }
@@ -64,6 +76,8 @@ public final class ModoraManager: ObservableObject {
     }
 
     /// UIKit 通过发布的值同步子控制器，不依赖 SwiftUI 的重绘周期。
+    /// 订阅后会立即收到当前值。跨模块时可能依次收到 nil 和新页面，闭包应直接使用收到的值。
+    /// 若宿主只需要最终结果或需要区分打开与返回，请使用 ModuleNavigator。
     public var pageChanges: AnyPublisher<Any?, Never> {
         $presentation.map {
             $0?.page
@@ -80,17 +94,34 @@ public final class ModoraManager: ObservableObject {
     /// 各实例最近一次异步准备至创建回调结束的耗时，单位为秒，不含页面绘制。
     public internal(set) var startupDurations: [ModuleDescriptor.ID: TimeInterval] = [:]
 
-    struct Presentation {
-        let id: ModuleDescriptor.ID
-        let route: (any ModuleRoute)?
-        let token: UUID
-        let page: Any?
+    /// 导航器与管理器同生命周期。未注入时沿用默认容器或纯数据模式。
+    public private(set) var navigator: (any ModuleNavigator)?
+
+    /// 创建由宿主负责页面展示的管理器。每个 Scene 通常只需创建一次。
+    ///
+    /// - Parameters:
+    ///   - types: 指定可用类型集合。省略时复用自动发现的注册结果。
+    ///   - configuration: 本管理器的历史容量、连续导航次数上限和事件超时等配置。
+    ///   - applicationContext: 共享进程级服务和事件的上下文。省略时使用默认共享上下文。
+    ///   - navigator: 接收本窗口导航结果的对象。若使用内置容器，调用不带此参数的初始化方法即可。
+    public convenience init(
+        types: [Any.Type]? = nil,
+        configuration: ModoraConfiguration = .init(),
+        applicationContext: ApplicationContext? = nil,
+        navigator: any ModuleNavigator
+    ) {
+        self.init(types: types, configuration: configuration, applicationContext: applicationContext)
+        self.navigator = navigator
     }
 
+    // 返回时按入口和原请求重建页面。路由参数应尽量使用轻量数据，避免间接持有旧页面。
     var history: [(ModuleDescriptor, (any ModuleRoute)?)] = []
+    /// 表示管理器中还有返回记录。宿主导航栈可能同时包含未由 Modora 管理的页面。
     @Published
     public internal(set) var canGoBack = false
 
+    /// 提交一次逻辑返回请求。无历史或当前禁止导航时忽略请求。
+    /// 原生返回手势由宿主桥接，只有确认返回后才应提交，避免取消手势时误消费历史。
     public func goBack() {
         enqueue(.back)
     }

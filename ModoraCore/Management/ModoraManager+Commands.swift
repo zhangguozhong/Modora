@@ -38,6 +38,13 @@ extension ModoraManager {
 
     /// 调度器只管理顺序，命令在这里转交各自的业务入口。常规回收统一在命令结束后评估。
     func execute(_ command: ModuleCommand) async {
+        // 命令串行执行，提前返回和失败回滚同样要结算已发生的退出。
+        // 服务和系统事件通常不改变页面，热路径只读取一个标记。
+        defer {
+            if needsNavigationUpdate {
+                notifyNavigator(after: command)
+            }
+        }
         switch command {
         case .startSession: await resumeSession()
         case .start(let item):

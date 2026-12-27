@@ -29,6 +29,16 @@ final class Report: SubApplication {
     }
 }
 
+/// 核心层传递业务原始值，不需要把数据包装为视图或控制器。
+@MainActor
+private final class ReportNavigator: ModuleNavigator {
+    private(set) var value: Int?
+
+    func navigate(_ change: ModuleNavigation) {
+        value = change.presentation?.page as? Int
+    }
+}
+
 @main
 struct PlainSwift {
     @MainActor
@@ -43,6 +53,14 @@ struct PlainSwift {
         modora.resetSession()
         await modora.waitUntilIdle()
         precondition(modora.instances.isEmpty)
+        let navigator = ReportNavigator()
+        let custom = ModoraManager(navigator: navigator)
+        custom.open(report)
+        await custom.waitUntilIdle()
+        precondition(navigator.value == 42)
+        custom.resetSession()
+        await custom.waitUntilIdle()
+        precondition(navigator.value == nil)
         print("PASS: ModoraCore, plain Swift")
     }
 }

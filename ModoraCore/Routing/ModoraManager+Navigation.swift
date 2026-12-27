@@ -90,6 +90,7 @@ extension ModoraManager {
         let previous = prior.flatMap {
             modulesByID[$0.id]
         }
+        // 同一子应用内切换参数路由会生成新页面，但不重复触发子应用级退出和进入。
         let entering = prior?.id != item.id
         try transaction.validate(in: self)
         if entering {
@@ -106,6 +107,8 @@ extension ModoraManager {
         }
         lastError = nil
         try transaction.validate(in: self)
+        // 返回目标已由调度器从历史末尾读取。等页面构建和进入前检查通过再移除记录，
+        // 这样路由构建抛错时仍可重试。连续打开同一首页不额外增加返回层级。
         if navigation == .pop {
             _ = history.popLast()
         } else if let prior, let previous, entering || route != nil || prior.route != nil {
@@ -117,11 +120,14 @@ extension ModoraManager {
         canGoBack = !history.isEmpty
         try transaction.validate(in: self)
         applicationContext.serviceStore.commit(serviceContainer.application.values)
-        presentation = Presentation(
+        // 这里先发布给现有容器。随后 subAppDidEnter 仍可能请求登出，注入的导航器会在
+        // 命令结束时核对事务代次，过滤掉本次进入期间已经失效的页面。
+        presentation = ModulePresentation(
             id: item.id,
             route: route,
             token: token,
-            page: page is Void ? nil : page
+            page: page is Void ? nil : page,
+            generation: transaction.generation
         )
         if entering && transaction.isCurrent(in: self) {
             moduleStates[item.id] = .active
@@ -140,6 +146,8 @@ extension ModoraManager {
         (instances[item.id] as? SubApplicationLifecycle)?.subAppWillExit()
     }
 
+    /// 结束当前页面的逻辑展示，模块实例仍可按保留策略继续存在。
+    /// 跨模块切换已提前调用 announceExit，此时传入 false，避免重复触发退出前回调。
     func exitModule(_ item: ModuleDescriptor, announce: Bool = true) {
         if announce {
             announceExit(item)

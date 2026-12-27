@@ -12,6 +12,10 @@ check() {
     local name=$1
     shift
     local derived="$work/$name"
+    # 离线验证时只允许使用现有的锁文件和缓存；首次接入保留 Xcode 自带的解析行为。
+    if [[ "${MODORA_OFFLINE:-0}" == 1 ]]; then
+        set -- -disableAutomaticPackageResolution -skipPackageUpdates "$@"
+    fi
     xcodebuild "$@" -scheme "$name" -configuration Release -destination "generic/platform=iOS Simulator" \
         -derivedDataPath "$derived" build > "$work/$name.log" 2>&1 || {
         tail -5 "$work/$name.log" >&2
@@ -24,9 +28,16 @@ check() {
     bundle=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
     python3 ../Tools/check-product.py "$app" "$derived/Build/Products/Release-iphoneos/$name.app"
     xcrun simctl install "$device" "$app"
-    local output="$work/$name.stdout"
+    verify_navigation "$name" "$bundle" "$app"
+    verify_navigation "$name" "$bundle" "$app" --default-container
+}
+# 每个接入工程分别运行自定义导航和原有容器，确保两条展示路径都能卸载、重开。
+verify_navigation() {
+    local name=$1 bundle=$2 app=$3
+    shift 3
+    local output="$work/$name${1:-}.stdout"
     : > "$output"
-    xcrun simctl launch --terminate-running-process --stdout="$output" "$device" "$bundle" --verify-modora
+    xcrun simctl launch --terminate-running-process --stdout="$output" "$device" "$bundle" --verify-modora "$@"
     for ((t=0;t<60;t++)); do
         if grep -q 'PASS: Modora Swift 5' "$output"; then
             if [[ "$name" == *UIKit* || "$name" == *Native* ]]; then
@@ -34,7 +45,7 @@ check() {
                 xcrun otool -L "$app/$name" > "$work/$name.libs"
                 if grep -q '/SwiftUI.framework/' "$work/$name.libs"; then exit 1; fi
             fi
-            echo "PASS $name: Swift 5 discovery, injection, routing and reload"
+            echo "PASS $name $*: Swift 5 discovery, injection, routing and reload"
             return
         fi
         sleep 0.25

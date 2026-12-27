@@ -7,10 +7,12 @@ import ModoraCore
 public struct ModuleHostView: View {
     @ObservedObject
     private var modora: ModoraManager
+    /// 观察宿主传入的管理器。建议在窗口根视图用 StateObject 持有它，避免重绘时重新创建。
     public init(_ modora: ModoraManager) {
         self.modora = modora
     }
     public var body: some View {
+        // 使用单次展示的令牌区分页面。同一路由再次打开时，SwiftUI 会为新访问建立独立状态。
         Group {
             if let view = modora.currentPage as? any View {
                 AnyView(view)
@@ -20,6 +22,7 @@ public struct ModuleHostView: View {
         }.id(modora.presentationID)
     }
 
+    /// 在支持 UIKit 的平台桥接原生控制器。无法展示的业务数据留给宿主读取。
     @ViewBuilder
     private var nativePage: some View {
         #if canImport(UIKit)
