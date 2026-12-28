@@ -142,7 +142,8 @@ private struct ExampleRoot: View {
     @StateObject
     private var modora: ModoraManager = {
         // 窗口独享导航策略。集成测试另用无窗口管理器验证跨窗口请求不会改变当前页面。
-        let configuration = ModoraConfiguration(navigationTiming: .automatic)
+        var configuration = ModoraConfiguration()
+        configuration.navigation.timing = .automatic
         if ProcessInfo.processInfo.arguments.contains("--default-container") {
             return ModoraManager(configuration: configuration)
         }
@@ -188,6 +189,26 @@ private struct ExampleRoot: View {
         .padding()
         .modoraLifecycle(modora)
         .task {
+            // 每个窗口单独安装诊断回调。示例仅记录原因分类，不输出业务错误、路由参数或用户信息。
+            // 仅在调试构建观察异常。不要在回调中强捕获管理器，也不要上报用户参数。
+            #if DEBUG
+            modora.onDiagnosticEvent = { event in
+                if let reason = event.cancellationReason {
+                    print(event.operationID, event.category, event.phase, reason, event.duration)
+                }
+            }
+            #endif
+            modora.onEntryValidationFailure = { _, reason in
+                #if DEBUG
+                switch reason {
+                case .timedOut: print("进入校验超时")
+                case .busy: print("上次校验尚未退出")
+                case .cancelled: print("已取消进入校验")
+                case .rejected: print("业务拒绝进入")
+                @unknown default: break
+                }
+                #endif
+            }
             guard ProcessInfo.processInfo.arguments.contains("--verify-modora") else {
                 modora.open(Welcome())
                 return

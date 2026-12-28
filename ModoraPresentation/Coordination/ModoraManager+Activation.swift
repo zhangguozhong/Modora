@@ -13,12 +13,26 @@ extension ModoraManager {
             return
         }
         let transaction = OperationTransaction(item: item, intent: intent, manager: self)
-        currentOperation = transaction
+        switch intent {
+        case .present(let route, _):
+            beginTransaction(
+                transaction,
+                category: route == nil ? .module : .router,
+                operation: .open,
+                route: route.map {
+                    Swift.type(of: $0)
+                }
+            )
+        case .handleEvent: beginTransaction(transaction, category: .event, operation: .prepare)
+        case .start: beginTransaction(transaction, category: .module, operation: .start)
+        case .prewarm: beginTransaction(transaction, category: .module, operation: .prewarm)
+        }
         defer {
-            currentOperation = nil
+            finishTransaction(transaction)
         }
         await OperationOrigin.$current.withValue(transaction.origin) {
             do {
+                try transaction.checkBudget()
                 if case .present(let route, _) = intent {
                     if let route,
                         let source = catalog.routes.source(
@@ -64,19 +78,26 @@ extension ModoraManager {
                         transaction: transaction
                     )
                 case .start, .prewarm:
+                    try transaction.checkBudget()
                     transaction.commit(in: self)
                     storage.pinned.insert(item.id)
                     lastError = nil
                 case .handleEvent:
+                    try transaction.checkBudget()
                     transaction.commit(in: self)
                     lastError = nil
                 }
             } catch {
-                transaction.rollback(in: self)
+                transaction.rollback(in: self, error: error)
                 if transaction.isCurrent(in: self) {
                     // 宿主错误恢复属于新的输入，不能继承已回滚的操作权限。
                     // 仅解除操作来源，仍保留窗口代次和事件权限。
                     OperationOrigin.$current.withValue(nil) {
+                        // 补偿全部完成后再交付业务错误，允许宿主发起独立恢复操作。
+                        transaction.reportValidationFailure?()
+                        guard transaction.isCurrent(in: self) else {
+                            return
+                        }
                         reportError(
                             error as? ModoraError
                                 ?? .initializationFailed(module: item.type, underlying: error)

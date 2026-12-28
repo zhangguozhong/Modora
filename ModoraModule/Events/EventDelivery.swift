@@ -87,7 +87,7 @@ final class EventDelivery {
         remaining.contains(id)
     }
 
-    func run(_ owner: ObjectIdentifier, handler: any SystemEventHandling, pool: EventWorkPool) {
+    func run(_ owner: ObjectIdentifier, handler: any SystemEventHandling, pool: OperationTaskPool) {
         let input = event, request = id
         let execution = EventExecution()
         jobs[owner] = execution
@@ -119,7 +119,12 @@ final class EventDelivery {
         }
         remaining.remove(owner)
         dispatcher?.endDelivery(to: owner)
-        jobs.removeValue(forKey: owner)?.revoke(cancel: result == .cancelled)
+        if let job = jobs.removeValue(forKey: owner) {
+            if result == .cancelled {
+                dispatcher?.pool.trackCancellation(job, owner: owner)
+            }
+            job.revoke(cancel: result == .cancelled)
+        }
         if remaining.isEmpty {
             finish(result)
         } else {
@@ -140,7 +145,8 @@ final class EventDelivery {
         }
         remaining.removeAll()
         onStart = nil
-        for job in jobs.values {
+        for (owner, job) in jobs {
+            dispatcher?.pool.trackCancellation(job, owner: owner)
             job.revoke(cancel: true)
         }
         jobs.removeAll()

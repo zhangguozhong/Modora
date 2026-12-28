@@ -14,7 +14,9 @@ package final class ServiceResolution {
     }
 
     package func finish() {
-        manager?.activePreparation = nil
+        if manager?.activePreparation === self {
+            manager?.activePreparation = nil
+        }
         manager = nil
         waiting.removeAll()
     }

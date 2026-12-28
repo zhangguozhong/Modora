@@ -1,5 +1,72 @@
 /// 管理器按值保存配置。每个窗口或用户会话可以有不同的导航和日志策略。
 public struct ModoraConfiguration: Equatable, Sendable {
+    /// 任务保护按每个窗口独立计数。上限只约束已中断但尚未退出的任务，不限制正常打开次数。
+    public struct TaskLimits: Equatable, Sendable {
+        public var perModule = 1
+        public var perWindow = 32
+        public init() {}
+    }
+    public var taskLimits = TaskLimits()
+
+    /// 时间单位均为秒。默认保留既有无限等待策略，系统事件仍使用原有预算。
+    public struct Timeout: Equatable, Sendable {
+        public var modulePreparation: Double?
+        public var entryValidation: Double?
+        public var operation: Double?
+        public var systemEvent: Double
+    }
+    public struct Navigation: Equatable, Sendable {
+        public var maximumHistoryCount: Int
+        public var maximumNavigationHops: Int
+        public var timing: NavigationTimingPolicy
+    }
+    public struct Diagnostics: Equatable, Sendable {
+        public var isEnabled: Bool
+        public var maximumLogCount: Int
+    }
+    /// 原有平铺属性仍为唯一存储。分组修改通过值类型写回，不会产生两份互相覆盖的配置。
+    public var navigation: Navigation {
+        get {
+            Navigation(
+                maximumHistoryCount: maximumHistoryCount,
+                maximumNavigationHops: maximumNavigationHops,
+                timing: navigationTiming
+            )
+        }
+        set {
+            maximumHistoryCount = newValue.maximumHistoryCount
+            maximumNavigationHops = newValue.maximumNavigationHops
+            navigationTiming = newValue.timing
+        }
+    }
+    public var diagnostics: Diagnostics {
+        get {
+            Diagnostics(isEnabled: isLoggingEnabled, maximumLogCount: maximumLogCount)
+        }
+        set {
+            isLoggingEnabled = newValue.isEnabled
+            maximumLogCount = newValue.maximumLogCount
+        }
+    }
+    private var preparationBudget: Double?
+    private var operationBudget: Double?
+    public var timeout: Timeout {
+        get {
+            Timeout(
+                modulePreparation: preparationBudget,
+                entryValidation: entryValidationTimeout,
+                operation: operationBudget,
+                systemEvent: eventTimeout
+            )
+        }
+        set {
+            preparationBudget = newValue.modulePreparation
+            entryValidationTimeout = newValue.entryValidation
+            operationBudget = newValue.operation
+            eventTimeout = newValue.systemEvent
+        }
+    }
+
     /// 一次连续处理允许执行的导航命令总数，防止页面互相重定向。
     public var maximumNavigationHops: Int
     /// 仅限制页面展示，不影响后台服务、独立解析和操作路由。
@@ -18,7 +85,8 @@ public struct ModoraConfiguration: Equatable, Sendable {
     public var eventTimeout: Double
 
     /// 单次子应用进入校验预算（秒）。默认不设期限，避免改变既有项目的等待策略。
-    /// 非正值或非有限值立即拒绝。超时会取消校验任务，业务异步操作应响应取消。
+    /// 非正值或非有限值立即拒绝。超时撤销校验权限并放行队列。
+    /// 取消不能强制中止业务代码，任务退出后才释放它借用的资源。
     public var entryValidationTimeout: Double?
 
     /// 已完成通知身份的最大保留数量。零只合并正在处理的重复回调。
@@ -46,15 +114,13 @@ public struct ModoraConfiguration: Equatable, Sendable {
 
     /// 统一处理构造后被修改的非法值。始终允许执行首个导航命令。
     var normalized: Self {
-        Self(
-            maximumNavigationHops: max(1, maximumNavigationHops),
-            maximumHistoryCount: max(0, maximumHistoryCount),
-            maximumLogCount: max(0, maximumLogCount),
-            isLoggingEnabled: isLoggingEnabled,
-            eventTimeout: eventTimeout,
-            notificationHistoryLimit: max(0, notificationHistoryLimit),
-            navigationTiming: navigationTiming,
-            entryValidationTimeout: entryValidationTimeout
-        )
+        var value = self
+        value.maximumNavigationHops = max(1, maximumNavigationHops)
+        value.maximumHistoryCount = max(0, maximumHistoryCount)
+        value.maximumLogCount = max(0, maximumLogCount)
+        value.notificationHistoryLimit = max(0, notificationHistoryLimit)
+        value.taskLimits.perWindow = max(1, taskLimits.perWindow)
+        value.taskLimits.perModule = max(1, taskLimits.perModule)
+        return value
     }
 }

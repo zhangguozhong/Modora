@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 final class EventDispatcher {
     private var handlers: [(ModuleDescriptor, any SystemEventHandling.Type)]?
-    let pool = EventWorkPool()
+    let pool = OperationTaskPool()
     var pending: [UUID: EventDelivery] = [:]
 
     /// 首个外部事件到达才构建能力索引，普通启动无需逐个执行协议转换。

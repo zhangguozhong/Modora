@@ -10,6 +10,25 @@ package final class OperationCancellation: @unchecked Sendable {
     @MainActor
     package var onQueuedCancel: (() -> Void)?
 
+    /// 如果请求还排在另一个窗口的慢任务后面，来源失效需要直接唤醒调用者。
+    /// 已经开始的事务由执行器取消。这里仅处理排队阶段，避免在提交后更改已交付结果。
+    @MainActor
+    package func observeQueue(in manager: ModoraManager) -> (@MainActor () -> Void)? {
+        guard let source = OperationOrigin.current, source.manager !== manager else {
+            return nil
+        }
+        let token = UUID()
+        source.observe(token) { [weak self] in
+            guard let self, self.onQueuedCancel != nil else {
+                return
+            }
+            self.cancel()
+        }
+        return {
+            source.observe(token, nil)
+        }
+    }
+
     /// 等待者及事务仅由主执行器管理。取消入口仍允许从任意线程调用。
     @MainActor
     package init() {}
@@ -42,6 +61,11 @@ package final class OperationCancellation: @unchecked Sendable {
 
     package func cancel() {
         lock.lock()
+        // 队列唤醒和在途打断共用一次信号，重复取消不再投递主执行器任务。
+        guard !cancelled else {
+            lock.unlock()
+            return
+        }
         cancelled = true
         lock.unlock()
         Task { @MainActor [weak self] in

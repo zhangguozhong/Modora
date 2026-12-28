@@ -19,7 +19,6 @@ package protocol ModuleTransactionParticipant: TransactionParticipant {
         get
     }
     func prepare(_ transaction: OperationTransaction, in manager: ModoraManager) async throws
-    func cancel()
     func isAffected(
         by id: ModuleDescriptor.ID,
         policy: ModuleUnloadPolicy,

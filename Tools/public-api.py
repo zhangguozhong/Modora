@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""从当前 SDK 的公开符号图生成可读 API 清单。保留显式声明和转导出，排除编译器合成的 SDK 扩展。"""
+from pathlib import Path
+import argparse
+import json
+import re
+
+
+def inventory(root, source):
+    result = set()
+    for graph in root.glob("*/*.symbols.json"):
+        module = graph.parent.name
+        for item in json.loads(graph.read_text())["symbols"]:
+            if "::SYNTHESIZED::" in item["identifier"]["precise"]:
+                continue
+            fragments = item.get("declarationFragments", [])
+            declaration = " ".join("".join(f["spelling"] for f in fragments).split())
+            path = ".".join(item["pathComponents"])
+            result.add(f"{module} | {path} | {declaration}")
+    for module in root.iterdir():
+        if not module.is_dir() or not (source / module.name).is_dir():
+            continue
+        for file in (source / module.name).rglob("*.swift"):
+            for target in re.findall(r"^\s*@_exported\s+import\s+(\w+)", file.read_text(), re.M):
+                result.add(f"{module.name} | @_exported import {target}")
+    if not result:
+        raise SystemExit("未读取到公开声明")
+    return result
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("root", type=Path)
+parser.add_argument("source", type=Path)
+parser.add_argument("baseline", type=Path)
+parser.add_argument("--write", action="store_true")
+args = parser.parse_args()
+items = inventory(args.root, args.source)
+if args.write:
+    args.baseline.write_text("".join(line + "\n" for line in sorted(items)))
+else:
+    missing = set(args.baseline.read_text().splitlines()) - items
+    if missing:
+        raise SystemExit("冻结清单中的 API 缺失或改变\n" + "\n".join(sorted(missing)))
+print(f"PASS public API inventory: {len(items)}")

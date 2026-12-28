@@ -9,7 +9,31 @@ public protocol SubApplicationEntryValidating: AnyObject {
     func validateEntry() async throws
 }
 
+/// 细分进入失败的原因，避免给已有 ModoraError 穷举匹配引入新分支。
+public enum EntryValidationFailure {
+    /// 已超出窗口配置的进入预算。
+    case timedOut
+    /// 校验器主动抛出 CancellationError。宿主注销或断窗不会向新会话报告旧错误。
+    case cancelled
+    /// 同一缓存实例仍有一次已取消的校验尚未返回。
+    case busy
+    /// 保留原始业务错误，不自动输出可能包含敏感信息的描述。
+    case rejected(underlying: any Error)
+}
+
 extension ModoraManager {
+    /// 按窗口设置。回滚完成后先通知诊断观察者，再走原有错误通道。闭包引用宿主时请弱捕获。
+    public var onEntryValidationFailure:
+        (@MainActor (ModuleDescriptor, EntryValidationFailure) -> Void)?
+    {
+        get {
+            moduleEngine.validationFailure
+        }
+        set {
+            moduleEngine.validationFailure = newValue
+        }
+    }
+
     /// 校验按窗口和事务隔离。无校验协议的旧子应用直接返回，不创建任务或定时器。
     package func validateEntry(
         _ app: any ApplicationEntry,
@@ -20,59 +44,31 @@ extension ModoraManager {
         guard let validator = app as? any SubApplicationEntryValidating else {
             return
         }
+        try transaction.beginValidation()
         let deadline = configuration.entryValidationTimeout.map(OperationDeadline.init)
-        let rejection = ModoraError.navigationRejected(
-            module: item.type,
-            route: route.map {
-                Swift.type(of: $0)
+        do {
+            try await runModuleWork(app, item: item, transaction: transaction, deadline: deadline) {
+                try await validator.validateEntry()
             }
-        )
-        guard deadline?.remaining != 0 else {
-            throw rejection
-        }
-        let source = callbackOrigin(item.id)
-        let context = ServiceResolution(self)
-        defer {
-            context.finish()
-        }
-        // 单独持有可取消的任务，不能取消负责消费整个窗口命令队列的任务。
-        // 子任务继承实例和事务凭据，失败时其派生的命令也会因事务回滚而失效。
-        let task = Task { @MainActor in
-            try Task.checkCancellation()
-            guard deadline?.remaining != 0 else {
-                throw rejection
+        } catch {
+            try transaction.validate(in: self)
+            let reason: EntryValidationFailure
+            switch error {
+            case ModuleWorkError.timedOut: reason = .timedOut
+            case ModuleWorkError.busy: reason = .busy
+            case is CancellationError: reason = .cancelled
+            default: reason = .rejected(underlying: error)
             }
-            try await ServiceResolution.$current.withValue(context) {
-                try await OperationOrigin.$current.withValue(source) {
-                    try await validator.validateEntry()
-                }
+            transaction.reportValidationFailure = { [weak self] in
+                self?.onEntryValidationFailure?(item, reason)
             }
-        }
-        transaction.entryValidationTask = task
-        let timer = deadline.map { limit in
-            Task { @MainActor in
-                while limit.remaining > 0 {
-                    do {
-                        try await Task.sleep(nanoseconds: UInt64(limit.remaining * 1e9))
-                    } catch {
-                        return
+            throw (error as? ModoraError)
+                ?? ModoraError.navigationRejected(
+                    module: item.type,
+                    route: route.map {
+                        Swift.type(of: $0)
                     }
-                }
-                task.cancel()
-            }
-        }
-        defer {
-            timer?.cancel()
-            transaction.entryValidationTask = nil
-        }
-        // 等业务退出后再释放它仍可能使用的依赖。即使业务吞掉取消，迟到的成功也不能提交。
-        let result = await task.result
-        try transaction.validate(in: self)
-        guard deadline?.remaining != 0 else {
-            throw rejection
-        }
-        if case .failure(let error) = result {
-            throw (error as? ModoraError) ?? rejection
+                )
         }
     }
 }

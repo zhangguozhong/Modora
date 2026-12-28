@@ -52,6 +52,9 @@ package protocol PresentationOperations: AnyObject {
 /// 窗口持有的缓存。解除绑定时把资源交给退出流程，异步事件结束后再释放。
 @MainActor
 package protocol ServiceCache: AnyObject {
+    var cachedCount: Int {
+        get
+    }
     func detach(_ owner: ObjectIdentifier) -> [ObjectIdentifier: Any]?
     func resetSession()
 }
@@ -106,6 +109,9 @@ package protocol ScheduledEvent: AnyObject {
 
 @MainActor
 package protocol EventState: AnyObject {
+    var outstandingTasks: [ObjectIdentifier: [TimeInterval]] {
+        get
+    }
     func cancel(generation: UUID)
     func cancel(_ id: ObjectIdentifier)
     func isBusy(_ id: ObjectIdentifier) -> Bool

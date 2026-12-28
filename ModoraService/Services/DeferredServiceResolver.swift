@@ -78,7 +78,7 @@ enum DeferredServiceResolver {
         transaction.permitted = {
             demand.active
         }
-        manager.currentOperation = transaction
+        manager.beginTransaction(transaction, category: .service, operation: .lazy)
         let services = ServiceResolver.makeContext(
             in: manager,
             for: owner,
@@ -87,10 +87,11 @@ enum DeferredServiceResolver {
         )
         defer {
             services.close()
-            manager.currentOperation = nil
+            manager.finishTransaction(transaction)
         }
         return try await OperationOrigin.$current.withValue(transaction.origin) {
             do {
+                try transaction.checkBudget()
                 guard let lookup = services.lookup else {
                     throw ModoraError.injectionEnded
                 }
@@ -104,6 +105,7 @@ enum DeferredServiceResolver {
                 }
                 try await transaction.prepare(in: manager)
                 try transaction.validate(in: manager)
+                try transaction.checkBudget()
                 // prepare 可以挂起，创建回调也可能触发重置。提交前再次核实页面身份和弱租约。
                 if let page {
                     guard
@@ -128,7 +130,7 @@ enum DeferredServiceResolver {
                 transaction.commit(in: manager)
                 return value
             } catch {
-                transaction.rollback(in: manager)
+                transaction.rollback(in: manager, error: error)
                 throw error
             }
         }

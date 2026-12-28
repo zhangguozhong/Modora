@@ -5,6 +5,12 @@ import Foundation
 @MainActor
 private final class WindowCache: ServiceCache {
     var values = ServiceContainer()
+    var cachedCount: Int {
+        values.application.count + values.scene.count + values.session.count
+            + values.modules.values.reduce(0) {
+                $0 + $1.count
+            }
+    }
     func resetSession() {
         values.session.removeAll()
     }

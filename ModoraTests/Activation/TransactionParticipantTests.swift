@@ -173,3 +173,39 @@ final class TransactionParticipantTests: XCTestCase {
         XCTAssertEqual(probe.events, ["commit"])
     }
 }
+
+extension TransactionParticipantTests {
+    /// 已完成事务不可反向切换，即使补偿或提交代码又同步触发取消。
+    @MainActor
+    func testOnlyOneTerminalTransition() throws {
+        let manager = ModoraManager(types: [FirstBatch.self])
+        for commit in [true, false] {
+            let operation = OperationTransaction(
+                root: ObjectIdentifier(Self.self),
+                intent: .start,
+                manager: manager
+            )
+            let probe = ServiceProbe()
+            operation.serviceParticipant = probe
+            var signals = 0
+            operation.interrupt = {
+                signals += 1
+            }
+            try operation.beginValidation()
+            XCTAssertThrowsError(try operation.beginValidation())
+            if commit {
+                operation.commit(in: manager)
+            }
+            operation.cancel()
+            operation.cancel()
+            operation.commit(in: manager)
+            operation.rollback(in: manager)
+            operation.rollback(in: manager)
+            operation.commit(in: manager)
+            XCTAssertEqual(signals, commit ? 0 : 1)
+            XCTAssertEqual(probe.events, commit ? ["commit"] : ["rollback"])
+            XCTAssertEqual(operation.phase, commit ? .committed : .rolledBack)
+            XCTAssertThrowsError(try operation.beginValidation())
+        }
+    }
+}

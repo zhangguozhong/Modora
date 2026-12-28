@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'ModoraRouter'
-  s.version = '0.8.0'
+  s.version = '1.0.0'
   s.summary = 'Typed routing and standalone navigation for Modora.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'

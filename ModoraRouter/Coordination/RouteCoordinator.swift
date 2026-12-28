@@ -31,6 +31,10 @@ struct RouteCoordinator {
         let epoch = manager.contextGeneration
         // 不让 UnsafeCurrentTask 逃离其借用范围。取消从任意线程写入，窗口在执行前与提交前检查。
         let cancellation = OperationCancellation()
+        let unsubscribe = cancellation.observeQueue(in: manager)
+        defer {
+            unsubscribe?()
+        }
         return try await withTaskCancellationHandler(
             operation: {
                 try await self.submitResult(
@@ -56,7 +60,7 @@ struct RouteCoordinator {
         epoch: UUID,
         cancellation: OperationCancellation
     ) async throws -> T {
-        let sourceOrigin = OperationOrigin.source(in: manager)
+        let sourceOrigin = OperationOrigin.current
         let caller = EventExecution.current
         return try await withMainActorResult { continuation in
             // 排队期间取消直接唤醒调用方。开始执行后只由事务结束路径恢复 continuation。
@@ -88,6 +92,7 @@ struct RouteCoordinator {
                         as: type,
                         operation: operation,
                         cancellation: cancellation,
+                        sourceOrigin: sourceOrigin,
                         validate: validate
                     )
                     continuation.resume(returning: MainActorResult(value))
@@ -130,6 +135,7 @@ struct RouteCoordinator {
         as type: T.Type,
         operation: RouteOperation,
         cancellation: OperationCancellation,
+        sourceOrigin: OperationOrigin?,
         validate: @escaping () throws -> Void
     ) async throws -> T {
         let request = Swift.type(of: route)
@@ -144,13 +150,19 @@ struct RouteCoordinator {
             throw ModoraError.invalidDestination(module: item.type, route: request)
         }
         let transaction = OperationTransaction(item: item, intent: .start, manager: manager)
-        manager.currentOperation = transaction
+        manager.beginTransaction(
+            transaction,
+            category: .router,
+            operation: action ? .perform : .resolve,
+            route: request,
+            source: sourceOrigin
+        )
         transaction.permitted = {
             (try? validate()) != nil
         }
         cancellation.attach(transaction)
         defer {
-            manager.currentOperation = nil
+            manager.finishTransaction(transaction)
         }
         return try await OperationOrigin.$current.withValue(transaction.origin) {
             // 拦截器本身也可以请求卸载，调用业务代码前先登记真实来源。
@@ -158,6 +170,7 @@ struct RouteCoordinator {
                 transaction.touch(source)
             }
             do {
+                try transaction.checkBudget()
                 if let allow = manager.shouldOpenModule {
                     guard allow(item) else {
                         throw ModoraError.navigationRejected(module: item.type, route: request)
@@ -187,6 +200,7 @@ struct RouteCoordinator {
                     guard let result = raw as? T else {
                         throw ModoraError.invalidDestination(module: item.type, route: request)
                     }
+                    try transaction.checkBudget()
                     transaction.commit(in: manager)
                     return result
                 }
@@ -300,6 +314,7 @@ struct RouteCoordinator {
                 }
                 try validate()
                 try transaction.validate(in: manager)
+                try transaction.checkBudget()
                 manager.dependencies.recordPersistent(services.persistentProviders, for: item)
                 transaction.commit(in: manager)
                 transaction.candidatePage = nil
@@ -315,7 +330,7 @@ struct RouteCoordinator {
                 }
                 return value
             } catch {
-                transaction.rollback(in: manager)
+                transaction.rollback(in: manager, error: error)
                 if cancellation.isCancelled {
                     throw CancellationError()
                 }

@@ -25,23 +25,12 @@ final class ModuleTransaction: ModuleTransactionParticipant {
     private var priorMetrics: [ModuleDescriptor.ID: ModuleStartupMetrics] = [:]
     private var preparedCount = 0
 
-    /// 任务执行期间会引用计划、事务和管理器。由等待者持有任务，计划仅保留取消入口的
-    /// 弱引用，业务 prepare 长时间挂起时也不会形成「计划 → 任务 → 计划」的环。
-    private final class Preparation {
-        var task: Task<Void, Error>?
-    }
-    private weak var preparation: Preparation?
-
     init(_ manager: ModoraManager) {
         creationCheckpoint = manager.storage.creationOrder.count
     }
 
     var hasPendingInstances: Bool {
         !pendingInstances.isEmpty
-    }
-
-    func cancel() {
-        preparation?.task?.cancel()
     }
 
     /// 实例注入时尚未进入计划，直接卸载须检查实例表。已创建的节点虽已离开实例表，
@@ -69,48 +58,37 @@ final class ModuleTransaction: ModuleTransactionParticipant {
         guard preparedCount < pendingActivationOrder.count else {
             return
         }
-        let task = Task { @MainActor in
-            for entry in self.pendingActivationOrder.dropFirst(self.preparedCount) {
-                try transaction.validate(in: manager)
-                try Task.checkCancellation()
-                guard let instance = self.pendingInstances[entry.id] else {
-                    throw CancellationError()
-                }
-                let start = DispatchTime.now().uptimeNanoseconds
-                let context = ServiceResolution(manager)
-                do {
-                    defer {
-                        context.finish()
-                    }
-                    try await ServiceResolution.$current.withValue(context) {
-                        let source = manager.callbackOrigin(entry.id)
-                        try await OperationOrigin.$current.withValue(source) {
-                            try await instance.prepare()
-                        }
-                    }
-                } catch {
-                    try transaction.validate(in: manager)
-                    throw ModoraError.initializationFailed(module: entry.type, underlying: error)
-                }
-                try Task.checkCancellation()
-                try transaction.validate(in: manager)
-                try self.create(
-                    entry,
-                    instance: instance,
-                    in: manager,
-                    transaction: transaction,
-                    start: start
-                )
-                self.preparedCount += 1
+        for entry in pendingActivationOrder.dropFirst(preparedCount) {
+            try transaction.validate(in: manager)
+            guard let instance = pendingInstances[entry.id] else {
+                throw CancellationError()
             }
+            let start = DispatchTime.now().uptimeNanoseconds
+            do {
+                try await manager.runModuleWork(
+                    instance,
+                    item: entry,
+                    transaction: transaction,
+                    deadline: manager.configuration.timeout.modulePreparation.map(
+                        OperationDeadline.init
+                    )
+                ) {
+                    try await instance.prepare()
+                }
+            } catch {
+                try transaction.validate(in: manager)
+                throw ModoraError.initializationFailed(module: entry.type, underlying: error)
+            }
+            try transaction.validate(in: manager)
+            try create(
+                entry,
+                instance: instance,
+                in: manager,
+                transaction: transaction,
+                start: start
+            )
+            preparedCount += 1
         }
-        let current = Preparation()
-        current.task = task
-        preparation = current
-        defer {
-            current.task = nil
-        }
-        try await task.value
     }
 
     /// 先把对象移入可补偿的创建序列，再触发可能同步重入的通知。
@@ -154,10 +132,21 @@ final class ModuleTransaction: ModuleTransactionParticipant {
             }
             manager.retireOrigin(entry.id)
             let actions = manager.storage.cleanup.removeValue(forKey: entry.id)
-            actions?.release()
-            instance.moduleWillDestroy()
-            _ = instance.handle(.destroy)
-            actions?.invalidate()
+            // 事务马上还原服务快照，另行保留该实例的模块缓存直至销毁通知结束。
+            let resources = manager.serviceCache?.detach(entry.id)
+            // 尚未发布的实例也可能仍在 prepare。先摘除逻辑身份，实际销毁等待业务任务退出。
+            manager.events.pool.retire(
+                entry.id,
+                graph: manager.dependencies.graph,
+                live: manager.instances
+            ) {
+                withExtendedLifetime(resources) {
+                    actions?.release()
+                    instance.moduleWillDestroy()
+                    _ = instance.handle(.destroy)
+                    actions?.invalidate()
+                }
+            }
             manager.moduleStates[entry.id] = .failed
             manager.dependencies.remove(entry.id)
         }

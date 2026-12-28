@@ -20,6 +20,9 @@ package final class ScopeStore {
         }
     }
 
+    var count: Int {
+        entries.count
+    }
     package var isEmpty: Bool {
         entries.isEmpty
     }

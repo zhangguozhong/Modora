@@ -16,7 +16,7 @@ extension ModoraManager {
     /// 失效回调仍须完成清理，但不得向下一窗口写入请求。
     package var acceptsInput: Bool {
         guard EventExecution.current?.valid != false,
-            OperationOrigin.source(in: self)?.revoked != true
+            OperationOrigin.current?.revoked != true
         else {
             return false
         }

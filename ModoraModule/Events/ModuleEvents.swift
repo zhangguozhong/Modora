@@ -8,6 +8,9 @@ extension EventDelivery: ScheduledEvent {
 }
 
 extension EventDispatcher: EventState {
+    var outstandingTasks: [ObjectIdentifier: [TimeInterval]] {
+        pool.outstanding
+    }
     func checkDeadline(_ id: UUID) -> Bool {
         pending[id]?.checkDeadline() == true
     }

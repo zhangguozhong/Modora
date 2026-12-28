@@ -25,6 +25,7 @@ extension ModoraManager {
         else {
             return
         }
+        pendingSource = commandSource
         pendingNavigation = command
     }
 

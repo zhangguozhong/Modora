@@ -25,13 +25,45 @@ Modora is a modular framework for SwiftUI, UIKit, and pure Swift projects. **Mod
 | Automatic resource reclamation | When the last external reference to a standalone component goes away, Modora cleans up its scope and reclaims idle modules according to their retention policies. |
 | SwiftUI and UIKit | Use the built-in containers or integrate your existing navigation through [ModuleNavigator](#integrating-existing-navigation). See the [SwiftUI and UIKit demos](#running-the-demos). |
 
+## Using and migrating to 1.0
+
+Existing 0.8.x module, routing, service and initialization calls remain supported. The [public declaration inventory](Documentation/PublicAPI.txt) and external clients check source compatibility across 1.x. This includes registration helpers emitted by macros. Use the macros directly in application code. There is no binary ABI guarantee across compilers or precompiled frameworks.
+
+```swift
+import ModoraModule
+
+// Adjust these example values to your needs. Each window can use its own policy.
+var configuration = ModoraConfiguration()
+configuration.timeout.modulePreparation = 15
+configuration.timeout.entryValidation = 10
+configuration.timeout.operation = 30
+configuration.taskLimits.perModule = 1
+configuration.taskLimits.perWindow = 32
+let modora = ModoraManager(configuration: configuration)
+
+modora.onDiagnosticEvent = { event in
+    if let reason = event.cancellationReason {
+        print(event.operationID, event.operation, event.phase, reason)
+    }
+}
+let snapshot = modora.diagnosticSnapshot()
+```
+
+- **Budgets** are in seconds. Preparation, entry validation and overall transaction budgets default to `nil`. Set them explicitly if third-party callbacks could block the queue. The overall budget starts when the transaction is created and excludes queue time. Each module preparation or validation uses the earlier of the stage and transaction deadlines. Nonpositive or nonfinite values expire immediately. System events have a separate `timeout.systemEvent` budget of 25 seconds by default. Synchronous work on the main actor cannot be preempted. Business code must compensate external side effects.
+- **Retry limits** default to 1 cancelled task still running per module and 32 per window, with a minimum of 1. Requests that hit the limit are rejected. Existing tasks keep their resources. Inspect the underlying `ModuleWorkError` in `initializationFailed` for preparation failures. Capacity returns when callbacks exit. Support cooperative cancellation.
+- **Cross-window requests** retain their origin. Rollback, unload or session invalidation stops associated work before commit. Committed effects remain in place. For an explicitly independent synchronous command, use `target.submitIndependently { target.open(route) }` while the caller is authorized. System notification handoff preserves each window’s independent identity.
+- **Diagnostics** are available through `onDiagnosticEvent` after a transaction ends. A new session does not receive diagnostics for invalidated generations. Cache hits and early rejections may have no transaction. The value-only snapshot includes module dependencies, window cache entry count, page and component scope counts, queued commands and elapsed time for draining tasks. Avoid logging raw errors or route payloads.
+- **Configuration compatibility** keeps `navigation`, `diagnostics` and `timeout` synchronized with existing flat properties. Disabling ordinary logging leaves explicitly installed diagnostic callbacks active.
+
 ## Installation
+
+The examples use Modora 1.0.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `0.8.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.0.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -40,7 +72,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.8.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.0.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -57,25 +89,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '0.8.0'
+  pod 'Modora', '1.0.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '0.8.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.0.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '0.8.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '0.8.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 0.8.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '1.0.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '1.0.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.0.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '0.8.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '1.0.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '0.8.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.0.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.
@@ -228,7 +260,9 @@ The example represents sign-in state with a Boolean. In a real project, read it 
 - Validation runs on first presentation, entry from another sub-application and back navigation. It skips page changes within the same sub-application, prewarming, standalone routes, `resolve` and `perform`. Throw to reject entry and preserve the current page and history. Modora preserves `ModoraError` and reports other business errors and timeouts as `navigationRejected`.
 - Switching from A to B calls A.`subAppWillExit()` → B.`subAppWillEnter()` → A.`subAppDidExit()` → publish B → B.`subAppDidEnter()`. These callbacks describe logical presentation. Release exclusive resources in the old application's `willExit` and activate them in the new application's `didEnter`.
 - If you previously unloaded an application in `subAppWillEnter()` to prevent entry, move the check to `validateEntry()` and throw. Navigation and unload requests from committed callbacks are queued. Sign-out and window disconnection immediately invalidate further presentation. Delivered callbacks cannot be undone.
-- Set `ModoraConfiguration.entryValidationTimeout` in seconds per window. The default is `nil`. Nonpositive or nonfinite values reject immediately. A timeout, disconnection or external unload of an affected module requests cancellation. Modora waits for validation to exit before reclaiming resources. Support cooperative cancellation and avoid awaiting the current window's queue, services or routes during validation.
+- Set `ModoraConfiguration.entryValidationTimeout` in seconds per window. The default `nil` sets no deadline. Nonpositive or nonfinite values reject immediately. A timeout, disconnection or external unload of an affected dependency revokes write access and requests cancellation. Once business code yields the main actor, the queue can proceed without waiting for that task to return.
+- `await modora.waitUntilIdle()` waits for the queue to drain. From the host, use `await modora.waitForCleanup()` to wait for physical cleanup. Resources stay alive until the task exits. Reentering the same cached instance can report `.busy`. Honor cancellation and avoid waiting for this window’s services, routes or cleanup during validation. Your code must manage synchronous blocking, tasks that never return, `Task.detached` and external side effects.
+- The optional `modora.onEntryValidationFailure` receives the module descriptor and `.timedOut`, `.busy`, `.cancelled` or `.rejected(underlying:)` after logical rollback. Cancellation here means that the validator threw `CancellationError`. Invalidated transactions do not report errors to a new session. The existing error channel remains compatible. Avoid logging raw business errors in production.
 
 ### Sessions, unloading and recovery
 

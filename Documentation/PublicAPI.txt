@@ -1,0 +1,547 @@
+Modora | @_exported import ModoraCore
+Modora | @_exported import ModoraModule
+Modora | @_exported import ModoraRegistry
+Modora | @_exported import ModoraRouter
+Modora | @_exported import ModoraService
+Modora | @_exported import ModoraSwiftUI
+Modora | @_exported import ModoraUIKit
+ModoraCore | @_exported import ModoraRegistry
+ModoraCore | ApplicationContext | @MainActor final class ApplicationContext
+ModoraCore | ApplicationContext.didFinishLaunching(in:) | @MainActor func didFinishLaunching(in manager: ModoraManager)
+ModoraCore | ApplicationContext.hasLaunched | @MainActor var hasLaunched: Bool { get }
+ModoraCore | ApplicationContext.init() | @MainActor init()
+ModoraCore | ApplicationContext.isProtectedDataAvailable | @MainActor var isProtectedDataAvailable: Bool? { get }
+ModoraCore | ApplicationContext.memoryWarning() | @MainActor func memoryWarning()
+ModoraCore | ApplicationContext.protectedDataChanged(_:) | @MainActor func protectedDataChanged(_ available: Bool)
+ModoraCore | ApplicationContext.registerLaunchTasks(in:) | @MainActor func registerLaunchTasks(in manager: ModoraManager)
+ModoraCore | ApplicationContext.shared | @MainActor static let shared: ApplicationContext
+ModoraCore | ApplicationContext.significantTimeDidChange() | @MainActor func significantTimeDidChange()
+ModoraCore | ApplicationContext.willTerminate() | @MainActor func willTerminate()
+ModoraCore | ApplicationEntry | @MainActor protocol ApplicationEntry : ApplicationModule, SubApplicationLifecycle
+ModoraCore | ApplicationEntry.Home | associatedtype Home = Void
+ModoraCore | ApplicationEntry.destinations | @MainActor static var destinations: [ModuleDestination] { get }
+ModoraCore | ApplicationEntry.home(_:) | @MainActor func home(_ router: ModuleRouter) -> Self.Home
+ModoraCore | ApplicationEntry.icon | @MainActor static var icon: String { get }
+ModoraCore | ApplicationEntry.modoraRoutes | @MainActor static var modoraRoutes: [ModuleDestination] { get }
+ModoraCore | ApplicationModule | @MainActor protocol ApplicationModule : AnyObject
+ModoraCore | ApplicationModule.factories | @MainActor static var factories: [ServiceFactory] { get }
+ModoraCore | ApplicationModule.handle(_:) | @MainActor func handle(_ event: ModuleLifecycleEvent) -> String
+ModoraCore | ApplicationModule.init() | @MainActor init()
+ModoraCore | ApplicationModule.inject(_:) | @MainActor func inject(_ context: InjectionContext) throws
+ModoraCore | ApplicationModule.launchPolicy | @MainActor static var launchPolicy: ModuleLaunchPolicy { get }
+ModoraCore | ApplicationModule.lifetime | @MainActor static var lifetime: ModuleLifetime { get }
+ModoraCore | ApplicationModule.modoraInject(_:) | @MainActor func modoraInject(_ context: InjectionContext) throws
+ModoraCore | ApplicationModule.moduleDidCreate() | @MainActor func moduleDidCreate()
+ModoraCore | ApplicationModule.moduleWillDestroy() | @MainActor func moduleWillDestroy()
+ModoraCore | ApplicationModule.prepare() | @MainActor func prepare() async throws
+ModoraCore | ApplicationModule.provides | @MainActor static var provides: [any Any.Type] { get }
+ModoraCore | ApplicationModule.registrationName | nonisolated static var registrationName: String { get }
+ModoraCore | ApplicationModule.retentionPolicy | @MainActor static var retentionPolicy: ModuleRetentionPolicy { get }
+ModoraCore | ApplicationModule.synchronizeLifecycle(_:) | @MainActor func synchronizeLifecycle(_ state: LifecycleSnapshot)
+ModoraCore | DiagnosticEvent | struct DiagnosticEvent
+ModoraCore | DiagnosticEvent.Category | enum Category
+ModoraCore | DiagnosticEvent.Category.event | case event
+ModoraCore | DiagnosticEvent.Category.init(rawValue:) | init?(rawValue: String)
+ModoraCore | DiagnosticEvent.Category.module | case module
+ModoraCore | DiagnosticEvent.Category.router | case router
+ModoraCore | DiagnosticEvent.Category.service | case service
+ModoraCore | DiagnosticEvent.Operation | enum Operation
+ModoraCore | DiagnosticEvent.Operation.bind | case bind
+ModoraCore | DiagnosticEvent.Operation.init(rawValue:) | init?(rawValue: String)
+ModoraCore | DiagnosticEvent.Operation.lazy | case lazy
+ModoraCore | DiagnosticEvent.Operation.open | case open
+ModoraCore | DiagnosticEvent.Operation.perform | case perform
+ModoraCore | DiagnosticEvent.Operation.prepare | case prepare
+ModoraCore | DiagnosticEvent.Operation.prewarm | case prewarm
+ModoraCore | DiagnosticEvent.Operation.resolve | case resolve
+ModoraCore | DiagnosticEvent.Operation.service | case service
+ModoraCore | DiagnosticEvent.Operation.start | case start
+ModoraCore | DiagnosticEvent.Phase | enum Phase
+ModoraCore | DiagnosticEvent.Phase.committed | case committed
+ModoraCore | DiagnosticEvent.Phase.committing | case committing
+ModoraCore | DiagnosticEvent.Phase.init(rawValue:) | init?(rawValue: String)
+ModoraCore | DiagnosticEvent.Phase.preparing | case preparing
+ModoraCore | DiagnosticEvent.Phase.rolledBack | case rolledBack
+ModoraCore | DiagnosticEvent.Phase.rollingBack | case rollingBack
+ModoraCore | DiagnosticEvent.Phase.validating | case validating
+ModoraCore | DiagnosticEvent.Reason | enum Reason
+ModoraCore | DiagnosticEvent.Reason.cancelled | case cancelled
+ModoraCore | DiagnosticEvent.Reason.capacity | case capacity
+ModoraCore | DiagnosticEvent.Reason.init(rawValue:) | init?(rawValue: String)
+ModoraCore | DiagnosticEvent.Reason.sourceRevoked | case sourceRevoked
+ModoraCore | DiagnosticEvent.Reason.timeout | case timeout
+ModoraCore | DiagnosticEvent.Reason.unloaded | case unloaded
+ModoraCore | DiagnosticEvent.cancellationReason | let cancellationReason: DiagnosticEvent.Reason?
+ModoraCore | DiagnosticEvent.category | let category: DiagnosticEvent.Category
+ModoraCore | DiagnosticEvent.duration | let duration: TimeInterval
+ModoraCore | DiagnosticEvent.error | let error: (any Error)?
+ModoraCore | DiagnosticEvent.module | let module: String?
+ModoraCore | DiagnosticEvent.operation | let operation: DiagnosticEvent.Operation
+ModoraCore | DiagnosticEvent.operationID | let operationID: UUID
+ModoraCore | DiagnosticEvent.phase | let phase: DiagnosticEvent.Phase
+ModoraCore | DiagnosticEvent.route | let route: String?
+ModoraCore | DiagnosticSnapshot | struct DiagnosticSnapshot
+ModoraCore | DiagnosticSnapshot.activeModules | let activeModules: [String]
+ModoraCore | DiagnosticSnapshot.cachedServiceCount | let cachedServiceCount: Int
+ModoraCore | DiagnosticSnapshot.dependencies | let dependencies: [String : [String]]
+ModoraCore | DiagnosticSnapshot.drainingTasks | let drainingTasks: [String : [TimeInterval]]
+ModoraCore | DiagnosticSnapshot.operationID | let operationID: UUID?
+ModoraCore | DiagnosticSnapshot.pendingCommands | let pendingCommands: Int
+ModoraCore | DiagnosticSnapshot.phase | let phase: DiagnosticEvent.Phase?
+ModoraCore | DiagnosticSnapshot.scopeCount | let scopeCount: Int
+ModoraCore | EventResult | enum EventResult
+ModoraCore | EventResult.ambiguous | case ambiguous
+ModoraCore | EventResult.cancelled | case cancelled
+ModoraCore | EventResult.failed | case failed
+ModoraCore | EventResult.handled | case handled
+ModoraCore | EventResult.newData | case newData
+ModoraCore | EventResult.timedOut | case timedOut
+ModoraCore | EventResult.unhandled | case unhandled
+ModoraCore | InjectionContext | @MainActor final class InjectionContext
+ModoraCore | InjectionContext.bind(_:) | @discardableResult @MainActor func bind<T>(_ value: T) throws -> T where T : ServiceInjectable
+ModoraCore | InjectionContext.onRelease(_:) | @MainActor func onRelease(_ action: @escaping @MainActor () -> Void) throws
+ModoraCore | InjectionContext.resolve(_:) | @MainActor func resolve<T>(_ type: T.Type) throws -> T
+ModoraCore | InjectionContext.track(_:) | @MainActor func track<Value, Failure>(_ task: Task<Value, Failure>) throws where Value : Sendable, Failure : Error
+ModoraCore | LifecycleSnapshot | struct LifecycleSnapshot
+ModoraCore | LifecycleSnapshot.connectionState | let connectionState: SceneConnectionState
+ModoraCore | LifecycleSnapshot.hasLaunched | let hasLaunched: Bool
+ModoraCore | LifecycleSnapshot.isProtectedDataAvailable | let isProtectedDataAvailable: Bool?
+ModoraCore | LifecycleSnapshot.scene | let scene: SceneContext?
+ModoraCore | LifecycleSnapshot.sceneState | let sceneState: SceneActivationState
+ModoraCore | ModoraConfiguration | struct ModoraConfiguration
+ModoraCore | ModoraConfiguration.Diagnostics | struct Diagnostics
+ModoraCore | ModoraConfiguration.Diagnostics.isEnabled | var isEnabled: Bool
+ModoraCore | ModoraConfiguration.Diagnostics.maximumLogCount | var maximumLogCount: Int
+ModoraCore | ModoraConfiguration.Navigation | struct Navigation
+ModoraCore | ModoraConfiguration.Navigation.maximumHistoryCount | var maximumHistoryCount: Int
+ModoraCore | ModoraConfiguration.Navigation.maximumNavigationHops | var maximumNavigationHops: Int
+ModoraCore | ModoraConfiguration.Navigation.timing | var timing: NavigationTimingPolicy
+ModoraCore | ModoraConfiguration.TaskLimits | struct TaskLimits
+ModoraCore | ModoraConfiguration.TaskLimits.init() | init()
+ModoraCore | ModoraConfiguration.TaskLimits.perModule | var perModule: Int
+ModoraCore | ModoraConfiguration.TaskLimits.perWindow | var perWindow: Int
+ModoraCore | ModoraConfiguration.Timeout | struct Timeout
+ModoraCore | ModoraConfiguration.Timeout.entryValidation | var entryValidation: Double?
+ModoraCore | ModoraConfiguration.Timeout.modulePreparation | var modulePreparation: Double?
+ModoraCore | ModoraConfiguration.Timeout.operation | var operation: Double?
+ModoraCore | ModoraConfiguration.Timeout.systemEvent | var systemEvent: Double
+ModoraCore | ModoraConfiguration.diagnostics | var diagnostics: ModoraConfiguration.Diagnostics { get set }
+ModoraCore | ModoraConfiguration.entryValidationTimeout | var entryValidationTimeout: Double?
+ModoraCore | ModoraConfiguration.eventTimeout | var eventTimeout: Double
+ModoraCore | ModoraConfiguration.init(maximumNavigationHops:maximumHistoryCount:maximumLogCount:isLoggingEnabled:eventTimeout:notificationHistoryLimit:navigationTiming:entryValidationTimeout:) | init(maximumNavigationHops: Int = 128, maximumHistoryCount: Int = 128, maximumLogCount: Int = 100, isLoggingEnabled: Bool = true, eventTimeout: Double = 25, notificationHistoryLimit: Int = 128, navigationTiming: NavigationTimingPolicy = .automatic, entryValidationTimeout: Double? = nil)
+ModoraCore | ModoraConfiguration.isLoggingEnabled | var isLoggingEnabled: Bool
+ModoraCore | ModoraConfiguration.maximumHistoryCount | var maximumHistoryCount: Int
+ModoraCore | ModoraConfiguration.maximumLogCount | var maximumLogCount: Int
+ModoraCore | ModoraConfiguration.maximumNavigationHops | var maximumNavigationHops: Int
+ModoraCore | ModoraConfiguration.navigation | var navigation: ModoraConfiguration.Navigation { get set }
+ModoraCore | ModoraConfiguration.navigationTiming | var navigationTiming: NavigationTimingPolicy
+ModoraCore | ModoraConfiguration.notificationHistoryLimit | var notificationHistoryLimit: Int
+ModoraCore | ModoraConfiguration.taskLimits | var taskLimits: ModoraConfiguration.TaskLimits
+ModoraCore | ModoraConfiguration.timeout | var timeout: ModoraConfiguration.Timeout { get set }
+ModoraCore | ModoraError | enum ModoraError
+ModoraCore | ModoraError.alreadyBound(_:) | case alreadyBound(any Any.Type)
+ModoraCore | ModoraError.circularDependency(_:) | case circularDependency([any Any.Type])
+ModoraCore | ModoraError.destructionRejected(module:consumer:) | case destructionRejected(module: any Any.Type, consumer: any Any.Type)
+ModoraCore | ModoraError.discoveryFailed(_:) | case discoveryFailed(String)
+ModoraCore | ModoraError.duplicateRoute(_:) | case duplicateRoute(any Any.Type)
+ModoraCore | ModoraError.duplicateService(_:) | case duplicateService(any Any.Type)
+ModoraCore | ModoraError.errorDescription | var errorDescription: String? { get }
+ModoraCore | ModoraError.incompatibleServiceConfiguration(service:dependency:) | case incompatibleServiceConfiguration(service: any Any.Type, dependency: any Any.Type)
+ModoraCore | ModoraError.initializationFailed(module:underlying:) | case initializationFailed(module: any Any.Type, underlying: any Error)
+ModoraCore | ModoraError.injectionEnded | case injectionEnded
+ModoraCore | ModoraError.invalidDestination(module:route:) | case invalidDestination(module: any Any.Type, route: any Any.Type)
+ModoraCore | ModoraError.invalidService(_:) | case invalidService(any Any.Type)
+ModoraCore | ModoraError.lifetimeMismatch(module:service:) | case lifetimeMismatch(module: any Any.Type, service: any Any.Type)
+ModoraCore | ModoraError.missingService(module:service:) | case missingService(module: any Any.Type, service: any Any.Type)
+ModoraCore | ModoraError.moduleDisabled(_:) | case moduleDisabled(any Any.Type)
+ModoraCore | ModoraError.moduleNotFound(_:) | case moduleNotFound(any Any.Type)
+ModoraCore | ModoraError.navigationLimitExceeded(_:) | case navigationLimitExceeded(Int)
+ModoraCore | ModoraError.navigationRejected(module:route:) | case navigationRejected(module: any Any.Type, route: (any Any.Type)?)
+ModoraCore | ModoraError.notNavigable(_:) | case notNavigable(any Any.Type)
+ModoraCore | ModoraError.routeFailed(route:underlying:) | case routeFailed(route: any Any.Type, underlying: any Error)
+ModoraCore | ModoraError.routeNotFound(_:) | case routeNotFound(any Any.Type)
+ModoraCore | ModoraError.serviceInitializing(_:) | case serviceInitializing(any Any.Type)
+ModoraCore | ModoraError.unloadRejected(module:consumer:) | case unloadRejected(module: any Any.Type, consumer: any Any.Type)
+ModoraCore | ModoraManager | @MainActor final class ModoraManager
+ModoraCore | ModoraManager.activeModuleID | @MainActor var activeModuleID: ModuleDescriptor.ID? { get }
+ModoraCore | ModoraManager.applicationContext | @MainActor let applicationContext: ApplicationContext
+ModoraCore | ModoraManager.attachScene(_:) | @MainActor func attachScene(_ scene: SceneContext)
+ModoraCore | ModoraManager.canGoBack | @Published @MainActor var canGoBack: Bool { get set }
+ModoraCore | ModoraManager.configuration | @MainActor let configuration: ModoraConfiguration
+ModoraCore | ModoraManager.configurationIssues | @Published @MainActor var configurationIssues: [ModoraError] { get set }
+ModoraCore | ModoraManager.connect(_:) | @MainActor func connect(_ scene: SceneContext)
+ModoraCore | ModoraManager.descriptor(for:) | @MainActor func descriptor(for type: any ApplicationModule.Type) -> ModuleDescriptor?
+ModoraCore | ModoraManager.destroyAllInstances() | @MainActor func destroyAllInstances()
+ModoraCore | ModoraManager.destroyInstance(_:) | @MainActor func destroyInstance(_ item: ModuleDescriptor)
+ModoraCore | ModoraManager.diagnosticSnapshot() | @MainActor func diagnosticSnapshot() -> DiagnosticSnapshot
+ModoraCore | ModoraManager.disabledModuleIDs | @Published @MainActor var disabledModuleIDs: Set<ModuleDescriptor.ID> { get set }
+ModoraCore | ModoraManager.disconnect() | @MainActor func disconnect()
+ModoraCore | ModoraManager.disconnect(ifCurrent:) | @MainActor func disconnect(ifCurrent scene: SceneContext)
+ModoraCore | ModoraManager.enable(_:) | @MainActor func enable(_ item: ModuleDescriptor)
+ModoraCore | ModoraManager.handleMemoryPressure() | @MainActor func handleMemoryPressure()
+ModoraCore | ModoraManager.init(types:services:configuration:applicationContext:) | @MainActor init(types: [any Any.Type]? = nil, services: [ServiceFactory] = [], configuration: ModoraConfiguration = .init(), applicationContext: ApplicationContext? = nil)
+ModoraCore | ModoraManager.init(types:services:configuration:applicationContext:navigator:) | @MainActor convenience init(types: [any Any.Type]? = nil, services: [ServiceFactory] = [], configuration: ModoraConfiguration = .init(), applicationContext: ApplicationContext? = nil, navigator: any ModuleNavigator)
+ModoraCore | ModoraManager.instances | @Published @MainActor var instances: [ModuleDescriptor.ID : any ApplicationModule] { get set }
+ModoraCore | ModoraManager.isCurrentScene(_:) | @MainActor func isCurrentScene(_ scene: SceneContext) -> Bool
+ModoraCore | ModoraManager.isPaused | @Published @MainActor var isPaused: Bool { get set }
+ModoraCore | ModoraManager.lastError | @Published @MainActor var lastError: ModoraError? { get set }
+ModoraCore | ModoraManager.lifecycleSnapshot | @MainActor var lifecycleSnapshot: LifecycleSnapshot { get }
+ModoraCore | ModoraManager.logs | @Published @MainActor var logs: [String] { get set }
+ModoraCore | ModoraManager.moduleStates | @Published @MainActor var moduleStates: [ModuleDescriptor.ID : ModuleState] { get set }
+ModoraCore | ModoraManager.modules | @MainActor let modules: [ModuleDescriptor]
+ModoraCore | ModoraManager.navigator | @MainActor var navigator: (any ModuleNavigator)? { get }
+ModoraCore | ModoraManager.onDiagnostic | @MainActor var onDiagnostic: ((String) -> Void)?
+ModoraCore | ModoraManager.onDiagnosticEvent | @MainActor var onDiagnosticEvent: (@MainActor (DiagnosticEvent) -> Void)?
+ModoraCore | ModoraManager.resetSession() | @MainActor func resetSession()
+ModoraCore | ModoraManager.sceneActivationState | @MainActor var sceneActivationState: SceneActivationState { get }
+ModoraCore | ModoraManager.sceneConnectionState | @MainActor var sceneConnectionState: SceneConnectionState { get }
+ModoraCore | ModoraManager.setPaused(_:) | @MainActor func setPaused(_ value: Bool)
+ModoraCore | ModoraManager.shouldOpenModule | @MainActor var shouldOpenModule: ((ModuleDescriptor) -> Bool)?
+ModoraCore | ModoraManager.shouldOpenRoute | @MainActor var shouldOpenRoute: ((any ModuleRoute) -> Bool)?
+ModoraCore | ModoraManager.startSession() | @MainActor func startSession()
+ModoraCore | ModoraManager.submitIndependently(_:) | @MainActor func submitIndependently(_ submit: @MainActor () -> Void)
+ModoraCore | ModoraManager.transition(to:) | @MainActor func transition(to state: SceneActivationState)
+ModoraCore | ModoraManager.unload(_:policy:) | @MainActor func unload(_ item: ModuleDescriptor, policy: ModuleUnloadPolicy = .safe)
+ModoraCore | ModoraManager.waitUntilIdle() | @MainActor func waitUntilIdle() async
+ModoraCore | ModoraRegistration | struct ModoraRegistration
+ModoraCore | ModoraRegistrationSource | protocol ModoraRegistrationSource
+ModoraCore | ModoraRegistrationSource.modoraRegistration | @MainActor static var modoraRegistration: ModoraRegistration { get }
+ModoraCore | ModuleDescriptor | struct ModuleDescriptor
+ModoraCore | ModuleDescriptor.icon | @MainActor var icon: String { get }
+ModoraCore | ModuleDescriptor.id | var id: ObjectIdentifier { get }
+ModoraCore | ModuleDescriptor.isSubApp | var isSubApp: Bool { get }
+ModoraCore | ModuleDescriptor.name | var name: String { get }
+ModoraCore | ModuleDescriptor.type | let type: any ApplicationModule.Type
+ModoraCore | ModuleDestination | @MainActor struct ModuleDestination
+ModoraCore | ModuleLaunchPolicy | enum ModuleLaunchPolicy
+ModoraCore | ModuleLaunchPolicy.applicationLaunch | case applicationLaunch
+ModoraCore | ModuleLaunchPolicy.firstActivation | case firstActivation
+ModoraCore | ModuleLaunchPolicy.onDemand | case onDemand
+ModoraCore | ModuleLaunchPolicy.sceneConnection | case sceneConnection
+ModoraCore | ModuleLaunchPolicy.sessionStart | case sessionStart
+ModoraCore | ModuleLifecycleEvent | enum ModuleLifecycleEvent
+ModoraCore | ModuleLifecycleEvent.background | case background
+ModoraCore | ModuleLifecycleEvent.create | case create
+ModoraCore | ModuleLifecycleEvent.destroy | case destroy
+ModoraCore | ModuleLifecycleEvent.enter | case enter
+ModoraCore | ModuleLifecycleEvent.exit | case exit
+ModoraCore | ModuleLifecycleEvent.foreground | case foreground
+ModoraCore | ModuleLifecycleEvent.init(rawValue:) | init?(rawValue: String)
+ModoraCore | ModuleLifetime | enum ModuleLifetime
+ModoraCore | ModuleLifetime.application | case application
+ModoraCore | ModuleLifetime.session | case session
+ModoraCore | ModuleNavigation | enum ModuleNavigation
+ModoraCore | ModuleNavigation.back(_:) | case back(ModulePresentation)
+ModoraCore | ModuleNavigation.clear(previousID:) | case clear(previousID: UUID)
+ModoraCore | ModuleNavigation.open(_:) | case open(ModulePresentation)
+ModoraCore | ModuleNavigation.presentation | var presentation: ModulePresentation? { get }
+ModoraCore | ModuleNavigator | @MainActor protocol ModuleNavigator : AnyObject
+ModoraCore | ModuleNavigator.navigate(_:) | @MainActor func navigate(_ change: ModuleNavigation)
+ModoraCore | ModulePresentation | struct ModulePresentation
+ModoraCore | ModulePresentation.id | let id: ModuleDescriptor.ID
+ModoraCore | ModulePresentation.page | let page: Any?
+ModoraCore | ModulePresentation.route | let route: (any ModuleRoute)?
+ModoraCore | ModulePresentation.router | let router: ModuleRouter
+ModoraCore | ModulePresentation.token | let token: UUID
+ModoraCore | ModuleRetentionPolicy | enum ModuleRetentionPolicy
+ModoraCore | ModuleRetentionPolicy.afterExit | case afterExit
+ModoraCore | ModuleRetentionPolicy.idle(seconds:) | case idle(seconds: TimeInterval)
+ModoraCore | ModuleRetentionPolicy.memoryPressure | case memoryPressure
+ModoraCore | ModuleRetentionPolicy.permanent | case permanent
+ModoraCore | ModuleRetentionPolicy.whenUnused | case whenUnused
+ModoraCore | ModuleRoute | protocol ModuleRoute
+ModoraCore | ModuleRouter | @MainActor struct ModuleRouter
+ModoraCore | ModuleState | enum ModuleState
+ModoraCore | ModuleState.active | case active
+ModoraCore | ModuleState.destroyed | case destroyed
+ModoraCore | ModuleState.destroying | case destroying
+ModoraCore | ModuleState.disabled | case disabled
+ModoraCore | ModuleState.failed | case failed
+ModoraCore | ModuleState.inactive | case inactive
+ModoraCore | ModuleState.initializing | case initializing
+ModoraCore | ModuleState.ready | case ready
+ModoraCore | ModuleState.registered | case registered
+ModoraCore | ModuleUnloadPolicy | enum ModuleUnloadPolicy
+ModoraCore | ModuleUnloadPolicy.cascade | case cascade
+ModoraCore | ModuleUnloadPolicy.releaseUnused | case releaseUnused
+ModoraCore | ModuleUnloadPolicy.safe | case safe
+ModoraCore | NavigationTimingPolicy | enum NavigationTimingPolicy
+ModoraCore | NavigationTimingPolicy.automatic | case automatic
+ModoraCore | NavigationTimingPolicy.whenActive | case whenActive
+ModoraCore | OperationFailure | enum OperationFailure
+ModoraCore | OperationFailure.timedOut | case timedOut
+ModoraCore | SceneActivationState | enum SceneActivationState
+ModoraCore | SceneActivationState.background | case background
+ModoraCore | SceneActivationState.foregroundActive | case foregroundActive
+ModoraCore | SceneActivationState.foregroundInactive | case foregroundInactive
+ModoraCore | SceneActivationState.isActive | var isActive: Bool { get }
+ModoraCore | SceneActivationState.isBackground | var isBackground: Bool { get }
+ModoraCore | SceneActivationState.isForeground | var isForeground: Bool { get }
+ModoraCore | SceneActivationState.unattached | case unattached
+ModoraCore | SceneConnectionState | enum SceneConnectionState
+ModoraCore | SceneConnectionState.connected | case connected
+ModoraCore | SceneConnectionState.disconnected | case disconnected
+ModoraCore | SceneConnectionState.isConnected | var isConnected: Bool { get }
+ModoraCore | SceneConnectionState.unconnected | case unconnected
+ModoraCore | SceneContext | struct SceneContext
+ModoraCore | SceneContext.==(_:_:) | static func == (lhs: SceneContext, rhs: SceneContext) -> Bool
+ModoraCore | SceneContext.id | let id: String
+ModoraCore | SceneContext.init(id:) | init(id: String = UUID().uuidString)
+ModoraCore | ScopedValue | @MainActor struct ScopedValue<Value>
+ModoraCore | ScopedValue.value | @MainActor let value: Value
+ModoraCore | ServiceFactory | @MainActor struct ServiceFactory
+ModoraCore | ServiceInjectable | @MainActor protocol ServiceInjectable
+ModoraCore | ServiceInjectable.modoraInject(_:) | @MainActor func modoraInject(_ context: InjectionContext) throws
+ModoraCore | SubApplicationLifecycle | @MainActor protocol SubApplicationLifecycle : AnyObject
+ModoraCore | SubApplicationLifecycle.subAppDidEnter() | @MainActor func subAppDidEnter()
+ModoraCore | SubApplicationLifecycle.subAppDidExit() | @MainActor func subAppDidExit()
+ModoraCore | SubApplicationLifecycle.subAppWillEnter() | @MainActor func subAppWillEnter()
+ModoraCore | SubApplicationLifecycle.subAppWillExit() | @MainActor func subAppWillExit()
+ModoraModule | @_exported import ModoraCore
+ModoraModule | @_exported import ModoraPresentation
+ModoraModule | ApplicationLaunchRegistration | @MainActor protocol ApplicationLaunchRegistration
+ModoraModule | ApplicationLaunchRegistration.registerAtLaunch() | @MainActor static func registerAtLaunch()
+ModoraModule | ApplicationLifecycle | @MainActor protocol ApplicationLifecycle : AnyObject
+ModoraModule | ApplicationLifecycle.applicationDidFinishLaunching() | @MainActor func applicationDidFinishLaunching()
+ModoraModule | ApplicationLifecycle.applicationWillTerminate() | @MainActor func applicationWillTerminate()
+ModoraModule | BackgroundSessionHandling | protocol BackgroundSessionHandling : SystemEventHandling
+ModoraModule | BackgroundTaskHandling | protocol BackgroundTaskHandling : SystemEventHandling
+ModoraModule | BizModule | protocol BizModule : ApplicationModule, ModoraRegistrationSource
+ModoraModule | BizModule() | @attached(peer, names: prefixed(__modoraEntry_)) @attached(member, names: named(registrationName), named(modoraInject), named(modoraRoutes)) macro BizModule()
+ModoraModule | BizModule.modoraRegistration | @MainActor static var modoraRegistration: ModoraRegistration { get }
+ModoraModule | EntryValidationFailure | enum EntryValidationFailure
+ModoraModule | EntryValidationFailure.busy | case busy
+ModoraModule | EntryValidationFailure.cancelled | case cancelled
+ModoraModule | EntryValidationFailure.rejected(underlying:) | case rejected(underlying: any Error)
+ModoraModule | EntryValidationFailure.timedOut | case timedOut
+ModoraModule | MemoryPressureHandling | @MainActor protocol MemoryPressureHandling : AnyObject
+ModoraModule | MemoryPressureHandling.didReceiveMemoryWarning() | @MainActor func didReceiveMemoryWarning()
+ModoraModule | ModoraManager.bizModules | @MainActor var bizModules: [ModuleDescriptor] { get }
+ModoraModule | ModoraManager.cancelEvent(_:) | @MainActor func cancelEvent(_ id: UUID)
+ModoraModule | ModoraManager.onEntryValidationFailure | @MainActor var onEntryValidationFailure: (@MainActor (ModuleDescriptor, EntryValidationFailure) -> Void)? { get set }
+ModoraModule | ModoraManager.open(_:) | @MainActor func open(_ item: ModuleDescriptor)
+ModoraModule | ModoraManager.receiveNotificationResponse(requestID:deliveredAt:action:payload:completion:) | @MainActor func receiveNotificationResponse(requestID: String, deliveredAt: Date, action: String, payload: [AnyHashable : Any], completion: @escaping (EventResult) -> Void = { _ in })
+ModoraModule | ModoraManager.send(_:timeout:completion:) | @discardableResult @MainActor func send(_ event: SystemEvent, timeout: TimeInterval? = nil, completion: @escaping (EventResult) -> Void = { _ in }) -> UUID
+ModoraModule | ModoraManager.start(_:) | @MainActor func start<M>(_ type: M.Type) where M : BizModule
+ModoraModule | ModoraManager.startupDurations | @MainActor var startupDurations: [ModuleDescriptor.ID : TimeInterval] { get set }
+ModoraModule | ModoraManager.startupMetrics | @MainActor var startupMetrics: [ModuleDescriptor.ID : ModuleStartupMetrics] { get set }
+ModoraModule | ModoraManager.subApps | @MainActor var subApps: [ModuleDescriptor] { get }
+ModoraModule | ModoraManager.waitForCleanup() | @MainActor func waitForCleanup() async
+ModoraModule | ModuleStartupMetrics | struct ModuleStartupMetrics
+ModoraModule | ModuleStartupMetrics.creationDuration | let creationDuration: TimeInterval
+ModoraModule | ModuleStartupMetrics.lifecycleDuration | let lifecycleDuration: TimeInterval
+ModoraModule | ModuleStartupMetrics.preparationDuration | let preparationDuration: TimeInterval
+ModoraModule | ModuleStartupMetrics.totalDuration | let totalDuration: TimeInterval
+ModoraModule | ModuleWorkError | enum ModuleWorkError
+ModoraModule | ModuleWorkError.busy | case busy
+ModoraModule | ModuleWorkError.timedOut | case timedOut
+ModoraModule | NotificationResponseHandling | protocol NotificationResponseHandling : SystemEventHandling
+ModoraModule | ProtectedDataHandling | @MainActor protocol ProtectedDataHandling : AnyObject
+ModoraModule | ProtectedDataHandling.protectedDataAvailabilityChanged(_:) | @MainActor func protectedDataAvailabilityChanged(_ available: Bool)
+ModoraModule | RemoteNotificationHandling | protocol RemoteNotificationHandling : SystemEventHandling
+ModoraModule | SceneLifecycle | @MainActor protocol SceneLifecycle : AnyObject
+ModoraModule | SceneLifecycle.sceneDidBecomeActive() | @MainActor func sceneDidBecomeActive()
+ModoraModule | SceneLifecycle.sceneDidConnect(_:) | @MainActor func sceneDidConnect(_ context: SceneContext)
+ModoraModule | SceneLifecycle.sceneDidDisconnect() | @MainActor func sceneDidDisconnect()
+ModoraModule | SceneLifecycle.sceneDidEnterBackground() | @MainActor func sceneDidEnterBackground()
+ModoraModule | SceneLifecycle.sceneWillEnterForeground() | @MainActor func sceneWillEnterForeground()
+ModoraModule | SceneLifecycle.sceneWillResignActive() | @MainActor func sceneWillResignActive()
+ModoraModule | ShortcutHandling | protocol ShortcutHandling : SystemEventHandling
+ModoraModule | SignificantTimeChangeHandling | @MainActor protocol SignificantTimeChangeHandling : AnyObject
+ModoraModule | SignificantTimeChangeHandling.significantTimeDidChange() | @MainActor func significantTimeDidChange()
+ModoraModule | SubApp() | @attached(peer, names: prefixed(__modoraEntry_)) @attached(member, names: named(registrationName), named(modoraInject)) @attached(extension, names: named(modoraRoutes)) macro SubApp()
+ModoraModule | SubApplication | protocol SubApplication : ApplicationEntry, ModoraRegistrationSource, SceneLifecycle
+ModoraModule | SubApplication.destinations | static var destinations: [ModuleDestination] { get }
+ModoraModule | SubApplication.home(_:) | func home(_ router: ModuleRouter)
+ModoraModule | SubApplication.icon | static var icon: String { get }
+ModoraModule | SubApplication.modoraRegistration | @MainActor static var modoraRegistration: ModoraRegistration { get }
+ModoraModule | SubApplication.modoraRoutes | static var modoraRoutes: [ModuleDestination] { get }
+ModoraModule | SubApplicationEntryValidating | @MainActor protocol SubApplicationEntryValidating : AnyObject
+ModoraModule | SubApplicationEntryValidating.validateEntry() | @MainActor func validateEntry() async throws
+ModoraModule | SystemEvent | enum SystemEvent
+ModoraModule | SystemEvent.backgroundSession(_:) | case backgroundSession(String)
+ModoraModule | SystemEvent.backgroundTask(_:) | case backgroundTask(String)
+ModoraModule | SystemEvent.deviceToken(_:) | case deviceToken(Data)
+ModoraModule | SystemEvent.foregroundNotification(_:) | case foregroundNotification([AnyHashable : Any])
+ModoraModule | SystemEvent.notificationResponse(_:_:) | case notificationResponse(String, [AnyHashable : Any])
+ModoraModule | SystemEvent.registrationFailed(_:) | case registrationFailed(any Error)
+ModoraModule | SystemEvent.remoteNotification(_:) | case remoteNotification([AnyHashable : Any])
+ModoraModule | SystemEvent.shortcut(_:_:) | case shortcut(String, [String : Any])
+ModoraModule | SystemEvent.url(_:) | case url(URL)
+ModoraModule | SystemEvent.userActivity(_:) | case userActivity(NSUserActivity)
+ModoraModule | SystemEventHandling | @MainActor protocol SystemEventHandling : AnyObject
+ModoraModule | SystemEventHandling.accepts(_:) | @MainActor static func accepts(_ event: SystemEvent) -> Bool
+ModoraModule | SystemEventHandling.eventPriority | @MainActor static var eventPriority: Int { get }
+ModoraModule | SystemEventHandling.handleSystemEvent(_:) | @MainActor func handleSystemEvent(_ event: SystemEvent) async throws -> EventResult
+ModoraModule | URLHandling | protocol URLHandling : SystemEventHandling
+ModoraModule | UserActivityHandling | protocol UserActivityHandling : SystemEventHandling
+ModoraModule | modoraBizType(_:event:launch:) | func modoraBizType<T>(_ type: T.Type, event: (any SystemEventHandling.Type)?, launch: (any ApplicationLaunchRegistration.Type)?) -> AnyClass where T : BizModule
+ModoraModule | modoraEventCapability(_:) | func modoraEventCapability<T>(_ type: T.Type) -> (any SystemEventHandling.Type)?
+ModoraModule | modoraEventCapability(_:) | func modoraEventCapability<T>(_ type: T.Type) -> (any SystemEventHandling.Type)? where T : SystemEventHandling
+ModoraModule | modoraLaunchCapability(_:) | func modoraLaunchCapability<T>(_ type: T.Type) -> (any ApplicationLaunchRegistration.Type)?
+ModoraModule | modoraLaunchCapability(_:) | func modoraLaunchCapability<T>(_ type: T.Type) -> (any ApplicationLaunchRegistration.Type)? where T : ApplicationLaunchRegistration
+ModoraModule | modoraSubAppType(_:event:launch:) | func modoraSubAppType<T>(_ type: T.Type, event: (any SystemEventHandling.Type)?, launch: (any ApplicationLaunchRegistration.Type)?) -> AnyClass where T : SubApplication
+ModoraPresentation | ModoraManager.currentPage | @MainActor var currentPage: Any? { get }
+ModoraPresentation | ModoraManager.currentRouter | @MainActor var currentRouter: ModuleRouter? { get }
+ModoraPresentation | ModoraManager.goBack() | @MainActor func goBack()
+ModoraPresentation | ModoraManager.pageChanges | @MainActor var pageChanges: AnyPublisher<Any?, Never> { get }
+ModoraPresentation | ModoraManager.presentationID | @MainActor var presentationID: UUID? { get }
+ModoraRegistry | ModoraRegistrationRecord | typealias ModoraRegistrationRecord = (UInt64, () -> AnyClass)
+ModoraRegistry | ModoraTypeRegistry | enum ModoraTypeRegistry
+ModoraRegistry | ModoraTypeRegistry.Backend | enum Backend
+ModoraRegistry | ModoraTypeRegistry.Backend.init(rawValue:) | init?(rawValue: String)
+ModoraRegistry | ModoraTypeRegistry.Backend.machO | case machO
+ModoraRegistry | ModoraTypeRegistry.Backend.machOClassList | case machOClassList
+ModoraRegistry | ModoraTypeRegistry.Backend.objectiveC | case objectiveC
+ModoraRegistry | ModoraTypeRegistry.backend | static let backend: ModoraTypeRegistry.Backend
+ModoraRegistry | ModoraTypeRegistry.scan() | static func scan() -> TypeDiscoveryResult
+ModoraRegistry | ModoraTypeRegistry.snapshot | static let snapshot: TypeDiscoveryResult
+ModoraRegistry | ModoraTypeRegistry.types() | static func types() -> [any Any.Type]
+ModoraRegistry | Registered() | @attached(peer, names: prefixed(__modoraEntry_)) macro Registered()
+ModoraRegistry | TypeDiscoveryResult | struct TypeDiscoveryResult
+ModoraRegistry | TypeDiscoveryResult.elapsed | var elapsed: TimeInterval { get }
+ModoraRegistry | TypeDiscoveryResult.issues | var issues: [String] { get }
+ModoraRegistry | TypeDiscoveryResult.types | var types: [any Any.Type] { get }
+ModoraRegistry | modoraRegisteredType(_:) | func modoraRegisteredType<T>(_ type: T.Type) -> AnyClass where T : AnyObject
+ModoraRouter | @_exported import ModoraCore
+ModoraRouter | @_exported import ModoraPresentation
+ModoraRouter | ActionRoute | protocol ActionRoute : ModuleRoute
+ModoraRouter | ActionRoute.requiredServices | @MainActor static var requiredServices: [any Any.Type] { get }
+ModoraRouter | ModoraManager.canOpen(_:) | @MainActor func canOpen(_ route: any ModuleRoute) -> Bool
+ModoraRouter | ModoraManager.descriptor(for:) | @MainActor func descriptor<P>(for provider: P.Type) -> ModuleDescriptor? where P : RouteProviding
+ModoraRouter | ModoraManager.open(_:) | @MainActor func open(_ route: any ModuleRoute)
+ModoraRouter | ModoraManager.perform(_:) | @MainActor func perform<R>(_ route: R) async throws where R : ActionRoute
+ModoraRouter | ModoraManager.resolve(_:) | @MainActor func resolve<R>(_ route: R) async throws -> R.Output where R : TypedRoute
+ModoraRouter | ModoraManager.resolve(_:as:) | @MainActor func resolve<T>(_ route: any ModuleRoute, as type: T.Type) async throws -> T
+ModoraRouter | ModoraManager.resolveScoped(_:) | @MainActor func resolveScoped<R>(_ route: R) async throws -> ScopedValue<R.Output> where R : TypedRoute
+ModoraRouter | ModoraManager.routeProviders | @MainActor var routeProviders: [ModuleDescriptor] { get }
+ModoraRouter | ModuleDescriptor.routeProvider | var routeProvider: (any RouteProviding.Type)? { get }
+ModoraRouter | ModuleDestination.CheckedResult | struct CheckedResult<Value>
+ModoraRouter | ModuleDestination.CheckedResult.callAsFunction(_:) | func callAsFunction(_ value: Value) -> Value
+ModoraRouter | ModuleDestination.UnconstrainedResult | struct UnconstrainedResult
+ModoraRouter | ModuleDestination.UnconstrainedResult.callAsFunction(_:) | func callAsFunction<T>(_ value: T) -> T
+ModoraRouter | ModuleDestination.init(_:owner:dependencies:build:) | @MainActor init<R, Output>(_ type: R.Type, owner: any ApplicationModule.Type, dependencies: [any Any.Type] = [], build: @escaping @MainActor (R, RouteContext) throws -> Output) where R : ModuleRoute
+ModoraRouter | ModuleDestination.init(_:page:) | @MainActor init<M, R, Output>(_ type: R.Type, page: @escaping @MainActor (M, R, ModuleRouter) throws -> Output) where M : ApplicationEntry, R : ModuleRoute
+ModoraRouter | ModuleDestination.init(contextFree:owner:build:) | @MainActor init<R, Output>(contextFree type: R.Type, owner: any ApplicationModule.Type, build: @escaping @MainActor (R) throws -> Output) where R : ModuleRoute
+ModoraRouter | ModuleDestination.output(for:) | @MainActor static func output<R>(for type: R.Type) -> (()) -> Void where R : ActionRoute
+ModoraRouter | ModuleDestination.output(for:) | @MainActor static func output<R>(for type: R.Type) -> (Any) -> Any where R : ModuleRoute
+ModoraRouter | ModuleDestination.output(for:) | @MainActor static func output<R>(for type: R.Type) -> (R.Output) -> R.Output where R : TypedRoute
+ModoraRouter | ModuleDestination.resultCheck(for:) | @MainActor static func resultCheck<R>(for type: R.Type) -> ModuleDestination.CheckedResult<R.Output> where R : TypedRoute
+ModoraRouter | ModuleDestination.resultCheck(for:) | @MainActor static func resultCheck<R>(for type: R.Type) -> ModuleDestination.CheckedResult<Void> where R : ActionRoute
+ModoraRouter | ModuleDestination.resultCheck(for:) | @MainActor static func resultCheck<R>(for type: R.Type) -> ModuleDestination.UnconstrainedResult where R : ModuleRoute
+ModoraRouter | ModuleRouter.canOpen(_:) | @MainActor func canOpen(_ route: any ModuleRoute) -> Bool
+ModoraRouter | ModuleRouter.open(_:) | @MainActor func open<R>(_ route: R) where R : ModuleRoute
+ModoraRouter | ModuleRouter.perform(_:) | @MainActor func perform<R>(_ route: R) async throws where R : ActionRoute
+ModoraRouter | ModuleRouter.resolve(_:) | @MainActor func resolve<R>(_ route: R) async throws -> R.Output where R : TypedRoute
+ModoraRouter | ModuleRouter.resolve(_:as:) | @MainActor func resolve<T>(_ route: any ModuleRoute, as type: T.Type) async throws -> T
+ModoraRouter | Route() | @attached(peer) macro Route()
+ModoraRouter | RouteContext | @MainActor struct RouteContext
+ModoraRouter | RouteContext.application(_:) | @MainActor func application<A>(_ type: A.Type) throws -> A where A : ApplicationEntry
+ModoraRouter | RouteContext.bind(_:) | @MainActor func bind<T>(_ value: T) throws -> T where T : ServiceInjectable
+ModoraRouter | RouteContext.onRelease(_:) | @MainActor func onRelease(_ action: @escaping @MainActor () -> Void) throws
+ModoraRouter | RouteContext.resolve(_:) | @MainActor func resolve<T>(_ type: T.Type) throws -> T
+ModoraRouter | RouteContext.router | @MainActor let router: ModuleRouter
+ModoraRouter | RouteProvider(_:) | @attached(peer, names: prefixed(__modoraEntry_)) @attached(member, names: named(modoraOwner)) @attached(memberAttribute) @attached(extension, conformances: RouteProviding, names: named(modoraDestinations)) macro RouteProvider(_ owner: (any ApplicationEntry.Type)? = nil)
+ModoraRouter | RouteProviding | @MainActor protocol RouteProviding : ModoraRegistrationSource
+ModoraRouter | RouteProviding.Owner | associatedtype Owner = any ApplicationEntry.Type
+ModoraRouter | RouteProviding.modoraDestinations(for:) | @MainActor static func modoraDestinations(for owner: any ApplicationModule.Type) -> [ModuleDestination]
+ModoraRouter | RouteProviding.modoraOwner | @MainActor static var modoraOwner: Self.Owner? { get }
+ModoraRouter | RouteProviding.modoraRegistration | @MainActor static var modoraRegistration: ModoraRegistration { get }
+ModoraRouter | RouteScopeObject | protocol RouteScopeObject : AnyObject
+ModoraRouter | RouteScopeRetaining | @MainActor protocol RouteScopeRetaining
+ModoraRouter | RouteScopeRetaining.retainingRouteScope(_:router:) | @MainActor func retainingRouteScope(_ lifetime: AnyObject, router: ModuleRouter) -> Self
+ModoraRouter | TypedRoute | protocol TypedRoute : ModuleRoute
+ModoraRouter | TypedRoute.Output | associatedtype Output
+ModoraRouter | modoraRouteType(_:) | func modoraRouteType<P>(_ type: P.Type) -> AnyClass where P : RouteProviding
+ModoraService | @_exported import ModoraCore
+ModoraService | ApplicationContext.releaseUnusedServices() | @MainActor func releaseUnusedServices()
+ModoraService | Injectable() | @attached(member, names: named(modoraInject)) @attached(extension, conformances: ServiceInjectable) macro Injectable()
+ModoraService | Injected | @MainActor @propertyWrapper final class Injected<Value>
+ModoraService | Injected.bind(to:) | @MainActor func bind(to context: InjectionContext) throws
+ModoraService | Injected.init() | @MainActor init()
+ModoraService | Injected.projectedValue | @MainActor var projectedValue: Injected<Value> { get }
+ModoraService | Injected.value() | @MainActor func value() throws -> Value
+ModoraService | Injected.wrappedValue | @MainActor var wrappedValue: Value { get }
+ModoraService | LazyInjected | @MainActor @propertyWrapper final class LazyInjected<Value>
+ModoraService | LazyInjected.bind(to:) | @MainActor func bind(to context: InjectionContext) throws
+ModoraService | LazyInjected.get() | @MainActor func get() async throws -> Value
+ModoraService | LazyInjected.init(_:) | @MainActor init(_ type: Value.Type)
+ModoraService | LazyInjected.wrappedValue | @MainActor var wrappedValue: LazyInjected<Value> { get }
+ModoraService | ModoraManager.bind(_:) | @MainActor func bind<T>(_ value: T) async throws -> ScopedValue<T> where T : ServiceInjectable
+ModoraService | ModoraManager.service(_:) | @MainActor func service<T>(_ type: T.Type) async throws -> T
+ModoraService | OptionalInjected | @MainActor @propertyWrapper final class OptionalInjected<Value>
+ModoraService | OptionalInjected.bind(to:) | @MainActor func bind(to context: InjectionContext) throws
+ModoraService | OptionalInjected.init() | @MainActor init()
+ModoraService | OptionalInjected.wrappedValue | @MainActor var wrappedValue: Value? { get }
+ModoraService | Service(_:scope:) | @attached(peer, names: prefixed(__modoraEntry_)) @attached(extension, conformances: ServiceProviding, names: named(modoraFactory)) macro Service(_ contract: (any Any.Type)? = nil, scope: ServiceScope = .session)
+ModoraService | ServiceDependencies | @MainActor final class ServiceDependencies
+ModoraService | ServiceDependencies.resolve(_:) | @MainActor func resolve<T>(_ type: T.Type) throws -> T
+ModoraService | ServiceFactory.init(_:scope:build:) | @MainActor init<T>(_ type: T.Type, scope: ServiceScope, build: @escaping (ServiceDependencies) throws -> T)
+ModoraService | ServiceFactory.init(_:scope:make:) | @MainActor init<T>(_ type: T.Type, scope: ServiceScope, make: @escaping () throws -> T)
+ModoraService | ServiceProviding | protocol ServiceProviding : AnyObject, ModoraRegistrationSource
+ModoraService | ServiceProviding.modoraFactory | @MainActor static var modoraFactory: ServiceFactory { get }
+ModoraService | ServiceProviding.modoraRegistration | @MainActor static var modoraRegistration: ModoraRegistration { get }
+ModoraService | ServiceScope | enum ServiceScope
+ModoraService | ServiceScope.application | case application
+ModoraService | ServiceScope.module | case module
+ModoraService | ServiceScope.page | case page
+ModoraService | ServiceScope.scene | case scene
+ModoraService | ServiceScope.session | case session
+ModoraService | ServiceScope.transient | case transient
+ModoraService | modoraServiceType(_:) | func modoraServiceType<T>(_ type: T.Type) -> AnyClass where T : ServiceProviding
+ModoraSwiftUI | @_exported import ModoraCore
+ModoraSwiftUI | @_exported import ModoraModule
+ModoraSwiftUI | @_exported import ModoraRouter
+ModoraSwiftUI | @_exported import ModoraService
+ModoraSwiftUI | AnyView.retainingRouteScope(_:router:) | @MainActor func retainingRouteScope(_ lifetime: AnyObject, router: ModuleRouter) -> AnyView
+ModoraSwiftUI | EnvironmentValues.modoraRouter | var modoraRouter: ModuleRouter? { get set }
+ModoraSwiftUI | ModoraManager.makeViewController() | @MainActor func makeViewController() -> UIViewController
+ModoraSwiftUI | ModuleControllerView | @MainActor struct ModuleControllerView
+ModoraSwiftUI | ModuleControllerView.init(make:update:) | @MainActor init(make: @escaping () -> UIViewController, update: @escaping (UIViewController) -> Void = { _ in })
+ModoraSwiftUI | ModuleControllerView.makeUIViewController(context:) | @MainActor func makeUIViewController(context: ModuleControllerView.Context) -> UIViewController
+ModoraSwiftUI | ModuleControllerView.updateUIViewController(_:context:) | @MainActor func updateUIViewController(_ controller: UIViewController, context: ModuleControllerView.Context)
+ModoraSwiftUI | ModuleHostView | @MainActor struct ModuleHostView
+ModoraSwiftUI | ModuleHostView.body | @MainActor var body: some View { get }
+ModoraSwiftUI | ModuleHostView.init(_:) | @MainActor init(_ modora: ModoraManager)
+ModoraSwiftUI | RouteContext.view(_:) | @MainActor func view<Content>(_ content: Content) throws -> AnyView where Content : View
+ModoraSwiftUI | View.modoraLifecycle(_:) | @MainActor func modoraLifecycle(_ modora: ModoraManager) -> some View
+ModoraUIKit | @_exported import ModoraCore
+ModoraUIKit | @_exported import ModoraModule
+ModoraUIKit | @_exported import ModoraRouter
+ModoraUIKit | @_exported import ModoraService
+ModoraUIKit | ModoraApplicationAdapter | @MainActor final class ModoraApplicationAdapter
+ModoraUIKit | ModoraApplicationAdapter.backgroundSession(_:completion:) | @MainActor func backgroundSession(_ identifier: String, completion: @escaping () -> Void)
+ModoraUIKit | ModoraApplicationAdapter.beginBackgroundSession(_:completion:) | @discardableResult @MainActor func beginBackgroundSession(_ identifier: String, completion: @escaping () -> Void) -> UUID
+ModoraUIKit | ModoraApplicationAdapter.didFinishLaunching(_:) | @MainActor func didFinishLaunching(_ application: UIApplication)
+ModoraUIKit | ModoraApplicationAdapter.didRegister(_:) | @MainActor func didRegister(_ token: Data)
+ModoraUIKit | ModoraApplicationAdapter.finishBackgroundSession(_:) | @MainActor func finishBackgroundSession(_ identifier: String)
+ModoraUIKit | ModoraApplicationAdapter.finishBackgroundSession(_:batch:) | @MainActor func finishBackgroundSession(_ identifier: String, batch: UUID)
+ModoraUIKit | ModoraApplicationAdapter.foregroundNotification(_:decide:completion:) | @MainActor func foregroundNotification(_ notification: UNNotification, decide: @escaping (EventResult) -> UNNotificationPresentationOptions, completion: @escaping (UNNotificationPresentationOptions) -> Void)
+ModoraUIKit | ModoraApplicationAdapter.init(context:) | @MainActor init(context: ApplicationContext? = nil)
+ModoraUIKit | ModoraApplicationAdapter.modora | @MainActor let modora: ModoraManager
+ModoraUIKit | ModoraApplicationAdapter.notificationResponse(_:completion:) | @MainActor func notificationResponse(_ response: UNNotificationResponse, completion: @escaping () -> Void)
+ModoraUIKit | ModoraApplicationAdapter.protectedDataChanged(_:) | @MainActor func protectedDataChanged(_ available: Bool)
+ModoraUIKit | ModoraApplicationAdapter.registrationFailed(_:) | @MainActor func registrationFailed(_ error: any Error)
+ModoraUIKit | ModoraApplicationAdapter.remoteNotification(_:timeout:completion:) | @MainActor func remoteNotification(_ payload: [AnyHashable : Any], timeout: TimeInterval? = nil, completion: @escaping (UIBackgroundFetchResult) -> Void)
+ModoraUIKit | ModoraApplicationAdapter.run(_:timeout:) | @MainActor func run(_ task: BGTask, timeout: TimeInterval)
+ModoraUIKit | ModoraApplicationAdapter.significantTimeDidChange() | @MainActor func significantTimeDidChange()
+ModoraUIKit | ModoraApplicationAdapter.willFinishLaunching() | @MainActor func willFinishLaunching()
+ModoraUIKit | ModoraApplicationAdapter.willTerminate() | @MainActor func willTerminate()
+ModoraUIKit | ModoraSceneAdapter | @MainActor final class ModoraSceneAdapter
+ModoraUIKit | ModoraSceneAdapter.connect(_:options:) | @MainActor func connect(_ scene: UIScene, options: UIScene.ConnectionOptions)
+ModoraUIKit | ModoraSceneAdapter.didBecomeActive() | @MainActor func didBecomeActive()
+ModoraUIKit | ModoraSceneAdapter.didEnterBackground() | @MainActor func didEnterBackground()
+ModoraUIKit | ModoraSceneAdapter.disconnect() | @MainActor func disconnect()
+ModoraUIKit | ModoraSceneAdapter.init(_:) | @MainActor init(_ modora: ModoraManager)
+ModoraUIKit | ModoraSceneAdapter.modora | @MainActor let modora: ModoraManager
+ModoraUIKit | ModoraSceneAdapter.open(_:) | @MainActor func open(_ urls: Set<UIOpenURLContext>)
+ModoraUIKit | ModoraSceneAdapter.resume(_:) | @MainActor func resume(_ activity: NSUserActivity)
+ModoraUIKit | ModoraSceneAdapter.shortcut(_:completion:) | @MainActor func shortcut(_ item: UIApplicationShortcutItem, completion: @escaping (Bool) -> Void)
+ModoraUIKit | ModoraSceneAdapter.willEnterForeground() | @MainActor func willEnterForeground()
+ModoraUIKit | ModoraSceneAdapter.willResignActive() | @MainActor func willResignActive()
+ModoraUIKit | ModuleHostController | @MainActor final class ModuleHostController
+ModoraUIKit | ModuleHostController.init(_:) | @MainActor init(_ modora: ModoraManager)
+ModoraUIKit | ModuleHostController.modora | @MainActor let modora: ModoraManager
+ModoraUIKit | ModuleHostController.viewDidLoad() | @MainActor override func viewDidLoad()
+ModoraUIKit | UIViewContract | @MainActor protocol UIViewContract : UIView
+ModoraUIKit | UIViewControllerContract | @MainActor protocol UIViewControllerContract : UIViewController

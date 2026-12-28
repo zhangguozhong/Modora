@@ -15,6 +15,14 @@ extension ModoraManager {
         if let instance = instances[item.id] {
             return instance
         }
+        // 超过预算时在构造函数和注入之前拒绝重试，避免反复创建有副作用的候选实例。
+        guard events.pool.admits(item.id, limits: configuration.taskLimits) else {
+            transaction.cancellationReason = .capacity
+            throw ModoraError.initializationFailed(
+                module: item.type,
+                underlying: ModuleWorkError.busy
+            )
+        }
         let modules = transaction.modules(in: self)
         if modules.dependencyResolutionPath.contains(where: {
             $0.id == item.id

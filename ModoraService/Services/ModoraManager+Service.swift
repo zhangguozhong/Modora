@@ -62,9 +62,13 @@ extension ModoraManager {
             endWait?()
         }
         let epoch = contextGeneration
-        let sourceOrigin = OperationOrigin.source(in: self)
+        let sourceOrigin = OperationOrigin.current
         let caller = EventExecution.current
         let cancellation = OperationCancellation()
+        let unsubscribe = cancellation.observeQueue(in: self)
+        defer {
+            unsubscribe?()
+        }
         return try await withTaskCancellationHandler(
             operation: {
                 try await withMainActorResult { continuation in
@@ -97,6 +101,7 @@ extension ModoraManager {
                                     type,
                                     page: page,
                                     cancellation: cancellation,
+                                    sourceOrigin: sourceOrigin,
                                     validate: validate,
                                     build: build
                                 )
@@ -121,6 +126,7 @@ extension ModoraManager {
         _ type: Any.Type,
         page: ResourceScope?,
         cancellation: OperationCancellation,
+        sourceOrigin: OperationOrigin?,
         validate: @escaping () throws -> Void,
         build: @escaping @MainActor (InjectionContext) throws -> T
     ) async throws -> T {
@@ -129,16 +135,22 @@ extension ModoraManager {
             intent: .start,
             manager: self
         )
-        currentOperation = transaction
+        beginTransaction(
+            transaction,
+            category: .service,
+            operation: page == nil ? .service : .bind,
+            source: sourceOrigin
+        )
         transaction.permitted = {
             (try? validate()) != nil
         }
         cancellation.attach(transaction)
         defer {
-            currentOperation = nil
+            finishTransaction(transaction)
         }
         return try await OperationOrigin.$current.withValue(transaction.origin) {
             do {
+                try transaction.checkBudget()
                 transaction.candidatePage = page
                 let context = ServiceResolver.makeContext(
                     in: self,
@@ -158,6 +170,7 @@ extension ModoraManager {
                 try await transaction.prepare(in: self)
                 try validate()
                 try transaction.validate(in: self)
+                try transaction.checkBudget()
                 transaction.commit(in: self)
                 if let page, let lease = page.lease {
                     resourceScopes.insert(page, id: lease.id)
@@ -171,7 +184,7 @@ extension ModoraManager {
                 }
                 return value
             } catch {
-                transaction.rollback(in: self)
+                transaction.rollback(in: self, error: error)
                 throw error
             }
         }

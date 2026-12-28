@@ -107,13 +107,22 @@ public final class LazyInjected<Value> {
         }
         let id = UUID()
         let key = binding
-        let source = OperationOrigin.source(in: manager)
+        let source = OperationOrigin.current
         let event = EventExecution.current
         let cancellation = OperationCancellation()
+        // 同一属性可能服务于多个窗口。撤销时只移除这一位，最后一位离开才取消共享事务。
+        if let source, source.manager !== manager {
+            source.observe(id) { [weak self] in
+                self?.cancel(id)
+            }
+        }
         event?.cancellationObservers[id] = { [weak self] in
             self?.cancel(id)
         }
         defer {
+            if let source, source.manager !== manager {
+                source.observe(id, nil)
+            }
             event?.cancellationObservers[id] = nil
         }
         try await withTaskCancellationHandler(

@@ -28,7 +28,20 @@ public final class ModoraManager: ObservableObject {
     public var sceneConnectionState: SceneConnectionState {
         lifecycle.binding.state
     }
-    var pendingNavigation: OperationCommand?
+    var pendingSource: OperationOrigin?
+    var pendingNavigation: OperationCommand? {
+        didSet {
+            if pendingNavigation == nil {
+                pendingSource = nil
+            }
+        }
+    }
+    /// 当前消费的命令来源，独立于业务 TaskLocal，避免把调用者的窗口身份当成本窗口。
+    var commandSource: OperationOrigin?
+    /// 只存目标事务的弱取消闭包，目标提交或回滚时主动摘除。
+    var outgoingRequests: [UUID: @MainActor () -> Void] = [:]
+    public var onDiagnosticEvent: (@MainActor (DiagnosticEvent) -> Void)?
+    var deliveringDiagnostic = false
     var executingNavigation: OperationCommand?
     package var deferredBack = false
     public let applicationContext: ApplicationContext

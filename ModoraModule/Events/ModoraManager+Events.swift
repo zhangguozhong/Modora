@@ -23,7 +23,7 @@ extension ModoraManager {
         completion: @escaping (EventResult) -> Void
     ) -> UUID {
         let caller = EventExecution.current
-        let source = OperationOrigin.source(in: self)
+        let source = OperationOrigin.current
         guard acceptsInput else {
             completion(.cancelled)
             return UUID()
@@ -34,6 +34,7 @@ extension ModoraManager {
             timeout: timeout ?? configuration.eventTimeout
         ) {
             [weak self] identifier, result in
+            source?.observe(identifier, nil)
             self?.events.pending[identifier] = nil
             if self?.currentOperation?.intent.preparingEventID == identifier {
                 self?.currentOperation?.cancel()
@@ -48,6 +49,12 @@ extension ModoraManager {
                 EventExecution.$current.withValue(caller) {
                     completion(result)
                 }
+            }
+        }
+        // 直接派生的跨窗口事件在来源失效时结算一次。通知接管候选者另按各自窗口恢复来源。
+        if let source, source.manager !== self {
+            source.observe(delivery.id) { [weak delivery] in
+                delivery?.finish(.cancelled)
             }
         }
         delivery.onStart = onStart
@@ -68,6 +75,10 @@ extension ModoraManager {
 
     /// 仅在确需等待资源实际释放时调用。业务处理者内部不能等待自身退出。
     public func waitForCleanup() async {
+        // 已撤权的旧任务可能正是清理池等待的对象，禁止反向等待自身。
+        guard OperationOrigin.current?.revoked != true, EventExecution.current == nil else {
+            return
+        }
         await waitUntilIdle()
         await events.pool.waitForCleanup()
     }
@@ -108,6 +119,10 @@ extension ModoraManager {
                 continue
             }
             guard let handler = instances[item.id] as? any SystemEventHandling else {
+                request.resolve(item.id, .failed)
+                continue
+            }
+            guard events.pool.admits(item.id, limits: configuration.taskLimits) else {
                 request.resolve(item.id, .failed)
                 continue
             }

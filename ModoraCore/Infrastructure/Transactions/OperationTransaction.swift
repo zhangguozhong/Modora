@@ -1,6 +1,6 @@
 import Foundation
 
-/// 只标记同一窗口中由业务回调衍生的命令。队列和子任务可以持有凭据，
+/// 标记业务回调派生的命令，允许跨窗口传递来源凭据。队列和子任务可以持有凭据，
 /// 凭据不反向引用事务，避免一个延迟执行的任务把已退出页面一直保留。
 @MainActor
 package final class OperationOrigin {
@@ -8,20 +8,55 @@ package final class OperationOrigin {
     package static var current: OperationOrigin?
     package weak var manager: ModoraManager?
     /// 实例凭据只持有布尔状态。旧任务可以留存凭据，不能借此保活模块或管理器。
+    @MainActor
     package final class Instance {
         package init() {}
-        var retired = false
+        var observers: [UUID: @MainActor () -> Void] = [:]
+        var retired = false {
+            didSet {
+                guard retired else {
+                    return
+                }
+                let pending = observers
+                observers.removeAll()
+                for cancel in pending.values {
+                    cancel()
+                }
+            }
+        }
     }
     private let instance: Instance?
     private let transaction: OperationOrigin?
     private let generation: UUID
     private var cancelled = false
+    /// 只有尚未提交的跨窗口操作订阅撤销。监听者弱持有目标事务，不会保活另一窗口。
+    private var listeners: [UUID: @MainActor () -> Void] = [:]
+    package func observe(_ id: UUID, _ callback: (@MainActor () -> Void)?) {
+        listeners[id] = callback
+        transaction?.listeners[id] = callback
+        // 已提交的来源仍可被独立卸载或跨登录重置，不能只监听事务回滚。
+        instance?.observers[id] = callback
+        manager?.outgoingRequests[id] = callback
+    }
+    var upstream: OperationOrigin?
+    /// 截止时主执行器的计时任务可能仍未得到调度。业务写入也检查单调时钟。
+    /// 校验成功后清空期限，允许正常派生任务沿用实例和会话凭据。
+    package var expired: (() -> Bool)?
     package var revoked: Bool {
-        cancelled || manager?.contextGeneration != generation || instance?.retired == true
-            || transaction?.cancelled == true
+        cancelled || expired?() == true || manager?.contextGeneration != generation
+            || instance?.retired == true
+            || transaction?.revoked == true || upstream?.revoked == true
     }
     package func revoke() {
+        guard !cancelled else {
+            return
+        }
         cancelled = true
+        let callbacks = listeners
+        listeners.removeAll()
+        for callback in callbacks.values {
+            callback()
+        }
     }
     package init(
         _ manager: ModoraManager,
@@ -35,10 +70,8 @@ package final class OperationOrigin {
     }
 
     package static func source(in manager: ModoraManager) -> OperationOrigin? {
-        guard current?.manager === manager else {
-            return nil
-        }
-        return current
+        // 系统通知接管按目标窗口独立记录候选者。普通业务命令应直接捕获 current。
+        current?.manager === manager ? current : nil
     }
 }
 
@@ -87,9 +120,30 @@ package final class OperationTransaction {
     }
 
     package let origin: OperationOrigin
+    package let deadline: OperationDeadline?
+    package var cancellationReason: DiagnosticEvent.Reason?
+    let started = ProcessInfo.processInfo.systemUptime
+    let operationID = UUID()
+    var operationName = DiagnosticEvent.Operation.start
+    var category = DiagnosticEvent.Category.module
+    var routeType: Any.Type?
+    var failure: (any Error)?
+    var failedPhase: Phase?
+    var upstream: OperationOrigin?
     /// 延迟服务可能有多个等待者，最后一个有效请求消失后禁止继续创建和提交。
     package var permitted: (() -> Bool)?
-    private var finished = false
+    /// 阶段描述资源归属。取消是独立信号，不能把已提交的事务改回可回滚阶段。
+    package typealias Phase = DiagnosticEvent.Phase
+    package private(set) var phase = Phase.preparing
+    package func beginValidation() throws {
+        guard phase == .preparing, !isCancelled else {
+            throw CancellationError()
+        }
+        phase = .validating
+    }
+    /// 异步阶段仅借用一次取消入口，完成后立即解绑，不能误伤下一批任务。
+    package var interrupt: (@MainActor () -> Void)?
+    package var reportValidationFailure: (@MainActor () -> Void)?
     package var renderingToken: UUID?
     package var pendingRedirects: [any ModuleRoute] = []
     package private(set) var isCancelled = false
@@ -116,20 +170,37 @@ package final class OperationTransaction {
         self.init(root: item.id, intent: intent, manager: manager)
     }
     package init(root: ObjectIdentifier, intent: ActivationIntent, manager: ModoraManager) {
+        deadline = manager.configuration.timeout.operation.map(OperationDeadline.init)
         origin = OperationOrigin(manager)
+        if let deadline {
+            origin.expired = {
+                deadline.remaining == 0
+            }
+        }
         activatingModuleID = root
         self.intent = intent
         generation = manager.contextGeneration
     }
 
     /// 提交点后由导航器控制交付时机，不能再用准备阶段的快照回滚已提交页面。
-    package var hasCommittedPresentation = false
-    /// 每笔事务至多一个进入校验。任务只保存实例及弱窗口凭据，完成或失败后立即摘除。
-    package var entryValidationTask: Task<Void, Error>?
+    package var hasCommittedPresentation: Bool {
+        guard case .present = intent else {
+            return false
+        }
+        return phase == .committing || phase == .committed
+    }
     package func cancel() {
+        guard phase.canFinish, !isCancelled else {
+            return
+        }
         isCancelled = true
-        entryValidationTask?.cancel()
-        moduleParticipant?.cancel()
+        if cancellationReason == nil {
+            cancellationReason = .cancelled
+        }
+        origin.revoke()
+        let stop = interrupt
+        interrupt = nil
+        stop?()
     }
 
     /// 在变更索引之前中断受卸载影响的事务，其他页面的准备可正常完成。
@@ -146,6 +217,7 @@ package final class OperationTransaction {
             || scopeParticipant?.candidate?.providers.contains(id) == true
             || moduleParticipant?.isAffected(by: id, policy: policy, graph: graph) == true
         {
+            cancellationReason = .unloaded
             cancel()
         }
     }
@@ -162,13 +234,28 @@ package final class OperationTransaction {
                 throw CancellationError()
             }
         }
-        guard isCurrent(in: manager) else {
+        if upstream?.revoked == true {
+            cancellationReason = .sourceRevoked
+            cancel()
+        }
+        guard phase.canFinish, isCurrent(in: manager) else {
             throw CancellationError()
+        }
+    }
+
+    /// 校验/准备任务自身先将超时转换为领域错误，其他同步阶段在提交前统一复核总预算。
+    package func checkBudget() throws {
+        if deadline?.remaining == 0 {
+            cancellationReason = .timeout
+            throw OperationFailure.timedOut
         }
     }
 
     /// 仅存在待创建实例时才进入模块包。纯路由和服务事务仍执行相同的取消与提交检查。
     package func prepare(in manager: ModoraManager) async throws {
+        guard phase.canFinish, !isCancelled else {
+            throw CancellationError()
+        }
         guard let moduleParticipant, moduleParticipant.hasPendingInstances else {
             return
         }
@@ -177,21 +264,27 @@ package final class OperationTransaction {
 
     /// 逻辑提交后只处理后续命令。共享服务直到当前操作确认成功才对其他窗口可见。
     package func commit(in manager: ModoraManager) {
-        guard !finished else {
+        guard phase.canFinish, !isCancelled else {
             return
         }
-        finished = true
+        phase = .committing
+        detachSource()
+        origin.expired = nil
         scopeParticipant?.commit(in: manager)
         moduleParticipant?.commit(in: manager)
         serviceParticipant?.commit(in: manager)
+        phase = .committed
     }
 
     /// 清理本次创建但未发布的实例，再按依赖顺序撤销已发布部分。旧页面及其服务保持原状。
-    package func rollback(in manager: ModoraManager) {
-        guard !finished else {
+    package func rollback(in manager: ModoraManager, error: (any Error)? = nil) {
+        guard phase.canFinish else {
             return
         }
-        finished = true
+        failedPhase = phase
+        failure = error
+        phase = .rollingBack
+        detachSource()
         origin.revoke()
         scopeParticipant?.rollback(in: manager)
         if generation == manager.contextGeneration {
@@ -199,5 +292,6 @@ package final class OperationTransaction {
         }
         moduleParticipant?.rollback(in: manager)
         serviceParticipant?.rollback(in: manager)
+        phase = .rolledBack
     }
 }

@@ -21,6 +21,10 @@ for mode in "${modes[@]}"; do
     if [[ -f "$products/ModoraModule.swiftmodule" ]]; then
         modora_compile_probe "$products" -swift-version "$mode" Tests/EntryStress.swift -o "$tmp/entry"
         "$tmp/entry" "$rounds" "${3:-8}"
+        if [[ -f Tests/IsolationStress.swift ]]; then
+            modora_compile_probe "$products" -swift-version "$mode" Tests/IsolationStress.swift -o "$tmp/isolation"
+            "$tmp/isolation" "$((rounds+1))" "${3:-8}"
+        fi
         modora_compile_probe "$products" -swift-version "$mode" Tests/EntryScene.swift -o "$tmp/scene"
         "$tmp/scene"
     fi

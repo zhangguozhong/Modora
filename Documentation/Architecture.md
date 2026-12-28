@@ -1,4 +1,4 @@
-# Modora 0.8.0 内部结构
+# Modora 1.0.0 内部结构
 
 每个窗口创建一个 `ModoraManager`。同一个宿主应用的窗口可以共享 `ApplicationContext`，窗口的实例表、命令队列、导航历史和作用域索引分别创建。同一个窗口的模块、路由和服务使用同一份管理器状态。
 
@@ -83,7 +83,7 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 [校验协议与实现](../ModoraModule/Lifecycle/SubApplicationEntryValidating.swift) 在 Module 中定义。Presentation 经包内接口调用，不反向导入 Module。没有声明校验的入口不分配校验任务或计时器。
 
 1. [展示协调](../ModoraPresentation/Coordination/ModoraManager+Navigation.swift) 在页面构建完成并准备新增依赖后进行校验。校验任务继承事务和实例凭据，复用准备阶段的等待环检查。不要在校验里等待同一窗口队列的结果。
-2. [事务](../ModoraCore/Infrastructure/Transactions/OperationTransaction.swift) 在卸载相关依赖、窗口失效或场景不再允许导航时取消校验。校验使用单调时钟，在任务返回时再次检查预算。计时器无法强制终止不响应取消的业务代码。等待校验结束再回滚，避免资源仍在使用时提前销毁。
+2. [事务](../ModoraCore/Infrastructure/Transactions/OperationTransaction.swift) 在卸载相关依赖、窗口失效或场景不再允许导航时取消校验。校验使用单调时钟，在任务返回时再次检查预算。计时器无法强制终止不响应取消的业务代码。[异步工作](../ModoraModule/Coordination/ModuleWork.swift) 先撤权，再发出取消信号并唤醒窗口。任务返回、定时器和主动取消只能恢复一次续体。候选页与依赖交由清理池保管，业务返回后按依赖顺序销毁。事务从准备进入可选校验，最终只允许提交或回滚一次。
 3. 提交前失败只释放本次候选资源，不消耗返回历史。校验抛出的框架错误按原类型上报，其他拒绝统一为导航拒绝。业务自发的外部写入、已发送的请求和既有对象的内部修改需要业务补偿。
 4. 正常切换按旧页 willExit、新页 willEnter、旧页 didExit、发布新页、新页 didEnter 的顺序同步执行。旧页令牌确保退出只通知一次。正式回调中的普通导航、卸载在当前命令结束后执行。重置和断窗立即更换代次，可能中断通知序列。页面作用域交接后再检查代次，避免清理回调触发登出后继续发布。
 5. 参见[生命周期回归](../ModoraTests/Lifecycle/EntryValidationTests.swift)和[多窗口压力测试](../Tests/EntryStress.swift)。使用 `bash Tests/release-boundary.sh <静态构建目录> <轮数> <窗口数>` 验证失败和成功路径的弱引用、清理计数以及原页留存。
@@ -135,3 +135,18 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 - 共享展示层的协议遵循通过模块和路由的协议继承关系参与链接。仅从 Core 动态查询协议不能保证静态归档中的实现被链接器保留。调整实现位置时，需在开启无用代码剔除的客户端中实际执行操作。
 - 运行 `bash Tests/linkage.sh`，对开启和关闭全模块优化的静态归档分别编译最小客户端，检查未导入的功能 API 不可见，并开启无用代码剔除执行测试。预热和内联目的地用例直接传入类型，其余客户端通过宏注册。外部业务静态库中的匿名注册记录仍需按接入说明保留。
 - `verify.sh` 同时运行 [Core 契约可见性检查](../Tests/core-contracts.sh)，验证只导入 Core 时共享类型可见，功能专属契约不可见。
+
+## 1.0.0 兼容性与取消边界
+
+- [超时与隔离回归](../ModoraTests/Lifecycle/TimeoutIsolationTests.swift) 通过可控续体分别检查逻辑完成与实际释放。普通 Task 继承凭据，迟到的写请求在其他窗口也会被拒绝。主动脱离任务上下文的外部代码需自行检查会话身份。
+- [API 检查](../Tools/check-api.sh) 从本地 Git 读取上一发布版本。可用 `bash Tools/check-api.sh 0.8.0` 指定基线。在同一模拟器 SDK 上检查各模块的公开 Swift 声明，结合组合客户端覆盖转导出和宏调用。该检查不保证二进制 ABI 兼容。
+- `python3 Tools/check-pods.py --isolated` 同时核对统一入口、组合 subspec 和直接引用实现 Pod 时的链接集合。
+
+## 1.0 事务、来源及回收
+
+- [事务执行入口](../ModoraCore/Infrastructure/Transactions/TransactionExecutor.swift) 由展示、路由、直接服务及延迟服务共用。提交前验证来源、代次和总预算。业务参与者管理自己的补偿数据。终态只允许一次，退出时兜底回滚并移除监听器，再交付诊断。
+- [命令调度](../ModoraCore/Infrastructure/Scheduling/CommandScheduler.swift) 在排队和前台恢复时保留来源。目标开始准备后向来源事务、实例和会话登记弱取消回调。只要目标已提交就解除关联。多方共享的延迟服务以有效等待者集合决定是否继续，通知接管以各自窗口的身份结算。
+- [任务池](../ModoraModule/Coordination/OperationTaskPool.swift) 对已发出取消、仍未返回的准备、进入校验及事件任务按窗口和模块登记。按照任务标识退出时归还容量。限制作用于后续请求，已并行启动的事件可能同时进入清理，数量可短时高于阈值。资源销毁仍遵守依赖顺序。
+- [配置](../ModoraCore/Management/ModoraConfiguration.swift) 保留原初始化签名。总预算覆盖一次事务内的多个阶段，独立的缓存直读不会启动事务。计时器不能强行终止同步调用或脱离上下文的工作。
+- [诊断](../ModoraCore/Diagnostics/DiagnosticEvent.swift) 以值快照列出已建模块与提供者的关系、窗口缓存及任务等待时间。模块名只用于显示。读取快照不会创建服务或延长实例寿命。
+- [永久用例](../ModoraTests/Lifecycle/ReleaseIsolationTests.swift) 和 [重试压力测试](../Tests/IsolationStress.swift) 使用可控续体分别验证队列恢复、任务退出及容量恢复。发布前运行 [发布检查](Release.md)。

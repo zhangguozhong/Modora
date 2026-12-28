@@ -151,7 +151,7 @@ extension ModoraManager: PresentationOperations {
         // 返回目标已由调度器从历史末尾读取。等页面构建和进入前检查通过再移除记录，
         // 这样路由构建抛错时仍可重试。连续打开同一首页不额外增加返回层级。
         // 先完成所有可失败的验证。退出旧页以后不再从候选快照回滚历史。
-        transaction.hasCommittedPresentation = true
+        try transaction.checkBudget()
         transaction.commit(in: self)
         if entering {
             // 旧页先交出独占资源。announceExit 用展示令牌去重，exitModule 可安全复用它。

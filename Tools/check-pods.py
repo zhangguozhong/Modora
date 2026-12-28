@@ -50,7 +50,14 @@ def install(folder, selections, repo):
     ]
     for selection in selections:
         lines.append(f"target '{client(selection)}' do")
-        lines.extend(f"  pod 'Modora/{name}', :path => '../source'" for name in selection)
+        if len(selection) == 1:
+            lines.append(f"  pod 'Modora/{selection[0]}', :path => '../source'")
+        else:
+            lines.append(f"  pod 'Modora', :subspecs => %w[{' '.join(selection)}], :path => '../source'")
+        lines.append("end")
+        # 两种声明分别交给 CocoaPods 解析，逐一核对生成的链接清单和插件参数。
+        lines.append(f"target '{client(selection)}Direct' do")
+        lines.extend(f"  pod 'Modora{name}', :path => '../source'" for name in selection)
         lines.append("end")
     (folder / "Podfile").write_text("\n".join(lines) + "\n")
     run("pod", "install", "--no-repo-update", cwd=folder, log="install.log")
@@ -63,14 +70,19 @@ def install(folder, selections, repo):
         if "-package-name Modora" not in config or "-load-plugin-library" not in config:
             raise SystemExit(f"{folder} 的 {name} 缺少包访问权限或宏编译参数")
     for selection in selections:
-        name = "Pods-" + client(selection)
-        config = (support / name / f"{name}.release.xcconfig").read_text()
-        linked = sorted(re.findall(r'-framework "(Modora\w*)"', config))
-        if linked != dependencies(selection):
-            raise SystemExit(f"{folder} 的 {name} 链接错误，实际得到 {linked}")
-        if "-package-name" in config or config.count("-load-plugin-library") != 1:
-            raise SystemExit(f"{name} 业务 target 的 Swift 参数错误")
-        print("PASS", folder.name, name, *linked, flush=True)
+        for suffix in ("", "Direct"):
+            check_client(support, folder, selection, suffix)
+
+
+def check_client(support, folder, selection, suffix):
+    name = "Pods-" + client(selection) + suffix
+    config = (support / name / f"{name}.release.xcconfig").read_text()
+    linked = sorted(re.findall(r'-framework "(Modora\w*)"', config))
+    if linked != dependencies(selection):
+        raise SystemExit(f"{folder} 的 {name} 链接错误，实际得到 {linked}")
+    if "-package-name" in config or config.count("-load-plugin-library") != 1:
+        raise SystemExit(f"{name} 业务 target 的 Swift 参数错误")
+    print("PASS", folder.name, name, *linked, flush=True)
 
 
 # 业务侧只导入功能模块。真实宏展开能同时检查 Registry 的构建、转导出及符号可见性。

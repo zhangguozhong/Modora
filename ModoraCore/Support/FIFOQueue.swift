@@ -4,6 +4,9 @@ package struct FIFOQueue<Element> {
     package init() {}
     private var storage: [Element?] = []
     private var head = 0
+    var count: Int {
+        storage.count - head
+    }
     var last: Element? {
         storage.last ?? nil
     }

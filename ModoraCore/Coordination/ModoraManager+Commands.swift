@@ -14,7 +14,12 @@ extension ModoraManager {
         let expired = contextGeneration
         contextGeneration = UUID()
         pendingNavigation = nil
+        let outgoing = outgoingRequests
+        outgoingRequests.removeAll()
         currentOperation?.cancel()
+        for cancel in outgoing.values {
+            cancel()
+        }
         scheduler.discardPendingRequests()
         // 替换窗口的边界属于新代次，旧命令只保留状态迁移和退出清理。
         if case .lifecycle(let change, _) = boundary {

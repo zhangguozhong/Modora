@@ -11,19 +11,23 @@ package final class CommandScheduler {
     }
     private var commandQueue = FIFOQueue<Scheduled>()
     /// 激活时恢复的请求优先于后续点击，但仍须经过跳数限制和来源校验。
-    private var resumed: OperationCommand?
-    func resumeNavigation(_ command: OperationCommand) {
-        resumed = command
+    private var resumed: Scheduled?
+    func resumeNavigation(_ command: OperationCommand, source: OperationOrigin?) {
+        resumed = Scheduled(command: command, origin: source)
     }
-
-    private func nextCommand() -> OperationCommand? {
+    var count: Int {
+        commandQueue.count + (resumed == nil ? 0 : 1)
+    }
+    private func nextCommand() -> Scheduled? {
         if let resumed {
             self.resumed = nil
-            return resumed
+            if resumed.origin?.revoked != true {
+                return resumed
+            }
         }
         while let next = commandQueue.popFirst() {
             if next.origin?.revoked != true {
-                return next.command
+                return next
             }
             // 失败回调派生的事件不应唤醒新的业务模块，但系统完成回调必须恰好结算一次。
             if case .event(let delivery) = next.command {
@@ -58,7 +62,7 @@ package final class CommandScheduler {
         switch command {
         case .open, .route, .start, .prewarm, .back, .startSession, .event,
             .pause, .unload, .enable, .destroy, .sweep(.memoryPressure):
-            origin = OperationOrigin.source(in: manager)
+            origin = OperationOrigin.current
         case .lifecycle, .reset, .sweep(.routine), .releaseScopes, .resolveService, .resolveRoute,
             .performAction:
             // 窗口边界、清理及携带 continuation 的请求必须独立结算。
@@ -117,7 +121,12 @@ package final class CommandScheduler {
             commandProcessingTask = nil
         }
         var hops = 0
-        while let command = nextCommand() {
+        while let scheduled = nextCommand() {
+            let command = scheduled.command
+            manager.commandSource = scheduled.origin
+            defer {
+                manager.commandSource = nil
+            }
             switch command {
             case .route, .open, .back:
                 // 尚未取得展示许可的请求不会执行页面构建，也不能消耗重定向预算。

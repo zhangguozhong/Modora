@@ -25,13 +25,45 @@ Modora 是一个支持 SwiftUI、UIKit 和纯 Swift 项目的模块化框架。*
 | 自动资源回收 | 独立组件的最后一个外部引用释放后，框架清理对应作用域，并按保留策略回收闲置模块。 |
 | SwiftUI 与 UIKit | 使用内置容器，或通过 [ModuleNavigator](#接入已有导航) 接入已有导航。参见 [SwiftUI 与 UIKit 示例](#运行-demo)。 |
 
+## 1.0 使用与迁移
+
+0.8.x 的模块、路由、服务和初始化方式继续有效。1.x 以[公开声明清单](Documentation/PublicAPI.txt)和外部客户端测试检查源码兼容性。宏展开调用的注册辅助函数也受检查，应用请直接使用宏。不同编译器及预编译框架之间不承诺二进制 ABI 兼容。
+
+```swift
+import ModoraModule
+
+// 示例值按业务需要调整。每个窗口可采用不同策略。
+var configuration = ModoraConfiguration()
+configuration.timeout.modulePreparation = 15
+configuration.timeout.entryValidation = 10
+configuration.timeout.operation = 30
+configuration.taskLimits.perModule = 1
+configuration.taskLimits.perWindow = 32
+let modora = ModoraManager(configuration: configuration)
+
+modora.onDiagnosticEvent = { event in
+    if let reason = event.cancellationReason {
+        print(event.operationID, event.operation, event.phase, reason)
+    }
+}
+let snapshot = modora.diagnosticSnapshot()
+```
+
+- **预算**。单位为秒。准备、进入校验和事务总预算默认均为 `nil`，需要防止等待第三方回调阻塞队列的项目应显式配置。总预算从事务创建开始，不含排队时间。各模块准备和校验取阶段剩余时间与事务剩余时间的较小值。非正数或非有限值视为立即到期。系统事件另用 `timeout.systemEvent`，默认 25 秒。同步阻塞主执行器时无法抢占，外部副作用由业务补偿。
+- **重试保护**。默认每模块 1 个、每窗口 32 个未退出的取消任务，最小值为 1。达到上限会拒绝新的相关工作，活动请求不会被强制销毁。模块准备失败可从 `initializationFailed` 的底层错误识别 `ModuleWorkError`。异步回调退出后自动恢复容量。请将有清理需求的任务设计为可取消。
+- **跨窗口**。普通业务请求保留来源。来源回滚、卸载或会话失效会阻止尚未提交的关联工作。已提交的目标不会撤销。宿主确需独立发出同步命令时，可使用 `target.submitIndependently { target.open(route) }`。调用时仍需有效权限。系统通知接管按各窗口的独立身份结算。
+- **诊断**。事务结束后可观察 `onDiagnosticEvent`，已切换代次的旧事务不会向新会话交付诊断。缓存直读和排队前的拒绝可能没有事务。快照提供模块依赖、窗口缓存条目数、页面和组件作用域数量、排队命令和待清理任务等待时间。快照只含值。请勿直接上报原始错误或路由参数。
+- **配置兼容**。`navigation`、`diagnostics`、`timeout` 与原有平铺属性双向同步。关闭普通日志不会关闭显式安装的诊断回调。
+
 ## 安装
+
+以下示例使用 Modora 1.0.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `0.8.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `1.0.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -40,7 +72,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "0.8.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.0.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -57,25 +89,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '0.8.0'
+  pod 'Modora', '1.0.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '0.8.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '1.0.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '0.8.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '0.8.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 0.8.0'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '1.0.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '1.0.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 1.0.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '0.8.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '1.0.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '0.8.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.0.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。
@@ -228,7 +260,9 @@ final class Orders: SubApplication, SubApplicationEntryValidating {
 - 首次展示、跨子应用打开和返回时校验。同一子应用内换页、预热、独立路由、`resolve` 和 `perform` 不触发。拒绝时抛错，原页与返回记录保持不变。框架保留 `ModoraError`，其他业务错误和超时报告为 `navigationRejected`。
 - A 到 B 的正式顺序为 A.`subAppWillExit()` → B.`subAppWillEnter()` → A.`subAppDidExit()` → 发布 B → B.`subAppDidEnter()`。这些是逻辑展示通知。建议在旧应用的 `willExit` 交出独占资源，在新应用的 `didEnter` 启用资源。
 - 以前在 `subAppWillEnter()` 内调用卸载来拒绝进入的代码，应迁至 `validateEntry()` 并抛错。正式通知中的导航和卸载排队执行。登出和断窗立即撤销后续展示权限，已发出的通知无法撤销。
-- 可通过 `ModoraConfiguration.entryValidationTimeout` 按窗口设置秒数，默认 `nil`。非正数或非有限值立即拒绝。超时、断窗或外部卸载相关模块会请求取消，框架等校验退出再回收资源。异步操作须响应取消，勿在校验内等待当前窗口的队列、服务或路由。
+- 每个窗口可通过 `ModoraConfiguration.entryValidationTimeout` 设置校验秒数。默认 `nil` 表示不限时，非正数或非有限值立即拒绝。超时、断窗或外部卸载相关依赖会撤销本次写入权限并请求取消。只要业务让出主执行器，窗口就能继续处理后续命令，无需等待旧任务返回。
+- `await modora.waitUntilIdle()` 等待队列空闲。宿主需要等待实际销毁时使用 `await modora.waitForCleanup()`。旧任务退出前保留相关资源，再次进入同一缓存实例可能得到 `.busy`。请响应取消，勿在校验中等待本窗口的服务、路由或清理。同步阻塞、永不返回的任务、`Task.detached` 和外部副作用需由业务自行管理。
+- 可选的 `modora.onEntryValidationFailure` 在逻辑回滚后提供模块描述和 `.timedOut`、`.busy`、`.cancelled` 或 `.rejected(underlying:)`。其中取消指校验器主动抛出 `CancellationError`。已失效的事务不会向新会话报告错误。原有错误通道保持兼容，生产日志请勿直接记录原始业务错误。
 
 ### 会话、卸载和失败恢复
 

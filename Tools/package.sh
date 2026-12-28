@@ -14,7 +14,7 @@ distribution="$stage/$name"
 mkdir -p "$distribution/Tools" "$distribution/Examples"
 # 仅打包可复用源码和构建清单。排除本机依赖锁、工作区缓存和示例构建产物。
 cp -R ModoraMacros "${modora_modules[@]}" ModoraSwiftUI ModoraUIKit "$name" "${specs[@]}" ModoraTests Package.swift "$distribution/"
-cp Tools/check-spm.py Tools/check-pods.py Tools/check-product.py Tools/CheckGraph.swift Tools/check.sh "$distribution/Tools/"
+cp Tools/check-toolchains.sh Tools/public-api.py Tools/compare-api.py Tools/check-api.sh Tools/check-spm.py Tools/check-pods.py Tools/check-product.py Tools/CheckGraph.swift Tools/check.sh "$distribution/Tools/"
 cp -R Examples/Shared Examples/Native Examples/verify.sh "$distribution/Examples/"
 for project in Examples/*/*.xcodeproj/project.pbxproj; do
     projectDir=$(dirname "$project")
@@ -28,9 +28,9 @@ for project in Examples/*/*.xcodeproj/project.pbxproj; do
 done
 mkdir -p "$distribution/Tests"
 # 测试与脚本成对列出，避免把开发机的历史 CSV、临时源码和旧报告打进分发包。
-cp -R Tests/Linkage Tests/core-contracts.sh Tests/linkage.sh Tests/Combination.swift Tests/modules.sh Tests/RouteModules Tests/route-modules.sh \
+cp -R Tests/api-check.sh Tests/Linkage Tests/core-contracts.sh Tests/linkage.sh Tests/Combination.swift Tests/modules.sh Tests/RouteModules Tests/route-modules.sh \
     Tests/{PlainSwift.swift,plain.sh,UIKitContracts.sh,PluginCache.py,PluginIndex.sh,PluginIncremental.sh} \
-    Tests/{MacroExpansion.sh,MacroExpansion.swift,EntryStress.swift,EntryScene.swift,ReleaseBoundaryStress.swift,release-boundary.sh} \
+    Tests/{MacroExpansion.sh,MacroExpansion.swift,EntryStress.swift,IsolationStress.swift,EntryScene.swift,ReleaseBoundaryStress.swift,release-boundary.sh} \
     Tests/{TransactionStress.swift,TransactionPerformance.swift,transaction-performance.py} \
     Tests/{ScalePerformance.swift,scale-performance.py,ServicePerformance.swift,service-performance.sh} \
     Tests/{ScenePerformance.swift,scene-performance.sh,RouteMemory.swift,route-memory.sh} \

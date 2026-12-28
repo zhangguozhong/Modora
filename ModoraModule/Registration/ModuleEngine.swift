@@ -6,6 +6,7 @@ import ModoraPresentation
 /// 协议默认实现对本方法的引用也会保留模块及展示的协议见证表。
 @MainActor
 final class ModuleEngine: ModuleWindow {
+    var validationFailure: (@MainActor (ModuleDescriptor, EntryValidationFailure) -> Void)?
     var durations: [ModuleDescriptor.ID: TimeInterval] = [:]
     var metrics: [ModuleDescriptor.ID: ModuleStartupMetrics] = [:]
     var timer: IdleReclamationTimer?
