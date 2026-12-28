@@ -31,12 +31,17 @@ extension Navigation {
         XCTAssertTrue(app.staticTexts["第 1 次打开"].waitForExistence(timeout: 4))
         app.buttons["上一页"].tap()
         XCTAssertTrue(app.buttons["写一条收听笔记"].waitForExistence(timeout: 3))
-        app.buttons["重置登录会话"].tap()
+        let reset = app.buttons["重置登录会话"]
+        if !reset.isHittable {
+            app.swipeUp(velocity: .slow)
+        }
+        reset.tap()
         let gone = expectation(
             for: NSPredicate(format: "exists == false"),
             evaluatedWith: app.buttons["写一条收听笔记"]
         )
         wait(for: [gone], timeout: 4)
+        app.swipeDown()
         XCTAssertEqual(idle.count, originalCount)
     }
 }
@@ -52,7 +57,17 @@ extension Navigation {
         notes.buttons["打开"].tap()
         XCTAssertTrue(app.staticTexts["第 1 次打开"].waitForExistence(timeout: 4))
         wallet.buttons["打开"].tap()
-        app.buttons["模拟内存警告"].tap()
+        // SwiftUI List 会按可见区域创建行，小屏幕上先滚动到操作区，再返回模块列表。
+        XCTAssertTrue(app.buttons["收听会员电台"].waitForExistence(timeout: 4))
+        let pressure = app.buttons["模拟内存警告"]
+        if !pressure.isHittable {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(pressure.waitForExistence(timeout: 3))
+        pressure.tap()
+        if !notes.buttons["模块管理"].isHittable {
+            app.swipeDown()
+        }
         XCTAssertTrue(notes.staticTexts["未创建"].waitForExistence(timeout: 3))
         notes.buttons["模块管理"].tap()
         app.buttons["安全卸载"].tap()

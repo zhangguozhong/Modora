@@ -13,7 +13,7 @@ concurrency:
 jobs:
   verify:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,27 +72,12 @@ jobs:
           fi
           echo "$result"
           bash Tools/verify-release.sh "$(tail -1 <<< "$result")"
-  compatibility:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Exercise installed compiler versions without installing Xcode
+      # 同一镜像复用运行器。即使前面的集成测试失败，也保留并发与内存诊断。
+      - if: ${{ !cancelled() }}
+        name: Exercise installed compiler versions without installing Xcode
         run: bash Tools/check-toolchains.sh
-  memory:
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Check cancellation and cleanup with AddressSanitizer
+      - if: ${{ !cancelled() }}
+        name: Check cancellation and cleanup with AddressSanitizer
         shell: bash
         run: |
           source Tests/modules.sh
@@ -103,3 +88,12 @@ jobs:
             modora_compile_probe "$dst" -swift-version 6 -sanitize=address "Tests/$name.swift" -o "$dst/$name"
             "$dst/$name" 1000 4
           done
+  compatibility:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise installed compiler versions without installing Xcode
+        run: bash Tools/check-toolchains.sh
