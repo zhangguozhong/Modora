@@ -302,18 +302,27 @@ final class SystemEvents: XCTestCase {
     func testTimeoutAndCancellationAreExactlyOnce() async throws {
         let modora = ModoraManager(types: [LongJob.self])
         var output: [EventResult] = []
+        let expired = expectation(description: "超时仅回调一次")
+        let cancelled = expectation(description: "卸载仅回调一次")
+        expired.assertForOverFulfill = true
+        cancelled.assertForOverFulfill = true
         let id = modora.send(.backgroundTask("timeout"), timeout: 0.01) {
             output.append($0)
+            expired.fulfill()
         }
-        try await Task.sleep(nanoseconds: 80_000_000)
+        // 运行器繁忙时，固定休眠无法保证计时器先取得主执行器。等超时真正结算后，
+        // 再重复取消并等待旧任务退出，避免占用下一次事件的模块任务配额。
+        await fulfillment(of: [expired], timeout: 2)
         modora.cancelEvent(id)
+        await modora.waitForCleanup()
         modora.send(.backgroundTask("unload")) {
             output.append($0)
+            cancelled.fulfill()
         }
         await modora.waitUntilIdle()
         modora.unload(modora.modules[0])
-        await modora.waitUntilIdle()
-        try await Task.sleep(nanoseconds: 10_000_000)
+        await fulfillment(of: [cancelled], timeout: 2)
+        await modora.waitForCleanup()
         XCTAssertEqual(output, [.timedOut, .cancelled])
     }
 
