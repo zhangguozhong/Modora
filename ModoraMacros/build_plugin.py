@@ -73,7 +73,8 @@ def matches(output, manifest, key):
 def validate(plugin):
     # 用 SPM 入口声明的宏集合校验动态库，不额外维护第二份业务或宏类型名单。
     # 元数据检查验证导出类型，实际协议分发由编译器展开测试覆盖。
-    subprocess.run(["xcrun", "lipo", "-verify_arch", platform.machine(), plugin], check=True)
+    # 旧版 lipo 将 -verify_arch 后的所有参数视为架构名，输入文件必须放在它前面。
+    subprocess.run(["xcrun", "lipo", plugin, "-verify_arch", platform.machine()], check=True)
     symbols = subprocess.check_output(["xcrun", "nm", "-gU", plugin])
     names = subprocess.check_output(["xcrun", "swift-demangle"], input=symbols).decode()
     entry = (ROOT / "ModoraCompilerPlugin.swift").read_text()

@@ -10,6 +10,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/base"
 git archive "$commit" | tar -xf - -C "$tmp/base"
+# 对照组保留标签中的全部 Swift 源码和宏实现，仅统一宿主构建工具，兼容旧 Xcode 的 lipo。
+cp ModoraMacros/build_plugin.py "$tmp/base/ModoraMacros/"
 modules=("${modora_modules[@]}" ModoraUIKit ModoraSwiftUI Modora)
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 arch=$(uname -m)
