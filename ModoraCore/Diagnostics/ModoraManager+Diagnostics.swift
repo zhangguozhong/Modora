@@ -2,6 +2,7 @@ import Foundation
 
 extension ModoraManager {
     package func reportError(_ error: ModoraError) {
+        scheduler.running?.failure = error
         lastError = error
         onDiagnostic?(error.localizedDescription)
     }

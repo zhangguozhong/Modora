@@ -1,6 +1,7 @@
 name: ModoraDemo
 settings:
   base:
+    MARKETING_VERSION: "1.1.0"
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: "5.0"
     OTHER_LDFLAGS: "$(inherited) -ObjC"
@@ -87,8 +88,24 @@ targets:
     dependencies:
       - target: ModoraCore
 
+  ModoraDeepLink:
+    templates: [ModoraFramework]
+    sources: [ModoraDeepLink]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraDeepLink
+    dependencies:
+      - target: ModoraRouter
+
   ModoraDemo:
     type: application
+    info:
+      path: DemoInfo.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        ModoraLinkOrigins: ["modora-demo://notes"]
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: ["modora-demo"]
     platform: iOS
     deploymentTarget: "15.0"
     sources:
@@ -112,6 +129,7 @@ targets:
       - target: ModoraModule
       - target: ModoraRouter
       - target: ModoraService
+      - target: ModoraDeepLink
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraDemo

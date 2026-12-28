@@ -24,6 +24,8 @@ let package = Package(
     name: "Modora",
     platforms: [.iOS(.v15), .macOS(.v12)],
     products: [
+        .library(name: "ModoraDeepLink", targets: ["ModoraDeepLink"]),
+        .library(name: "ModoraTesting", targets: ["ModoraTesting"]),
         .library(name: "Modora", targets: ["Modora"]),
         .library(name: "ModoraRegistry", targets: ["ModoraRegistry"]),
         .library(name: "ModoraUIKit", targets: ["ModoraUIKit"]),
@@ -37,6 +39,8 @@ let package = Package(
         .package(url: "https://github.com/swiftlang/swift-syntax.git", from: syntaxVersion)
     ],
     targets: [
+        .target(name: "ModoraTesting", dependencies: ["ModoraCore"], path: "ModoraTesting"),
+        .target(name: "ModoraDeepLink", dependencies: ["ModoraRouter"], path: "ModoraDeepLink"),
         .macro(
             name: "ModoraMacros",
             dependencies: [
@@ -98,7 +102,7 @@ let package = Package(
             name: "ModoraTests",
             dependencies: [
                 "ModoraCore", "ModoraModule", "ModoraRouter", "ModoraService", "ModoraUIKit",
-                "ModoraSwiftUI"
+                "ModoraSwiftUI", "ModoraDeepLink", "ModoraTesting"
             ],
             path: "ModoraTests"
         )

@@ -31,6 +31,7 @@ extension ModoraManager {
             case .exit: (instance as? SubApplicationLifecycle)?.subAppDidExit()
             case .foreground, .background: break
             }
+            moduleObserver?(event, item.name)
             let detail = instance.handle(event)
             appendLog(for: item, message: event.rawValue + (detail.isEmpty ? "" : " · " + detail))
             return created

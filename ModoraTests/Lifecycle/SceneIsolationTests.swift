@@ -345,3 +345,48 @@ final class SceneIsolationTests: XCTestCase {
         XCTAssertTrue(other.sceneActivationState.isActive)
     }
 }
+
+extension SceneIsolationTests {
+    func testReceiptWaitsForReentrantSceneDelivery() async throws {
+        let observer = WindowObserver()
+        let manager = make(.whenActive, observer)
+        manager.connect(SceneContext())
+        manager.transition(to: .foregroundActive)
+        WindowApp.onEnter = { manager.transition(to: .background) }
+        defer { WindowApp.onEnter = nil }
+        let request = manager.submit(WindowRoute(4))
+        await manager.waitUntilIdle()
+        XCTAssertTrue(observer.values.isEmpty)
+        XCTAssertFalse(request.isFinished)
+        manager.transition(to: .foregroundActive)
+        let token = try await request.value()
+        XCTAssertEqual(token, manager.presentationID)
+        XCTAssertEqual(observer.values, [4])
+    }
+
+    func testCancelledPayloadIsReleasedBeforeHeadReturns() async throws {
+        let manager = make(.automatic)
+        WindowApp.suspend = true
+        defer {
+            WindowApp.suspend = false
+            WindowApp.gate?.resume()
+            WindowApp.gate = nil
+        }
+        manager.open(WindowRoute())
+        for _ in 0..<1000 where WindowApp.gate == nil { await Task.yield() }
+        XCTAssertNotNil(WindowApp.gate)
+        weak var probe: NSObject?
+        for _ in 0..<1000 {
+            let object = NSObject()
+            probe = object
+            let request = manager.submit(WindowRoute(payload: object))
+            request.cancel()
+        }
+        XCTAssertNil(probe)
+        XCTAssertEqual(manager.diagnosticSnapshot().pendingCommands, 0)
+        WindowApp.suspend = false
+        WindowApp.gate?.resume()
+        WindowApp.gate = nil
+        await manager.waitUntilIdle()
+    }
+}

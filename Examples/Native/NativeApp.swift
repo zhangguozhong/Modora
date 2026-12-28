@@ -311,8 +311,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 navigation.viewControllers.count == 1 && navigation.topViewController === host
             )
             modora.enable(entry)
-            modora.open(ShowWelcome())
-            await modora.waitUntilIdle()
+            // 等待这一次导航提交，避免误用整个窗口的空闲状态判定请求是否成功。
+            do {
+                let token = try await modora.openAndWait(ShowWelcome())
+                precondition(token == modora.presentationID)
+            } catch {
+                preconditionFailure("示例重新打开失败")
+            }
             precondition(
                 visiblePage() != nil
                     && visiblePage() === (modora.currentPage as? UIViewController)

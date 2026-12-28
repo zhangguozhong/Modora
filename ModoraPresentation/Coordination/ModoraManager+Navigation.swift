@@ -37,6 +37,8 @@ extension ModoraManager: PresentationOperations {
         }
         let next: Any
         do {
+            let start = transaction.timingStart
+            defer { transaction.record(\.construction, since: start) }
             // 页面构建同步完成，随后关闭解析器。只允许传出已绑定的对象或页面路由器。
             defer {
                 if let scope = transaction.candidatePage, let services = pendingServices {
@@ -100,6 +102,8 @@ extension ModoraManager: PresentationOperations {
         // 仅真正切换子应用才进入校验。独立路由、同一子应用换页和纯预热均不触发。
         // 必须在页面追加的依赖准备完成后、任何正式生命周期通知之前等待校验。
         if let app, presentation?.id != item.id {
+            let start = transaction.timingStart
+            defer { transaction.record(\.validation, since: start) }
             try await requireModules().validateEntry(
                 app,
                 item: item,

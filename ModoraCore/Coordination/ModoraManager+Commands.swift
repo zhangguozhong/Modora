@@ -13,6 +13,9 @@ extension ModoraManager {
     func invalidateOutstanding(_ boundary: OperationCommand) {
         let expired = contextGeneration
         contextGeneration = UUID()
+        awaitingDelivery?.reject(CancellationError())
+        pageCompletion?.cancel()
+        pageCompletion = nil
         pendingNavigation = nil
         let outgoing = outgoingRequests
         outgoingRequests.removeAll()
@@ -68,6 +71,7 @@ extension ModoraManager {
         defer {
             if needsNavigationUpdate {
                 presentationOperations?.notifyNavigator(after: command)
+                if !needsNavigationUpdate { awaitingDelivery?.finish() }
             }
         }
         switch command {
@@ -84,7 +88,9 @@ extension ModoraManager {
                 return
             }
             await beginActivation(item, intent: .prewarm)
-        case .lifecycle(let change, let generation): await apply(change, generation: generation)
+        case .lifecycle(let change, let generation):
+            await apply(change, generation: generation)
+            lifecycleObserver?(lifecycleSnapshot)
         case .event(let delivery): await delivery.execute(in: self)
         case .open(let item):
             guard item.isSubApp else {
@@ -130,6 +136,16 @@ extension ModoraManager {
         case .sweep(let trigger):
             moduleOperations?.processReclamation(trigger)
             return
+        case .dismiss(let token):
+            guard let current = presentation, current.token == token,
+                current.generation == contextGeneration,
+                let item = modulesByID[current.id]
+            else { return }
+            // 原生页面已经消失。先解绑当前作用域，即使重建历史页失败也不能留下幽灵页面。
+            presentationOperations?.exitModule(item)
+            if let (entry, route) = history.last, canNavigate {
+                await beginActivation(entry, intent: .present(route: route, navigation: .pop))
+            }
         case .back:
             if let (entry, route) = history.last {
                 guard canNavigate else {

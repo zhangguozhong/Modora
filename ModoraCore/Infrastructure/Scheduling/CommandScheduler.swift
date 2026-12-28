@@ -5,32 +5,64 @@ import Foundation
 @MainActor
 package final class CommandScheduler {
     /// 入队时保留来源而不延迟入队，确保用户点击和事务命令仍按真实时间排序。
-    private struct Scheduled {
-        let command: OperationCommand
+    private final class Scheduled {
+        var payload: OperationCommand?
         let origin: OperationOrigin?
+        let request: ScheduledRequest?
+        init(command: OperationCommand, origin: OperationOrigin?, request: ScheduledRequest?) {
+            self.payload = command
+            self.origin = origin
+            self.request = request
+        }
     }
+    private(set) var running: ScheduledRequest?
+
+    /// 在创建事务前就可能发生路由或服务查找失败。只更新当前请求，不重复触发业务错误回调。
+    package func recordFailure(_ error: Error) {
+        if running?.failure == nil {
+            running?.failure = error
+        }
+    }
+
+    private var waiting = 0
+    private var discarded = 0
     private var commandQueue = FIFOQueue<Scheduled>()
     /// 激活时恢复的请求优先于后续点击，但仍须经过跳数限制和来源校验。
     private var resumed: Scheduled?
-    func resumeNavigation(_ command: OperationCommand, source: OperationOrigin?) {
-        resumed = Scheduled(command: command, origin: source)
+    func resumeNavigation(
+        _ command: OperationCommand,
+        source: OperationOrigin?,
+        request: ScheduledRequest?
+    ) {
+        resumed = Scheduled(command: command, origin: source, request: request)
     }
     var count: Int {
-        commandQueue.count + (resumed == nil ? 0 : 1)
+        commandQueue.count - discarded + (resumed == nil ? 0 : 1)
     }
     private func nextCommand() -> Scheduled? {
         if let resumed {
             self.resumed = nil
-            if resumed.origin?.revoked != true {
+            if resumed.origin?.revoked == true {
+                resumed.request?.reject(CancellationError())
+            } else {
                 return resumed
             }
         }
         while let next = commandQueue.popFirst() {
+            guard next.payload != nil else {
+                discarded -= 1
+                continue
+            }
+            if next.request != nil {
+                waiting -= 1
+                next.request?.detach = nil
+            }
             if next.origin?.revoked != true {
                 return next
             }
             // 失败回调派生的事件不应唤醒新的业务模块，但系统完成回调必须恰好结算一次。
-            if case .event(let delivery) = next.command {
+            next.request?.reject(CancellationError())
+            if case .event(let delivery) = next.payload {
                 delivery.finish(.cancelled)
             }
         }
@@ -41,13 +73,24 @@ package final class CommandScheduler {
 
     /// 重置时丢弃会重新创建旧业务的请求，保留必须处理的退出、事件结算和资源清理。
     func discardPendingRequests() {
+        let prior = resumed
         resumed = nil
+        var removed: [ScheduledRequest] = []
         commandQueue.removeAll {
-            switch $0.command {
+            if let request = $0.request {
+                request.detach = nil
+                removed.append(request)
+                return true
+            }
+            switch $0.payload {
             case .open, .route, .back, .start, .prewarm, .startSession: return true
             default: return false
             }
         }
+        waiting = 0
+        discarded = 0
+        prior?.request?.reject(CancellationError())
+        for request in removed { request.reject(ModoraError.injectionEnded) }
     }
 
     package func waitUntilIdle() async {
@@ -57,10 +100,35 @@ package final class CommandScheduler {
     }
 
     // 合并相邻的同入口请求。由唯一工作任务消费队列，避免回调引发嵌套状态切换。
-    package func submit(_ command: OperationCommand, to manager: ModoraManager) {
+    package func submit(
+        _ command: OperationCommand,
+        to manager: ModoraManager,
+        cancellation: OperationCancellation? = nil
+    ) {
+        schedule(command, to: manager, cancellation: cancellation)
+    }
+
+    package func submitRoute(
+        _ route: any ModuleRoute,
+        to manager: ModoraManager,
+        page: (any PageCompletion)?,
+        completion: @escaping (Result<UUID, Error>) -> Void
+    ) -> @MainActor () -> Void {
+        let request = schedule(.route(route), to: manager, page: page, completion: completion)
+        return { [weak request] in request?.cancel() }
+    }
+
+    @discardableResult
+    private func schedule(
+        _ command: OperationCommand,
+        to manager: ModoraManager,
+        cancellation: OperationCancellation? = nil,
+        page: (any PageCompletion)? = nil,
+        completion: ((Result<UUID, Error>) -> Void)? = nil
+    ) -> ScheduledRequest? {
         let origin: OperationOrigin?
         switch command {
-        case .open, .route, .start, .prewarm, .back, .startSession, .event,
+        case .dismiss, .open, .route, .start, .prewarm, .back, .startSession, .event,
             .pause, .unload, .enable, .destroy, .sweep(.memoryPressure):
             origin = OperationOrigin.current
         case .lifecycle, .reset, .sweep(.routine), .releaseScopes, .resolveService, .resolveRoute,
@@ -70,22 +138,50 @@ package final class CommandScheduler {
         }
         if case .open(let item) = command,
             commandQueue.last?.origin === origin,
-            case .open(let last) = commandQueue.last?.command, item.id == last.id
+            case .open(let last) = commandQueue.last?.payload, item.id == last.id
         {
-            return
+            return nil
         }
         // 仅折叠相邻的普通回收。内存压力通知与用户命令必须保持原有次序。
-        if case .sweep(.routine) = command, case .sweep(.routine) = commandQueue.last?.command {
-            return
+        if case .sweep(.routine) = command, case .sweep(.routine) = commandQueue.last?.payload {
+            return nil
         }
-        commandQueue.append(Scheduled(command: command, origin: origin))
-        guard commandProcessingTask == nil else {
-            return
+        let request: ScheduledRequest?
+        switch command {
+        case .open, .route, .back, .start, .prewarm, .resolveRoute, .resolveService, .performAction:
+            request = ScheduledRequest(
+                manager,
+                cancellation: cancellation,
+                page: page,
+                completion: completion
+            )
+        default: request = nil
         }
-        commandProcessingTask = Task { [weak self, weak manager] in
-            guard let self, let manager else {
-                return
+        if let limit = manager.configuration.maximumPendingRequests, let request,
+            waiting >= max(1, limit)
+        {
+            request.reject(RequestFailure.capacity)
+            return nil
+        }
+        let slot = Scheduled(command: command, origin: origin, request: request)
+        commandQueue.append(slot)
+        if let request {
+            waiting += 1
+            request.detach = { [weak slot, weak self] in
+                guard let slot, let self else { return }
+                self.waiting -= 1
+                self.discarded += 1
+                slot.payload = nil
+                // 连续取消时按比例压缩空槽，避免队首挂起期间无限积累空壳。
+                if self.discarded >= self.commandQueue.count - self.discarded {
+                    self.commandQueue.removeAll { $0.payload == nil }
+                    self.discarded = 0
+                }
             }
+            request.arm(source: origin)
+        }
+        guard commandProcessingTask == nil else { return request }
+        commandProcessingTask = Task { [self] in
             // 消费者不继承某一个事件处理者的写入许可。
             if OperationOrigin.current != nil || ServiceResolution.current != nil {
                 await OperationOrigin.$current.withValue(nil) {
@@ -105,6 +201,7 @@ package final class CommandScheduler {
                 await self.drain(for: manager)
             }
         }
+        return request
     }
 
     /// 无窗口宿主同样需要会话身份，防止旧登录的任务跨过重置边界。
@@ -122,7 +219,14 @@ package final class CommandScheduler {
         }
         var hops = 0
         while let scheduled = nextCommand() {
-            let command = scheduled.command
+            guard let command = scheduled.payload, scheduled.request?.start() != false else {
+                continue
+            }
+            running = scheduled.request
+            defer {
+                running = nil
+                scheduled.request?.finish()
+            }
             manager.commandSource = scheduled.origin
             defer {
                 manager.commandSource = nil

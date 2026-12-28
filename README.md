@@ -25,6 +25,94 @@ Modora 是一个支持 SwiftUI、UIKit 和纯 Swift 项目的模块化框架。*
 | 自动资源回收 | 独立组件的最后一个外部引用释放后，框架清理对应作用域，并按保留策略回收闲置模块。 |
 | SwiftUI 与 UIKit | 使用内置容器，或通过 [ModuleNavigator](#接入已有导航) 接入已有导航。参见 [SwiftUI 与 UIKit 示例](#运行-demo)。 |
 
+## 1.1 请求、导航结果和可选产品
+
+已有的 `open`、`perform`、`resolve`、服务注入和注册声明继续有效。以下代码在主执行器执行，订单和地址类型由业务定义。超时单位为秒，示例配置均可省略。
+
+```swift
+import ModoraRouter
+
+var options = ModoraConfiguration()
+options.maximumPendingRequests = 64
+options.timeout.queueWait = 3
+options.timeout.navigationDeferral = 30
+options.timeout.operation = 10
+options.timeout.total = 35
+let modora = ModoraManager(configuration: options)
+try modora.validateOrThrow()
+
+let request = modora.submit(OrderDetailRoute(orderID: "123"))
+let token = try await request.value()
+```
+
+- `submit` 立即入队，`request.cancel()` 撤销未提交的操作。多个等待者共享同一个请求，取消等待会取消该请求。也可以直接调用 `try await modora.openAndWait(route)`。令牌代表逻辑展示和已安装导航器的交付，不等待转场动画。原生返回完成后调用 `modora.presentationDidDismiss(token)`，交互取消时不要调用。旧令牌会被忽略。
+- 新增预算和容量默认均为 `nil`。`queueWait` 只计算普通排队，`navigationDeferral` 约束等待激活，`total` 从提交起算并覆盖事务，多个截止点取最早值。容量限制不阻止窗口生命周期、系统回调和资源清理。同步阻塞无法抢占。可在 `onRequestEvent` 按请求 ID 查看等待、构造、准备和回滚耗时，服务调用可能嵌套其中。
+- `validate()` 和 `validateOrThrow()` 读取当前目录已知问题，不创建业务对象。动态工厂和条件依赖在实际解析时继续校验。
+
+```swift
+struct PickAddress: ResultRoute {
+    typealias Result = Address
+}
+
+let address = try await modora.present(PickAddress())
+```
+
+按普通页面注册 `PickAddress`。目标页面使用本次展示的 `router.finish(PickAddress.self, returning: selectedAddress)` 或 `router.cancelResult()`，随后由宿主决定如何返回。业务结果脱离导航事务等待，单次交付。换页、卸载、重置和断开都会取消未完成的结果。请求总预算不限制用户选择时长。
+
+### 外部链接
+
+SPM 选择 `ModoraDeepLink`，Pod 使用 `Modora/DeepLink`。只依赖 Router 及其基础模块。使用已有的 `@Registered` 自动发现显式映射，业务路由契约不需要导入链接模块。来源按协议、主机和端口匹配，路径段按位置解析，重复参数和歧义路径会被拒绝。每组可信来源共用同一组映射，权限不同请分别创建解析器。
+
+```swift
+import Foundation
+import ModoraDeepLink
+
+@Registered
+final class OrderLink: DeepLinkMapping {
+    static let pattern = "/orders/:orderID"
+
+    static func route(_ parameters: DeepLinkParameters) throws -> any ModuleRoute {
+        OrderDetailRoute(orderID: try parameters.value("orderID"))
+    }
+}
+
+let links = try DeepLinkResolver(origins: ["https://example.org"])
+try await modora.open(url, using: links)
+```
+
+将系统交给当前窗口的 URL 传入该窗口的管理器。宿主自行设置 URL Types 或 Associated Domains。示例工程可打开 `modora-demo://notes/draft/Hello`。不要直接记录外部参数。
+
+### 测试与预览
+
+SPM 的测试 Target 选择 `ModoraTesting`，Pod 使用 `Modora/Testing`。它仅依赖 Core。替换工厂时另选 Service。可在 Preview 中用 `ModoraManager.testing()` 创建独立环境。用 `disable` 过滤声明，`NavigationRecorder` 记录令牌，`TestRecorder` 记录生命周期和事务，`TestClock` 可注入业务替身推进虚拟时间。测试环境不会修改全局发现快照。
+
+```swift
+import ModoraTesting
+import ModoraService
+
+try await ModoraManager.withTestManager(configure: {
+    $0.override(ServiceFactory(OrderReading.self, scope: .session, make: { FakeOrders() }))
+}) { manager in
+    let reader = try await manager.service(OrderReading.self)
+    // ...
+}
+```
+
+默认 `Modora` 入口不包含上述两个产品。需要完整 UI 加链接时，CocoaPods 请显式写 `pod 'Modora', :subspecs => %w[SwiftUI UIKit DeepLink]`。测试辅助库只添加到测试 Target。
+
+### 构建检查
+
+在框架源码目录运行以下命令，替换为实际参与编译的文件。图检查可以联合多个 Target 的源码。每个 Target 按模块名生成预期清单，合并后与同一构建测试宿主的 `ModoraTypeRegistry.snapshot.registrationNames` 逐行对比。请先检查 `snapshot.issues`，私有类型反射名称可能带编译器上下文。
+
+```bash
+Tools/modora validate Sources/*.swift
+Tools/modora graph Sources/*.swift --output graph.json
+Tools/modora manifest --module "$PRODUCT_MODULE_NAME" Sources/*.swift --output expected.txt
+Tools/modora verify expected.txt actual.txt
+```
+
+条件探针需要匹配目标的 SDK、架构、搜索路径与编译条件。动态类型、辅助函数和类型别名可能超出语法分析范围。离线二进制检查只验证每个架构的记录数量，不能单独证明身份一致。
+
 ## 1.0 使用与迁移
 
 0.8.x 的模块、路由、服务和初始化方式继续有效。1.x 以[公开声明清单](Documentation/PublicAPI.txt)和外部客户端测试检查源码兼容性。宏展开调用的注册辅助函数也受检查，应用请直接使用宏。不同编译器及预编译框架之间不承诺二进制 ABI 兼容。
@@ -49,7 +137,7 @@ modora.onDiagnosticEvent = { event in
 let snapshot = modora.diagnosticSnapshot()
 ```
 
-- **预算**。单位为秒。准备、进入校验和事务总预算默认均为 `nil`，需要防止等待第三方回调阻塞队列的项目应显式配置。总预算从事务创建开始，不含排队时间。各模块准备和校验取阶段剩余时间与事务剩余时间的较小值。非正数或非有限值视为立即到期。系统事件另用 `timeout.systemEvent`，默认 25 秒。同步阻塞主执行器时无法抢占，外部副作用由业务补偿。
+- **预算**。单位为秒。准备、进入校验和事务总预算默认均为 `nil`，需要防止等待第三方回调阻塞队列的项目应显式配置。事务预算 `timeout.operation` 从事务创建开始，不含排队时间。1.1 新增的 `timeout.total` 从请求提交开始计时。各模块准备和校验取阶段剩余时间与事务剩余时间的较小值。非正数或非有限值视为立即到期。系统事件另用 `timeout.systemEvent`，默认 25 秒。同步阻塞主执行器时无法抢占，外部副作用由业务补偿。
 - **重试保护**。默认每模块 1 个、每窗口 32 个未退出的取消任务，最小值为 1。达到上限会拒绝新的相关工作，活动请求不会被强制销毁。模块准备失败可从 `initializationFailed` 的底层错误识别 `ModuleWorkError`。异步回调退出后自动恢复容量。请将有清理需求的任务设计为可取消。
 - **跨窗口**。普通业务请求保留来源。来源回滚、卸载或会话失效会阻止尚未提交的关联工作。已提交的目标不会撤销。宿主确需独立发出同步命令时，可使用 `target.submitIndependently { target.open(route) }`。调用时仍需有效权限。系统通知接管按各窗口的独立身份结算。
 - **诊断**。事务结束后可观察 `onDiagnosticEvent`，已切换代次的旧事务不会向新会话交付诊断。缓存直读和排队前的拒绝可能没有事务。快照提供模块依赖、窗口缓存条目数、页面和组件作用域数量、排队命令和待清理任务等待时间。快照只含值。请勿直接上报原始错误或路由参数。
@@ -57,13 +145,13 @@ let snapshot = modora.diagnosticSnapshot()
 
 ## 安装
 
-以下示例使用 Modora 1.0.0。SwiftPM 和 CocoaPods 均支持按需导入。
+以下示例使用 Modora 1.1.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `1.0.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `1.1.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -72,7 +160,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.0.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.1.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -89,25 +177,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '1.0.0'
+  pod 'Modora', '1.1.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '1.0.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '1.1.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '1.0.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '1.0.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 1.0.0'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '1.1.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '1.1.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 1.1.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '1.0.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '1.1.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '1.0.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.1.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。

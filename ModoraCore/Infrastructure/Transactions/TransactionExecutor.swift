@@ -24,6 +24,8 @@ extension ModoraManager {
         source: OperationOrigin? = nil
     ) {
         currentOperation = transaction
+        scheduler.running?.transaction = transaction
+        if onRequestEvent != nil { transaction.timings = scheduler.running?.timings }
         transaction.category = category
         transaction.operationName = operation
         transaction.routeType = route
@@ -48,6 +50,10 @@ extension ModoraManager {
         if transaction.phase.canFinish {
             transaction.rollback(in: self, error: CancellationError())
         }
+        if let error = transaction.failure, scheduler.running?.failure == nil {
+            scheduler.running?.failure = error
+        }
+        if let timing = transaction.timings { scheduler.running?.timings = timing }
         currentOperation = nil
         guard let handler = onDiagnosticEvent, !deliveringDiagnostic,
             transaction.generation == contextGeneration

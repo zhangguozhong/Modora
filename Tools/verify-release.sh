@@ -44,6 +44,9 @@ end
 target 'Partial' do
   pod 'Modora', '$version', :subspecs => %w[Module Router Service]
 end
+target "Optional" do
+  pod "Modora", "$version", :subspecs => %w[DeepLink Testing]
+end
 target 'Standalone' do
   pod 'ModoraRouter', '$version'
 end

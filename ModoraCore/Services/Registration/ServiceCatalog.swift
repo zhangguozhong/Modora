@@ -19,6 +19,12 @@ package struct ServiceCatalog {
 
     package mutating func add(_ type: Any.Type, _ provider: Provider, issues: inout [ModoraError]) {
         let key = ObjectIdentifier(type)
+        // 显式替身只影响本次装配，禁用和重建目录时仍采用同一工厂。
+        if case .factory(let factory) = provider, factory.factory.overridesRegistration {
+            entries[key] = provider
+            return
+        }
+        if case .factory(let prior) = entries[key], prior.factory.overridesRegistration { return }
         guard entries[key] == nil else {
             conflicts.insert(key)
             issues.append(.duplicateService(type))

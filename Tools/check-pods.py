@@ -25,6 +25,8 @@ def run(*args, cwd, log):
 
 def dependencies(selection):
     names = ["Registry", "Core", *selection]
+    if "DeepLink" in selection:
+        names.extend(["Router", "Presentation"])
     if "Router" in selection or "Module" in selection:
         names.append("Presentation")
     return sorted({"Modora" + name for name in names})
@@ -108,7 +110,7 @@ def build(folder, selections):
             *flags, source, "-o", folder / name, cwd=folder, log=name + ".log")
         subprocess.run([folder / name], check=True)
         # 对每个未选功能再尝试一次导入，避免搜索路径意外暴露同一工程的其他产物。
-        for missing in set(FEATURES).difference(selection):
+        for missing in set(FEATURES + ("DeepLink","Testing")).difference(dep[6:] for dep in dependencies(selection)):
             bad = folder / f"{name}Missing{missing}.swift"
             bad.write_text(f"import Modora{missing}\n")
             result = subprocess.run(["xcrun", "swiftc", "-typecheck", *flags, bad],
@@ -137,11 +139,12 @@ def main():
     snapshot.mkdir()
     for spec in [*ROOT.glob("Modora*.podspec"), ROOT / "LICENSE"]:
         shutil.copy2(spec, snapshot)
-    for name in [*dependencies(FEATURES), "ModoraMacros"]:
+    for name in [*dependencies(FEATURES + ("DeepLink","Testing")), "ModoraMacros"]:
         shutil.copytree(ROOT / name, snapshot / name)
-    jobs = [(stage / "matrix", COMBINATIONS)]
+    selections = COMBINATIONS + [("Testing",), ("DeepLink",), ("Testing","DeepLink"), ("DeepLink", "Module","Service","Testing")]
+    jobs = [(stage / "matrix", selections)]
     if args.isolated:
-        jobs.extend((stage / client(c), [c]) for c in COMBINATIONS)
+        jobs.extend((stage / client(c), [c]) for c in selections)
     for folder, selections in jobs:
         install(folder, selections, repo)
         if not args.install_only:

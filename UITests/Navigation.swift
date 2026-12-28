@@ -109,3 +109,20 @@ extension Navigation {
         XCTAssertTrue(foreground.waitForExistence(timeout: 4))
     }
 }
+
+extension Navigation {
+    /// 直接向目标应用交付 URL，验证真实注册记录、宿主来源配置和目标页注入。
+    /// 系统选择打开方式的确认弹窗由用户控制，不属于框架的导航行为。
+    @MainActor
+    func testExternalNoteLink() throws {
+        guard #available(iOS 16.4, *) else {
+            throw XCTSkip("当前系统不支持通过 XCUIApplication 交付 URL")
+        }
+        let app = XCUIApplication()
+        app.launch()
+        let title = UUID().uuidString.prefix(8)
+        let url = try XCTUnwrap(URL(string: "modora-demo://notes/draft/\(title)"))
+        app.open(url)
+        XCTAssertTrue(app.staticTexts["收听笔记 · \(title)"].waitForExistence(timeout: 8))
+    }
+}

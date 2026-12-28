@@ -14,7 +14,10 @@ public protocol RouteProviding: ModoraRegistrationSource {
 
 /// 注册器只接受类元类型。每种提供者共用一个轻量适配类型，每组只占一条 Mach-O 记录。
 /// 只保留旧版描述与卸载标识。执行器直接调用静态方法，不实例化此类或发送模块回调。
-private final class RouteGroup<P: RouteProviding>: ApplicationModule, ModoraRegistrationSource {
+private final class RouteGroup<P: RouteProviding>: ApplicationModule, ModoraRegistrationSource,
+    RegistrationIdentity
+{
+    nonisolated static var declaration: Any.Type { P.self }
     @MainActor
     static var modoraRegistration: ModoraRegistration {
         ModoraRegistration(

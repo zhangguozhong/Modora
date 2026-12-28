@@ -273,8 +273,13 @@ private struct ExampleRoot: View {
             )
             precondition(navigator?.current == nil)
             modora.enable(target)
-            modora.open(Welcome())
-            await modora.waitUntilIdle()
+            // 等待这一次导航提交，避免误用整个窗口的空闲状态判定请求是否成功。
+            do {
+                let token = try await modora.openAndWait(Welcome())
+                precondition(token == modora.presentationID)
+            } catch {
+                preconditionFailure("示例重新打开失败")
+            }
             precondition(modora.activeModuleID == target.id)
             if let navigator {
                 precondition(navigator.current?.token == modora.presentationID)

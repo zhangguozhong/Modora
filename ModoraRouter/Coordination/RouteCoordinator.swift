@@ -64,8 +64,8 @@ struct RouteCoordinator {
         let caller = EventExecution.current
         return try await withMainActorResult { continuation in
             // 排队期间取消直接唤醒调用方。开始执行后只由事务结束路径恢复 continuation。
-            cancellation.onQueuedCancel = {
-                continuation.resume(throwing: CancellationError())
+            cancellation.onQueuedCancel = { error in
+                continuation.resume(throwing: error)
             }
             let run: @MainActor () async -> Void = {
                 guard cancellation.begin() else {
@@ -97,12 +97,14 @@ struct RouteCoordinator {
                     )
                     continuation.resume(returning: MainActorResult(value))
                 } catch {
+                    self.manager.scheduler.recordFailure(error)
                     continuation.resume(throwing: error)
                 }
             }
             manager.scheduler.submit(
                 operation == .perform ? .performAction(run) : .resolveRoute(run),
-                to: manager
+                to: manager,
+                cancellation: cancellation
             )
         }
     }

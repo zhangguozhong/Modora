@@ -5,6 +5,7 @@ import Foundation
 public struct ServiceFactory {
     package final class Identity {}
     package let identity = Identity()
+    package var overridesRegistration = false
     package let type: Any.Type
     package let engine: any FactoryEngine
     package init(type: Any.Type, engine: any FactoryEngine) {

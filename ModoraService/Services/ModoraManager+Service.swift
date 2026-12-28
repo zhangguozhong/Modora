@@ -72,8 +72,8 @@ extension ModoraManager {
         return try await withTaskCancellationHandler(
             operation: {
                 try await withMainActorResult { continuation in
-                    cancellation.onQueuedCancel = {
-                        continuation.resume(throwing: CancellationError())
+                    cancellation.onQueuedCancel = { error in
+                        continuation.resume(throwing: error)
                     }
                     scheduler.submit(
                         .resolveService { [self] in
@@ -107,10 +107,12 @@ extension ModoraManager {
                                 )
                                 continuation.resume(returning: MainActorResult(result))
                             } catch {
+                                self.scheduler.recordFailure(error)
                                 continuation.resume(throwing: error)
                             }
                         },
-                        to: self
+                        to: self,
+                        cancellation: cancellation
                     )
                 }
             },

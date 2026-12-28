@@ -14,7 +14,10 @@ package struct RegistrationCatalog {
         independent: [ServiceDescriptor],
         disabled: Set<ObjectIdentifier> = []
     ) {
-        for descriptor in independent {
+        for descriptor in independent where descriptor.factory.overridesRegistration {
+            services.add(descriptor.factory.type, .factory(descriptor), issues: &issues)
+        }
+        for descriptor in independent where !descriptor.factory.overridesRegistration {
             services.add(descriptor.factory.type, .factory(descriptor), issues: &issues)
         }
         for item in items {

@@ -26,8 +26,10 @@ enum DeferredServiceResolver {
         }
         let generation = manager.contextGeneration
         return try await withMainActorResult { continuation in
+            demand.cancellation.onQueuedCancel = { continuation.resume(throwing: $0) }
             manager.scheduler.submit(
                 .resolveService { [weak manager, weak instance] in
+                    guard demand.cancellation.begin() else { return }
                     guard let manager, demand.active,
                         manager.contextGeneration == generation,
                         independent
@@ -39,6 +41,7 @@ enum DeferredServiceResolver {
                             || manager.resourceScopes.contains(page),
                         !manager.isDisconnected
                     else {
+                        manager?.scheduler.recordFailure(ModoraError.injectionEnded)
                         continuation.resume(throwing: ModoraError.injectionEnded)
                         return
                     }
@@ -53,10 +56,12 @@ enum DeferredServiceResolver {
                         )
                         continuation.resume(returning: MainActorResult(service))
                     } catch {
+                        manager.scheduler.recordFailure(error)
                         continuation.resume(throwing: error)
                     }
                 },
-                to: manager
+                to: manager,
+                cancellation: demand.cancellation
             )
         }
     }

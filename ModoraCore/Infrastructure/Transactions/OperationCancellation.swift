@@ -8,7 +8,19 @@ package final class OperationCancellation: @unchecked Sendable {
     private weak var target: OperationTransaction?
 
     @MainActor
-    package var onQueuedCancel: (() -> Void)?
+    package var onQueuedCancel: ((Error) -> Void)?
+    @MainActor
+    var releaseQueued: (() -> Void)?
+    /// 唯一结算入口。先摘除命令负载，再唤醒调用者，避免迟到的取消干扰下一次执行。
+    @MainActor
+    func reject(_ error: Error) {
+        let wake = onQueuedCancel
+        onQueuedCancel = nil
+        let release = releaseQueued
+        releaseQueued = nil
+        release?()
+        wake?(error)
+    }
 
     /// 如果请求还排在另一个窗口的慢任务后面，来源失效需要直接唤醒调用者。
     /// 已经开始的事务由执行器取消。这里仅处理排队阶段，避免在提交后更改已交付结果。
@@ -72,9 +84,7 @@ package final class OperationCancellation: @unchecked Sendable {
             guard let self else {
                 return
             }
-            let wake = self.onQueuedCancel
-            self.onQueuedCancel = nil
-            wake?()
+            self.reject(CancellationError())
             self.target?.cancel()
         }
     }

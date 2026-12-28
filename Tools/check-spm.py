@@ -27,16 +27,17 @@ def main():
     shutil.copy2(lock, WORK / lock.name)
     targets = []
     clients = {}
-    for size in range(1, len(FEATURES) + 1):
-        for selected in combinations(FEATURES, size):
-            name = "Client" + "".join(x[0] for x in selected)
-            folder = WORK / "Sources" / name
-            folder.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / "Tests/Combination.swift", folder)
-            deps = ", ".join(f'.product(name: "Modora{x}", package: "Modora")' for x in selected)
-            flags = ", ".join(f'.define("WITH_{x.upper()}")' for x in selected)
-            targets.append(f'.executableTarget(name: "{name}", dependencies: [{deps}], swiftSettings: [{flags}])')
-            clients[name] = set(selected)
+    selections = [c for n in range(1, len(FEATURES)+1) for c in combinations(FEATURES,n)]
+    selections += [("Testing",), ("DeepLink",), ("Testing","DeepLink"), ("DeepLink","Module","Service","Testing")]
+    for selected in selections:
+        name = "Client" + "".join(x[0] for x in selected)
+        folder = WORK / "Sources" / name
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "Tests/Combination.swift", folder)
+        deps = ", ".join(f'.product(name: "Modora{x}", package: "Modora")' for x in selected)
+        flags = ", ".join(f'.define("WITH_{x.upper()}")' for x in selected)
+        targets.append(f'.executableTarget(name: "{name}", dependencies: [{deps}], swiftSettings: [{flags}])')
+        clients[name] = set(selected)
     (WORK / "Package.swift").write_text(
         "// swift-tools-version: 5.9\nimport PackageDescription\n"
         'let package = Package(name: "Consumers", platforms: [.macOS(.v12)], '
@@ -58,7 +59,9 @@ def main():
         links = listing.read_text()
         actual = set(re.findall(r"/Modora(\w+)\.(?:build/|o\b)", links))
         expected = {"Registry", "Core"} | selected
-        if selected & {"Module", "Router"}:
+        if "DeepLink" in selected:
+            expected.add("Router")
+        if expected & {"Module", "Router"}:
             expected.add("Presentation")
         if actual != expected:
             raise SystemExit(f"{name} 实际链接 {actual}，预期 {expected}")

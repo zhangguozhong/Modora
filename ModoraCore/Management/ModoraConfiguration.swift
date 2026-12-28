@@ -10,6 +10,10 @@ public struct ModoraConfiguration: Equatable, Sendable {
 
     /// 时间单位均为秒。默认保留既有无限等待策略，系统事件仍使用原有预算。
     public struct Timeout: Equatable, Sendable {
+        /// 从入队开始计算。等待前台激活使用独立预算，total 始终从首次提交计算。
+        public var queueWait: Double?
+        public var total: Double?
+        public var navigationDeferral: Double?
         public var modulePreparation: Double?
         public var entryValidation: Double?
         public var operation: Double?
@@ -49,10 +53,18 @@ public struct ModoraConfiguration: Equatable, Sendable {
         }
     }
     private var preparationBudget: Double?
+    /// 只限制普通等待请求，生命周期、回收、重置与系统事件始终能够入队。
+    public var maximumPendingRequests: Int?
+    private var queueBudget: Double?
+    private var totalBudget: Double?
+    private var deferralBudget: Double?
     private var operationBudget: Double?
     public var timeout: Timeout {
         get {
             Timeout(
+                queueWait: queueBudget,
+                total: totalBudget,
+                navigationDeferral: deferralBudget,
                 modulePreparation: preparationBudget,
                 entryValidation: entryValidationTimeout,
                 operation: operationBudget,
@@ -60,6 +72,9 @@ public struct ModoraConfiguration: Equatable, Sendable {
             )
         }
         set {
+            queueBudget = newValue.queueWait
+            totalBudget = newValue.total
+            deferralBudget = newValue.navigationDeferral
             preparationBudget = newValue.modulePreparation
             entryValidationTimeout = newValue.entryValidation
             operationBudget = newValue.operation

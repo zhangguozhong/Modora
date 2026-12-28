@@ -1,4 +1,24 @@
 // 每个客户端仅链接所选产品。使用真实注册记录，避免手工传入类型掩盖宏或链接器问题。
+#if WITH_TESTING
+import ModoraTesting
+#endif
+#if WITH_DEEPLINK
+import ModoraDeepLink
+import Foundation
+@Registered
+final class ClientLink: DeepLinkMapping {
+    static let pattern = "/external/:value"
+    static func route(_ parameters: DeepLinkParameters) throws -> any ModuleRoute {
+        External(value: try parameters.value("value"))
+    }
+}
+struct External: ModuleRoute { let value: Int }
+@RouteProvider
+enum LinkProvider {
+    @Route
+    static func show(_ request: External) -> Int { request.value }
+}
+#endif
 #if WITH_MODULE
 import ModoraModule
 
@@ -82,7 +102,16 @@ enum ProbeRoutes {
 struct Client {
     @MainActor
     static func main() async throws {
+        #if WITH_TESTING
+        let manager = ModoraManager.testing()
+        #else
         let manager = ModoraManager()
+        #endif
+        #if WITH_DEEPLINK
+        let links = try DeepLinkResolver(origins: ["https://example.org"])
+        _ = try await manager.open(URL(string: "https://example.org/external/7")!, using: links)
+        precondition(manager.currentPage as? Int == 7)
+        #endif
         precondition(manager.configurationIssues.isEmpty)
         #if WITH_SERVICE
         let original = try await manager.service(ProbeService.self)

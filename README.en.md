@@ -25,6 +25,94 @@ Modora is a modular framework for SwiftUI, UIKit, and pure Swift projects. **Mod
 | Automatic resource reclamation | When the last external reference to a standalone component goes away, Modora cleans up its scope and reclaims idle modules according to their retention policies. |
 | SwiftUI and UIKit | Use the built-in containers or integrate your existing navigation through [ModuleNavigator](#integrating-existing-navigation). See the [SwiftUI and UIKit demos](#running-the-demos). |
 
+## 1.1 requests, navigation results and optional products
+
+Existing `open`, `perform`, `resolve`, injection and registration declarations continue to work. Run these examples on the main actor with your own order and address types. All budgets are optional and measured in seconds.
+
+```swift
+import ModoraRouter
+
+var options = ModoraConfiguration()
+options.maximumPendingRequests = 64
+options.timeout.queueWait = 3
+options.timeout.navigationDeferral = 30
+options.timeout.operation = 10
+options.timeout.total = 35
+let modora = ModoraManager(configuration: options)
+try modora.validateOrThrow()
+
+let request = modora.submit(OrderDetailRoute(orderID: "123"))
+let token = try await request.value()
+```
+
+- `submit` queues immediately. Use `request.cancel()` to cancel uncommitted work. All readers share one request and cancelling a waiter cancels the request. Alternatively call `try await modora.openAndWait(route)`. The token confirms logical presentation and delivery to an installed navigator. It does not wait for animation. Call `modora.presentationDidDismiss(token)` after a native dismissal completes. Skip cancelled gestures. Stale tokens are ignored.
+- New budgets and capacity default to `nil`. `queueWait` measures queue time, `navigationDeferral` limits activation waits and `total` runs from submission through the transaction. The earliest deadline wins. Capacity never blocks lifecycle, system completions or cleanup. Synchronous blocking work cannot be preempted. Observe `onRequestEvent` for request IDs and queue, construction, preparation and rollback durations. Service work may overlap those phases.
+- `validate()` and `validateOrThrow()` inspect known catalog issues without creating business objects. Dynamic factories and conditional dependencies are still checked at resolution.
+
+```swift
+struct PickAddress: ResultRoute {
+    typealias Result = Address
+}
+
+let address = try await modora.present(PickAddress())
+```
+
+Register `PickAddress` as a page. The destination uses its own `router.finish(PickAddress.self, returning: selectedAddress)` or `router.cancelResult()`. The host decides how to return. The one-shot result waits outside the navigation transaction. Replacement, unload, reset and disconnection cancel outstanding results. The request budget does not limit user interaction time.
+
+### External links
+
+Select `ModoraDeepLink` in SPM or `Modora/DeepLink` in CocoaPods. It depends only on Router and its prerequisites. Use the existing `@Registered` macro to discover explicit mappings. Route contracts stay independent. Origins match scheme, host and port. Path segments bind by position. Duplicate parameters and ambiguous patterns are rejected. All origins in a resolver share its mappings. Use separate resolvers for different permissions.
+
+```swift
+import Foundation
+import ModoraDeepLink
+
+@Registered
+final class OrderLink: DeepLinkMapping {
+    static let pattern = "/orders/:orderID"
+
+    static func route(_ parameters: DeepLinkParameters) throws -> any ModuleRoute {
+        OrderDetailRoute(orderID: try parameters.value("orderID"))
+    }
+}
+
+let links = try DeepLinkResolver(origins: ["https://example.org"])
+try await modora.open(url, using: links)
+```
+
+Pass the URL to the manager for the receiving window. Configure URL Types or Associated Domains in the host. The sample responds to `modora-demo://notes/draft/Hello`. Avoid logging external parameters.
+
+### Tests and previews
+
+Add `ModoraTesting` to the SPM test target or use `Modora/Testing` with CocoaPods. It only depends on Core. Select Service separately to replace factories. Use `ModoraManager.testing()` for an isolated preview, `disable` to filter declarations, `NavigationRecorder` for tokens, `TestRecorder` for lifecycle and transactions, and `TestClock` to advance time in injected fakes. Test environments leave the global discovery snapshot unchanged.
+
+```swift
+import ModoraTesting
+import ModoraService
+
+try await ModoraManager.withTestManager(configure: {
+    $0.override(ServiceFactory(OrderReading.self, scope: .session, make: { FakeOrders() }))
+}) { manager in
+    let reader = try await manager.service(OrderReading.self)
+    // ...
+}
+```
+
+The default `Modora` entry point excludes both products. For full UI with links, explicitly use `pod 'Modora', :subspecs => %w[SwiftUI UIKit DeepLink]`. Add testing support only to test targets.
+
+### Build checks
+
+Run these commands from the framework source tree with the files in your build. Graph checks can combine sources from multiple targets. Generate a manifest per module, then combine them and compare against newline-separated `ModoraTypeRegistry.snapshot.registrationNames` from the same test host build. Check `snapshot.issues` first. Private types may include compiler context in reflected names.
+
+```bash
+Tools/modora validate Sources/*.swift
+Tools/modora graph Sources/*.swift --output graph.json
+Tools/modora manifest --module "$PRODUCT_MODULE_NAME" Sources/*.swift --output expected.txt
+Tools/modora verify expected.txt actual.txt
+```
+
+Match the target SDK, architecture, search paths and compilation conditions when evaluating branches. Dynamic types, helpers and aliases may exceed syntax analysis. Offline binary checks verify record counts per architecture and cannot establish identity on their own.
+
 ## Using and migrating to 1.0
 
 Existing 0.8.x module, routing, service and initialization calls remain supported. The [public declaration inventory](Documentation/PublicAPI.txt) and external clients check source compatibility across 1.x. This includes registration helpers emitted by macros. Use the macros directly in application code. There is no binary ABI guarantee across compilers or precompiled frameworks.
@@ -49,7 +137,7 @@ modora.onDiagnosticEvent = { event in
 let snapshot = modora.diagnosticSnapshot()
 ```
 
-- **Budgets** are in seconds. Preparation, entry validation and overall transaction budgets default to `nil`. Set them explicitly if third-party callbacks could block the queue. The overall budget starts when the transaction is created and excludes queue time. Each module preparation or validation uses the earlier of the stage and transaction deadlines. Nonpositive or nonfinite values expire immediately. System events have a separate `timeout.systemEvent` budget of 25 seconds by default. Synchronous work on the main actor cannot be preempted. Business code must compensate external side effects.
+- **Budgets** are in seconds. Preparation, entry validation and overall transaction budgets default to `nil`. Set them explicitly if third-party callbacks could block the queue. The transaction budget `timeout.operation` excludes queue time. Since 1.1, `timeout.total` starts at request submission. Each module preparation or validation uses the earlier of the stage and transaction deadlines. Nonpositive or nonfinite values expire immediately. System events have a separate `timeout.systemEvent` budget of 25 seconds by default. Synchronous work on the main actor cannot be preempted. Business code must compensate external side effects.
 - **Retry limits** default to 1 cancelled task still running per module and 32 per window, with a minimum of 1. Requests that hit the limit are rejected. Existing tasks keep their resources. Inspect the underlying `ModuleWorkError` in `initializationFailed` for preparation failures. Capacity returns when callbacks exit. Support cooperative cancellation.
 - **Cross-window requests** retain their origin. Rollback, unload or session invalidation stops associated work before commit. Committed effects remain in place. For an explicitly independent synchronous command, use `target.submitIndependently { target.open(route) }` while the caller is authorized. System notification handoff preserves each window’s independent identity.
 - **Diagnostics** are available through `onDiagnosticEvent` after a transaction ends. A new session does not receive diagnostics for invalidated generations. Cache hits and early rejections may have no transaction. The value-only snapshot includes module dependencies, window cache entry count, page and component scope counts, queued commands and elapsed time for draining tasks. Avoid logging raw errors or route payloads.
@@ -57,13 +145,13 @@ let snapshot = modora.diagnosticSnapshot()
 
 ## Installation
 
-The examples use Modora 1.0.0. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 1.1.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.0.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.1.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -72,7 +160,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.0.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.1.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -89,25 +177,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '1.0.0'
+  pod 'Modora', '1.1.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.0.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.1.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '1.0.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '1.0.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.0.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '1.1.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '1.1.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.1.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '1.0.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '1.1.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '1.0.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.1.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.

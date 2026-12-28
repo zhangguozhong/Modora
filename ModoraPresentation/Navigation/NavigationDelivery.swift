@@ -11,8 +11,12 @@ extension ModoraManager {
             return
         }
         if let presentation, presentation.generation == contextGeneration {
-            if case .back = command {
+            // 原生返回后恢复的历史页也属于回退，避免宿主再次把它压入导航栈。
+            switch command {
+            case .back, .dismiss:
                 deferredBack = true
+            default:
+                break
             }
             // didEnter 允许同步切到后台。仅保留交付标记，恢复时重新校验页面代次。
             guard canNavigate else {

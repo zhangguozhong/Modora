@@ -151,7 +151,9 @@ extension ModoraManager {
                     }
                     // 在当前激活命令末尾恢复，避免旧请求排在后续的新点击之后。
                     if canNavigate, let pending = pendingNavigation {
-                        scheduler.resumeNavigation(pending, source: pendingSource)
+                        let request = pendingRequest
+                        pendingRequest = nil
+                        scheduler.resumeNavigation(pending, source: pendingSource, request: request)
                         pendingNavigation = nil
                     }
                 }

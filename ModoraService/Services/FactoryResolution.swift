@@ -7,6 +7,8 @@ extension ServiceResolutionCoordinator {
         key: ObjectIdentifier,
         parent: ServiceScope?
     ) throws -> Any {
+        let start = transaction.factoryPath.isEmpty ? transaction.timingStart : nil
+        defer { transaction.record(\.services, since: start) }
         let type = descriptor.factory.type
         let factory = descriptor.factory
         let definition = try factory.definition()

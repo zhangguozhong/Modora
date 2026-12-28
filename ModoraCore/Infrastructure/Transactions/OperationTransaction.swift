@@ -124,6 +124,17 @@ package final class OperationTransaction {
     package var cancellationReason: DiagnosticEvent.Reason?
     let started = ProcessInfo.processInfo.systemUptime
     let operationID = UUID()
+    package var timings: RequestTimings?
+    /// 未安装请求诊断时不为各阶段读取时钟。
+    package var timingStart: TimeInterval? {
+        timings == nil ? nil : ProcessInfo.processInfo.systemUptime
+    }
+    package func record(
+        _ field: WritableKeyPath<RequestTimings, TimeInterval>,
+        since start: TimeInterval?
+    ) {
+        if let start { timings?[keyPath: field] += ProcessInfo.processInfo.systemUptime - start }
+    }
     var operationName = DiagnosticEvent.Operation.start
     var category = DiagnosticEvent.Category.module
     var routeType: Any.Type?
@@ -170,7 +181,10 @@ package final class OperationTransaction {
         self.init(root: item.id, intent: intent, manager: manager)
     }
     package init(root: ObjectIdentifier, intent: ActivationIntent, manager: ModoraManager) {
-        deadline = manager.configuration.timeout.operation.map(OperationDeadline.init)
+        deadline = OperationDeadline.earliest(
+            manager.scheduler.running?.total,
+            manager.configuration.timeout.operation.map(OperationDeadline.init)
+        )
         origin = OperationOrigin(manager)
         if let deadline {
             origin.expired = {
@@ -259,6 +273,8 @@ package final class OperationTransaction {
         guard let moduleParticipant, moduleParticipant.hasPendingInstances else {
             return
         }
+        let start = timingStart
+        defer { record(\.preparation, since: start) }
         try await moduleParticipant.prepare(self, in: manager)
     }
 
@@ -267,6 +283,8 @@ package final class OperationTransaction {
         guard phase.canFinish, !isCancelled else {
             return
         }
+        let start = timingStart
+        defer { record(\.commit, since: start) }
         phase = .committing
         detachSource()
         origin.expired = nil
@@ -283,6 +301,8 @@ package final class OperationTransaction {
         }
         failedPhase = phase
         failure = error
+        let start = timingStart
+        defer { record(\.rollback, since: start) }
         phase = .rollingBack
         detachSource()
         origin.revoke()

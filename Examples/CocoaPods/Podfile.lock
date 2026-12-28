@@ -1,34 +1,34 @@
 PODS:
-  - Modora (1.0.0):
-    - Modora/SwiftUI (= 1.0.0)
-    - Modora/UIKit (= 1.0.0)
-  - Modora/Module (1.0.0):
-    - ModoraModule (= 1.0.0)
-  - Modora/Router (1.0.0):
-    - ModoraRouter (= 1.0.0)
-  - Modora/Service (1.0.0):
-    - ModoraService (= 1.0.0)
-  - Modora/SwiftUI (1.0.0):
+  - Modora (1.1.0):
+    - Modora/SwiftUI (= 1.1.0)
+    - Modora/UIKit (= 1.1.0)
+  - Modora/Module (1.1.0):
+    - ModoraModule (= 1.1.0)
+  - Modora/Router (1.1.0):
+    - ModoraRouter (= 1.1.0)
+  - Modora/Service (1.1.0):
+    - ModoraService (= 1.1.0)
+  - Modora/SwiftUI (1.1.0):
     - Modora/Module
     - Modora/Router
     - Modora/Service
-  - Modora/UIKit (1.0.0):
+  - Modora/UIKit (1.1.0):
     - Modora/Module
     - Modora/Router
     - Modora/Service
-  - ModoraCore (1.0.0):
-    - ModoraRegistry (= 1.0.0)
-  - ModoraModule (1.0.0):
-    - ModoraCore (= 1.0.0)
-    - ModoraPresentation (= 1.0.0)
-  - ModoraPresentation (1.0.0):
-    - ModoraCore (= 1.0.0)
-  - ModoraRegistry (1.0.0)
-  - ModoraRouter (1.0.0):
-    - ModoraCore (= 1.0.0)
-    - ModoraPresentation (= 1.0.0)
-  - ModoraService (1.0.0):
-    - ModoraCore (= 1.0.0)
+  - ModoraCore (1.1.0):
+    - ModoraRegistry (= 1.1.0)
+  - ModoraModule (1.1.0):
+    - ModoraCore (= 1.1.0)
+    - ModoraPresentation (= 1.1.0)
+  - ModoraPresentation (1.1.0):
+    - ModoraCore (= 1.1.0)
+  - ModoraRegistry (1.1.0)
+  - ModoraRouter (1.1.0):
+    - ModoraCore (= 1.1.0)
+    - ModoraPresentation (= 1.1.0)
+  - ModoraService (1.1.0):
+    - ModoraCore (= 1.1.0)
 
 DEPENDENCIES:
   - Modora (from `../..`)
@@ -56,13 +56,13 @@ EXTERNAL SOURCES:
     :path: "../.."
 
 SPEC CHECKSUMS:
-  Modora: b5f7e43bb6a28f58b0c51e6feb5572602e25ce0f
-  ModoraCore: c5342b024a5fcd859ecc2d5b8cef94a7535416ad
-  ModoraModule: f1caa7e8de594636556c8107b14e9a1c5d2fc909
-  ModoraPresentation: 4e111594d0bd61796cab4caaccd25da10c8e6f46
-  ModoraRegistry: 801f40e54f17f2bfa4ed6c461e8ba5f05eeedf2a
-  ModoraRouter: fe86e49084450fe129b2092f8989416bbf29164e
-  ModoraService: 25edac04338aa80a1b537f904cd7cd3cb16eff18
+  Modora: 3240782e15509cee83dd185265b48e09ade5cd66
+  ModoraCore: 67e3aed1a23232887a3956f4c499a0f6e51b46d2
+  ModoraModule: 2da21ad3070507b75ecaf1363d6e73aee656c6e1
+  ModoraPresentation: 0850c26f551ba15436cd0cf7b78958a0edc43b9f
+  ModoraRegistry: 7fe4715f2f5debeb329d35d1e7725132066af4d1
+  ModoraRouter: 76a749576b92b0d8b3e0de15a9892b4305e1ccc6
+  ModoraService: a96c9d9852fd8f97c5b4608d99ae9633a9f47440
 
 PODFILE CHECKSUM: 7505835c4b82f346b1bcb1269504f4b3f8678ef3
 

@@ -28,11 +28,21 @@ public final class ModoraManager: ObservableObject {
     public var sceneConnectionState: SceneConnectionState {
         lifecycle.binding.state
     }
+    package var pageCompletion: PageCompletion?
+    var pendingRequest: ScheduledRequest?
+    // 已提交、尚未交付给导航器的请求不能再次执行构建。窗口恢复时只补交导航凭据。
+    var awaitingDelivery: ScheduledRequest?
+    package var moduleObserver: (@MainActor (ModuleLifecycleEvent, String) -> Void)?
+    package var lifecycleObserver: (@MainActor (LifecycleSnapshot) -> Void)?
+    public var onRequestEvent: (@MainActor (RequestEvent) -> Void)?
     var pendingSource: OperationOrigin?
     var pendingNavigation: OperationCommand? {
         didSet {
             if pendingNavigation == nil {
                 pendingSource = nil
+                let previous = pendingRequest
+                pendingRequest = nil
+                previous?.reject(CancellationError())
             }
         }
     }
@@ -90,6 +100,14 @@ public final class ModoraManager: ObservableObject {
     package var presentation: ModulePresentation? {
         didSet {
             // 此处只记录变动，业务回调和事务校验全部结束后才通知宿主。
+            if oldValue?.token != presentation?.token {
+                awaitingDelivery?.reject(RequestFailure.replaced)
+                pageCompletion?.cancel()
+                pageCompletion = nil
+                if let presentation {
+                    scheduler.running?.didPublish(presentation.token, in: self)
+                }
+            }
             deferredBack = false
             needsNavigationUpdate = navigator != nil
         }

@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'Modora'
-  s.version = '1.0.0'
+  s.version = '1.1.0'
   s.summary = 'Composable modules, typed routes and standalone services for Swift.'
   s.description = 'Session isolation, shared service dependencies, typed navigation and transactional module activation for Swift, UIKit and SwiftUI.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
@@ -14,7 +14,7 @@ Pod::Spec.new do |s|
   # 纯依赖入口不生成同名 Swift 模块。多 target 工程可以分别选用不同功能，
   # 消费方按实际选择 import ModoraModule、ModoraRouter 或 ModoraService。
   s.default_subspecs = 'SwiftUI', 'UIKit'
-  %w[Core Module Router Service].each do |name|
+  %w[Core Module Router Service DeepLink Testing].each do |name|
     s.subspec name do |feature|
       feature.dependency "Modora#{name}", s.version.to_s
     end

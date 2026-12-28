@@ -56,7 +56,8 @@ def main():
         products = {item["name"] for item in package["products"]}
         frozen = (source / "Documentation/PublicAPI.txt").read_text().splitlines()
         exported = {line.split()[-1] for line in frozen if line.startswith("Modora | @_exported import ")}
-        require(products == exported | {package["name"]}, "公开产品与入口导出不一致")
+        optional = products - exported - {package["name"]}
+        require(optional == {"ModoraTesting", "ModoraDeepLink"} and products == exported | optional | {package["name"]}, "公开产品与入口导出不一致")
         for doc in ("README.md", "README.en.md"):
             text = (source / doc).read_text()
             require(f'exact: "{version}"' in text and f"pod 'Modora', '{version}'" in text, f"{doc} 版本错误")
@@ -77,7 +78,7 @@ def main():
             (target / f"{name}.podspec.json").write_text(json.dumps(item, ensure_ascii=False, indent=2) + "\n")
         for project in (ROOT / "Examples").glob("*/Podfile.lock"):
             versions = re.findall(r"^  - (Modora\w*)(?:/\w+)? \(([\d.]+)\)", project.read_text(), re.M)
-            require({name for name, _ in versions} == set(specs) and all(v == version for _, v in versions),
+            require({name for name, _ in versions} == set(specs) - optional and all(v == version for _, v in versions),
                     f"{project} 依赖锁未同步")
     checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
     (result / "SHA256SUMS").write_text(f"{checksum}  {archive.name}\n")

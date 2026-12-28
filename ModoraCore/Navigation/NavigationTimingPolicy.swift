@@ -25,8 +25,13 @@ extension ModoraManager {
         else {
             return
         }
+        if pendingRequest !== scheduler.running {
+            pendingRequest?.reject(RequestFailure.replaced)
+        }
+        pendingRequest = scheduler.running
         pendingSource = commandSource
         pendingNavigation = command
+        pendingRequest?.deferUntilActive(in: self)
     }
 
     /// 在目录更新前检查路由提供者和实际目的地。重新启用不能复活已卸载的请求。

@@ -25,6 +25,7 @@ package enum OperationCommand {
     case prewarm(ModuleDescriptor)
     case open(ModuleDescriptor)
     case route(any ModuleRoute, ModuleRouter? = nil)
+    case dismiss(UUID)
     case back
     case destroy(ModuleDescriptor)
     case reset(ResetScope)

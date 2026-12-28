@@ -1,3 +1,4 @@
+import Foundation
 import ModoraModule
 import ModoraRouter
 import SwiftUI
@@ -30,6 +31,15 @@ struct Regression {
         let matched =
             modora.activeModuleID == ObjectIdentifier(To.self)
             && String(describing: modora.currentPage).contains("FinalPage")
+        if let path = ProcessInfo.processInfo.environment["MODORA_MANIFEST"] {
+            let report = ModoraTypeRegistry.snapshot
+            precondition(report.issues.isEmpty)
+            try! report.registrationNames.joined(separator: "\n").write(
+                toFile: path,
+                atomically: true,
+                encoding: .utf8
+            )
+        }
         let found = ModoraManager().modules.count
         print("router consistency", matched, "archive", found)
         if !matched || found != 1 {

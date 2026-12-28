@@ -34,7 +34,8 @@ modora_build_modules() (
                 case "$module" in
                     ModoraCore) output+=(-lModoraRegistry) ;;
                     ModoraPresentation|ModoraService) output+=(-lModoraCore) ;;
-                    ModoraModule|ModoraRouter) output+=(-lModoraCore -lModoraPresentation) ;;
+                    ModoraModule) output+=(-lModoraCore -lModoraPresentation) ;;
+                    ModoraRouter) output+=(-lModoraCore -lModoraPresentation -lModoraRegistry) ;;
                 esac ;;
             *) echo "未知库类型 $kind" >&2; exit 2 ;;
         esac

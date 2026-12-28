@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'ModoraCore'
-  s.version = '1.0.0'
+  s.version = '1.1.0'
   s.summary = 'Shared contracts, window coordination, transactions and resource scopes for Modora.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'

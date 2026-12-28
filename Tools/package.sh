@@ -6,15 +6,16 @@ cd "$(dirname "$0")/.."
 # 缺少任一目录或规范时让 cp 直接失败，避免发出只能在源码树内使用的压缩包。
 source Tests/modules.sh
 name=Modora
-specs=("$name.podspec" "${modora_modules[@]/%/.podspec}")
+optional=(ModoraDeepLink ModoraTesting)
+specs=("$name.podspec" "${optional[@]/%/.podspec}" "${modora_modules[@]/%/.podspec}")
 output="${1:-$PWD/$name.zip}"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 distribution="$stage/$name"
 mkdir -p "$distribution/Tools" "$distribution/Examples"
 # 仅打包可复用源码和构建清单。排除本机依赖锁、工作区缓存和示例构建产物。
-cp -R ModoraMacros "${modora_modules[@]}" ModoraSwiftUI ModoraUIKit "$name" "${specs[@]}" ModoraTests Package.swift "$distribution/"
-cp Tools/check-toolchains.sh Tools/public-api.py Tools/compare-api.py Tools/check-api.sh Tools/check-spm.py Tools/check-pods.py Tools/check-product.py Tools/CheckGraph.swift Tools/check.sh "$distribution/Tools/"
+cp -R "${optional[@]}" ModoraMacros "${modora_modules[@]}" ModoraSwiftUI ModoraUIKit "$name" "${specs[@]}" ModoraTests Package.swift "$distribution/"
+cp Tools/modora Tools/check-toolchains.sh Tools/public-api.py Tools/compare-api.py Tools/check-api.sh Tools/check-spm.py Tools/check-pods.py Tools/check-product.py Tools/CheckGraph.swift Tools/check.sh "$distribution/Tools/"
 cp -R Examples/Shared Examples/Native Examples/verify.sh "$distribution/Examples/"
 for project in Examples/*/*.xcodeproj/project.pbxproj; do
     projectDir=$(dirname "$project")
@@ -37,8 +38,8 @@ cp -R Tests/api-check.sh Tests/Linkage Tests/core-contracts.sh Tests/linkage.sh 
     Tests/{RouteStress.swift,route-stress.sh,RoutePerformance.swift,route-performance.sh,compare-routes.py} \
     "$distribution/Tests/"
 cp -R Documentation README.md README.en.md LICENSE .swift-format "$distribution/"
-cp -R Tests/Fixtures Tests/{StaticChecks.sh,Verify.swift,Archive.swift,Regression.swift,BadRecord.swift} "$distribution/Tests/"
-cp -R App UITests project.yml verify.sh verify-ios.sh "$distribution/"
+cp -R Tests/RequestStress.swift Tests/RegistrationIdentity.sh Tests/Fixtures Tests/{StaticChecks.sh,Verify.swift,Archive.swift,Regression.swift,BadRecord.swift} "$distribution/Tests/"
+cp -R App UITests DemoInfo.plist project.yml verify.sh verify-ios.sh "$distribution/"
 mkdir -p "$distribution/ModoraDemo.xcodeproj/xcshareddata/xcschemes"
 cp ModoraDemo.xcodeproj/project.pbxproj "$distribution/ModoraDemo.xcodeproj/"
 cp ModoraDemo.xcodeproj/xcshareddata/xcschemes/*.xcscheme "$distribution/ModoraDemo.xcodeproj/xcshareddata/xcschemes/"

@@ -1,3 +1,4 @@
+import ModoraDeepLink
 import ModoraModule
 import ModoraRouter
 import SwiftUI
@@ -111,6 +112,23 @@ private struct DemoRoot: View {
             }
         }.navigationViewStyle(.stack)
             .modoraLifecycle(modora)
+            .onOpenURL { url in
+                // 每个窗口独立接收系统交给它的链接，允许来源由宿主 Info.plist 注入。
+                guard
+                    let sources = Bundle.main.object(forInfoDictionaryKey: "ModoraLinkOrigins")
+                        as? [String]
+                else { return }
+                Task { @MainActor in
+                    do {
+                        let resolver = try DeepLinkResolver(origins: sources)
+                        try await modora.open(url, using: resolver)
+                    } catch {
+                        #if DEBUG
+                        print("外部链接未完成")
+                        #endif
+                    }
+                }
+            }
             .onAppear {
                 // 每个窗口单独安装诊断回调。示例仅记录原因分类，不输出业务错误、路由参数或用户信息。
                 // 仅在调试构建观察异常。不要在回调中强捕获管理器，也不要上报用户参数。

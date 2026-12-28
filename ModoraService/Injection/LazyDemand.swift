@@ -6,6 +6,7 @@ import Foundation
 @MainActor
 final class LazyDemand {
     init() {}
+    let cancellation = OperationCancellation()
     weak var recipient: AnyObject?
     weak var transaction: OperationTransaction?
     struct Waiter {
@@ -26,6 +27,7 @@ final class LazyDemand {
     func remove(_ id: UUID) {
         waiters[id] = nil
         if !active {
+            cancellation.cancel()
             transaction?.cancel()
         }
     }

@@ -14,6 +14,8 @@ final class Uses: SyntaxVisitor {
     var factories: [String] = []
     var dependencies: [String] = []
     var section = ""
+    var scopes: [String: String] = [:]
+    var factoryRequests: [String: [String]] = [:]
     override func visit(_ expr: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
         #if compiler(<5.10)
         let member = expr.name.text
@@ -39,8 +41,25 @@ final class Uses: SyntaxVisitor {
         }
         let name = call.calledExpression.trimmedDescription.split(separator: ".").last
         switch (section, name) {
-        case ("inject", "resolve"): dependencies.append(key)
-        case ("factories", "init"), ("factories", "ServiceFactory"): factories.append(key)
+        case ("inject", "resolve"), ("build", "resolve"): dependencies.append(key)
+        case ("factories", "init"), ("factories", "ServiceFactory"):
+            factories.append(key)
+            #if compiler(>=5.10)
+            let arguments = call.arguments
+            #else
+            let arguments = call.argumentList
+            #endif
+            if let scope = arguments.first(where: { $0.label?.text == "scope" })?.expression.as(
+                MemberAccessExprSyntax.self
+            ) {
+                scopes[key] = String(scope.trimmedDescription.split(separator: ".").last ?? "")
+            }
+            // 解析直接写出的构造依赖，不对不透明辅助函数或捕获的外部对象作推断。
+            let nested = Uses(viewMode: .sourceAccurate)
+            nested.section = "build"
+            nested.walk(call)
+            factoryRequests[key] = nested.dependencies
+            return .skipChildren
         case ("destinations", "init"), ("destinations", "ModuleDestination"): routes.append(key)
         default: break
         }
@@ -48,14 +67,82 @@ final class Uses: SyntaxVisitor {
     }
 }
 
+// 保留编译条件的嵌套结构，由目标编译器求值，避免按宿主平台猜测 os、arch 和 canImport。
+// 探针只包含条件指令和占位结构体，不编译或执行业务源文件。
+final class Branches: SyntaxVisitor {
+    var probe = ""
+    var spans: [(Int, Int, Int)] = []
+    override func visit(_ clause: IfConfigClauseSyntax) -> SyntaxVisitorContinueKind {
+        let id = spans.count
+        let start = clause.poundKeyword.positionAfterSkippingLeadingTrivia.utf8Offset
+        let body = clause.elements?.position.utf8Offset ?? clause.endPosition.utf8Offset
+        spans.append((start, body, clause.endPositionBeforeTrailingTrivia.utf8Offset))
+        probe += clause.poundKeyword.text + " " + (clause.condition?.trimmedDescription ?? "")
+        probe += "\nstruct ModoraBranch\(id) {}\n"
+        return .visitChildren
+    }
+    override func visitPost(_ node: IfConfigDeclSyntax) {
+        let start = node.poundEndif.positionAfterSkippingLeadingTrivia.utf8Offset
+        let end = node.poundEndif.endPositionBeforeTrailingTrivia.utf8Offset
+        spans.append((start, end, end))
+        probe += "#endif\n"
+    }
+}
+
+func activeSource(_ input: String) throws -> SourceFileSyntax {
+    let tree = Parser.parse(source: input)
+    let visitor = Branches(viewMode: .sourceAccurate)
+    visitor.walk(tree)
+    if visitor.spans.isEmpty { return tree }
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("Conditions.swift")
+    try visitor.probe.write(to: file, atomically: true, encoding: .utf8)
+    let env = ProcessInfo.processInfo.environment
+    var flags = ["swiftc", "-frontend", "-dump-ast"]
+    if let sdk = env["SDKROOT"], !sdk.isEmpty { flags += ["-sdk", sdk] }
+    if let target = env["SWIFT_TARGET"] { flags += ["-target", target] }
+    if let version = env["SWIFT_VERSION"] {
+        flags += ["-swift-version", version.replacingOccurrences(of: ".0", with: "")]
+    }
+    for flag in (env["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] ?? "").split(separator: " ")
+    where !flag.hasPrefix("$") {
+        flags += ["-D", String(flag)]
+    }
+    for (key, flag) in [("MODORA_IMPORT_PATHS", "-I"), ("MODORA_FRAMEWORK_PATHS", "-F")] {
+        for path in (env[key] ?? "").split(separator: ":") { flags += [flag, String(path)] }
+    }
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    task.arguments = flags + [file.path]
+    let pipe = Pipe()
+    task.standardOutput = pipe
+    try task.run()
+    let ast = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    task.waitUntilExit()
+    guard task.terminationStatus == 0 else { exit(1) }
+    var bytes = Array(input.utf8)
+    for (id, span) in visitor.spans.enumerated() {
+        let active = ast.contains("\"ModoraBranch\(id)\"")
+        for i in span.0..<(active ? span.1 : span.2) where bytes[i] != 10 { bytes[i] = 32 }
+    }
+    return Parser.parse(source: String(decoding: bytes, as: UTF8.self))
+}
+
+let environment = ProcessInfo.processInfo.environment
+let mode = environment["MODORA_GRAPH_MODE"]
+var identities = [String]()
+
 var count = 0
 var providers = [String: String]()
 var routes = [String: String]()
-var standalone = Set<String>()
+var scopes = [String: String]()
+var factoryEdges = [String: [String]]()
 var requests = [String: [String]]()
 var errors = [String]()
 for file in CommandLine.arguments.dropFirst() {
-    let tree = Parser.parse(source: try String(contentsOfFile: file, encoding: .utf8))
+    let tree = try activeSource(String(contentsOfFile: file, encoding: .utf8))
     for statement in tree.statements {
         // 路由提供者可以是结构体或枚举，每组只有一个注册锚点。普通页面的 @Injectable 不生成锚点。
         let record = statement.item.as(ClassDeclSyntax.self)
@@ -84,6 +171,10 @@ for file in CommandLine.arguments.dropFirst() {
             continue
         }
         count += 1
+        identities.append(
+            [environment["MODORA_GRAPH_MODULE"], name].compactMap { $0 }.joined(separator: ".")
+        )
+        if mode == "manifest" { continue }
         let owner = file + "/" + name
         let uses = Uses(viewMode: .sourceAccurate)
         // 独立服务与模块工厂共享协议命名空间。只识别语法中明确声明的元类型。
@@ -98,6 +189,16 @@ for file in CommandLine.arguments.dropFirst() {
                 uses.factories.append(contract.trimmedDescription)
             } else {
                 uses.factories.append(name)
+            }
+        }
+        if markers.contains("Service"), let key = uses.factories.first {
+            uses.scopes[key] = "session"
+            for attr in attributes {
+                guard let macro = attr.as(AttributeSyntax.self),
+                    case .argumentList(let args) = macro.arguments,
+                    let value = args.first(where: { $0.label?.text == "scope" })?.expression
+                else { continue }
+                uses.scopes[key] = String(value.trimmedDescription.split(separator: ".").last ?? "")
             }
         }
         for member in members {
@@ -135,12 +236,20 @@ for file in CommandLine.arguments.dropFirst() {
                 ?? function ?? ""
             uses.walk(decl)
         }
-        standalone.formUnion(uses.factories)
+        for key in uses.services { scopes[key] = "module" }
+        scopes.merge(uses.scopes) { _, value in value }
+        factoryEdges.merge(uses.factoryRequests) { _, value in value }
         for key in uses.services + uses.factories {
             if let prior = providers[key] {
                 errors.append("duplicate service \(key) in \(prior), \(owner)")
             }
-            providers[key] = owner
+            if uses.factories.contains(key) {
+                let node = owner + "#" + key
+                providers[key] = node
+                requests[node] = uses.factoryRequests[key] ?? []
+            } else {
+                providers[key] = owner
+            }
         }
         for key in uses.routes {
             if let prior = routes[key] {
@@ -166,13 +275,26 @@ func visit(_ current: String, _ path: [String]) {
             errors.append("missing service \(key) for \(current)")
             continue
         }
-        if !standalone.contains(key) {
-            visit(provider, path + [current])
-        }
+        visit(provider, path + [current])
     }
 }
 for name in requests.keys.sorted() {
     visit(name, [])
+}
+// 与 ServiceScope.permits 对齐。transient 继承上层约束，避免借临时工厂绕过作用域检查。
+let ranks = ["application": 0, "scene": 1, "session": 2, "module": 3, "page": 4]
+for (key, scope) in scopes.sorted(by: { $0.key < $1.key }) {
+    guard let parent = ranks[scope] else { continue }
+    var stack = factoryEdges[key] ?? []
+    var seen = Set<String>()
+    while let child = stack.popLast() {
+        guard seen.insert(child).inserted, let target = scopes[child] else { continue }
+        if target == "transient" {
+            stack += factoryEdges[child] ?? []
+        } else if let rank = ranks[target], rank > parent {
+            errors.append("lifetime: \(key) (\(scope)) -> \(child) (\(target))")
+        }
+    }
 }
 for error in errors {
     FileHandle.standardError.write(Data("error: \(error)\n".utf8))
@@ -180,4 +302,17 @@ for error in errors {
 if !errors.isEmpty {
     exit(1)
 }
-print(count)
+switch mode {
+case "manifest": print(identities.sorted().joined(separator: "\n"))
+case "graph":
+    let report: [String: Any] = [
+        "registrations": identities.sorted(), "services": providers, "scopes": scopes,
+        "routes": routes, "dependencies": requests
+    ]
+    let data = try JSONSerialization.data(
+        withJSONObject: report,
+        options: [.sortedKeys, .prettyPrinted]
+    )
+    print(String(decoding: data, as: UTF8.self))
+default: print(count)
+}

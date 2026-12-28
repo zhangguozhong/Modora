@@ -236,3 +236,21 @@ extension ModuleNavigatorTests {
         XCTAssertNil(page)
     }
 }
+
+extension ModuleNavigatorTests {
+    @MainActor
+    func testNativeDismissRestoresHistoryAsBack() async throws {
+        let recorder = Recorder()
+        let manager = ModoraManager(
+            types: [FirstScreen.self, SecondScreen.self],
+            navigator: recorder
+        )
+        manager.open(try XCTUnwrap(manager.descriptor(for: FirstScreen.self)))
+        _ = try await manager.openAndWait(Visit(number: 1))
+        manager.presentationDidDismiss(try XCTUnwrap(manager.presentationID))
+        await manager.waitUntilIdle()
+        XCTAssertTrue(manager.currentPage is Page)
+        XCTAssertEqual(recorder.opened.count, 2)
+        XCTAssertEqual(recorder.returned, [try XCTUnwrap(manager.presentationID)])
+    }
+}

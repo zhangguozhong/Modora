@@ -22,10 +22,13 @@ SWIFT
 check -D EXTRA "$tmp/Extra.swift"
 rm "$tmp/Extra.swift"
 check
-build -parse-as-library -c Tests/Archive.swift -o "$tmp/archive.o"
+build -module-name ArchiveFeature -parse-as-library -c Tests/Archive.swift -o "$tmp/archive.o"
 xcrun ar rcs "$tmp/libFeature.a" "$tmp/archive.o"
 build -parse-as-library -Xlinker -dead_strip "${modora_libs[@]}" -lFeature -Xlinker -ObjC Tests/Regression.swift -o "$tmp/regression"
-"$tmp/regression"
+MODORA_MANIFEST="$tmp/actual" "$tmp/regression"
+Tools/modora manifest --module ArchiveFeature Tests/Archive.swift --output "$tmp/expected"
+Tools/modora verify "$tmp/expected" "$tmp/actual"
+bash Tests/RegistrationIdentity.sh
 Tools/check.sh --binary "$tmp/regression" Tests/Archive.swift
 bash Tests/StaticChecks.sh "${DERIVED_FILE_DIR:-$PWD/.work}/ModoraChecks/checkGraph"
 build -parse-as-library -lModoraRegistry Tests/BadRecord.swift -o "$tmp/bad"

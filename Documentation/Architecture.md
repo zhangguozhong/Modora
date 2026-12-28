@@ -1,4 +1,4 @@
-# Modora 1.0.0 内部结构
+# Modora 1.1.0 内部结构
 
 每个窗口创建一个 `ModoraManager`。同一个宿主应用的窗口可以共享 `ApplicationContext`，窗口的实例表、命令队列、导航历史和作用域索引分别创建。同一个窗口的模块、路由和服务使用同一份管理器状态。
 
@@ -12,10 +12,19 @@
 | [ModoraModule](../ModoraModule) | ModoraCore、ModoraPresentation | 模块创建、生命周期、事件分发、实例回收，声明 `@BizModule`、`@SubApp` |
 | [ModoraRouter](../ModoraRouter) | ModoraCore、ModoraPresentation | 目的地索引、类型校验、独立解析与操作，声明 `@RouteProvider`、`@Route` |
 | [ModoraService](../ModoraService) | ModoraCore | 工厂、窗口缓存、共享租约与延迟解析，声明 `@Service`、`@Injectable` 和注入属性包装器 |
+| [ModoraTesting](../ModoraTesting) | ModoraCore | 可选。隔离测试上下文与工厂替换，提供记录器和替身时钟 |
+| [ModoraDeepLink](../ModoraDeepLink) | ModoraRouter | 可选。将允许的外部链接转换成窗口内的类型路由 |
 
-无 UI 的调用方按需要组合最后三行。功能模块通过 Core 的共享契约协作，不能直接依赖另一个功能模块。在 SwiftPM 中添加对应产品，在 CocoaPods 中选择 `Modora/Module`、`Modora/Router`、`Modora/Service` 子规格，源码都导入表中对应的 Swift 模块。仅依赖 `ModoraCore` 无法使用全部功能宏。升级时还需检查带模块前缀的类型引用和持久化的反射名。
+无 UI 的调用方按需要组合 Module、Router 和 Service。功能模块通过 Core 的共享契约协作，不能直接依赖另一个功能模块。在 SwiftPM 中添加对应产品，在 CocoaPods 中选择 `Modora/Module`、`Modora/Router`、`Modora/Service` 子规格，源码都导入表中对应的 Swift 模块。仅依赖 `ModoraCore` 无法使用全部功能宏。升级时还需检查带模块前缀的类型引用和持久化的反射名。
 
-SwiftPM 的 `ModoraUIKit` 和 `ModoraSwiftUI` 各自导出三个功能模块，`Modora` 再提供两个适配层。CocoaPods 将所选适配层编入 `Modora`，功能依赖仍分别编译。独立 Demo 由 [project.yml](../project.yml) 生成，直接将两个适配层编入 App，只有六个框架 target 共享包级访问权限。新增或移动框架文件后执行 `xcodegen generate` 并检查源码归属。
+SwiftPM 的 `ModoraUIKit` 和 `ModoraSwiftUI` 各自导出三个功能模块，`Modora` 再提供两个适配层。CocoaPods 将所选适配层编入 `Modora`，功能依赖仍分别编译。独立 Demo 由 [project.yml](../project.yml) 生成，直接将两个适配层编入 App，显式链接 ModoraDeepLink 演示外部入口。新增或移动框架文件后执行 `xcodegen generate` 并检查源码归属。
+
+### 1.1 请求与交互边界
+
+1. [调度器](../ModoraCore/Infrastructure/Scheduling/CommandScheduler.swift) 按窗口管理容量，排队的可取消命令通过独立槽持有参数。取消时直接清空负载，累计空槽达到压缩条件时批量移除。生命周期和作用域释放不参与容量竞争。
+2. [请求](../ModoraCore/Infrastructure/Scheduling/ScheduledRequest.swift) 在提交时确定总截止点。普通排队、等待窗口激活、事务执行各有独立预算。恢复激活时沿用原总截止点。未设置预算的阶段无需创建超时任务。窗口重置时先使旧代次失效，再唤醒未完成的调用方。
+3. [路由回执](../ModoraRouter/Routing/NavigationRequest.swift) 只在展示令牌有效且已向所配置的导航器交付后成功。若进入回调切换到后台，等待恢复时再次检查令牌。已提交的展示不会因等待者超时而被撤销。原生返回按令牌确认，恢复历史页时发送回退事件。
+4. 交互结果在事务外单独等待。页面通过当前路由器提交一次，页面失效时取消未决结果。宿主负责实际 UI 转场和交互取消判定。请求诊断按请求 ID 汇总，事务 ID 用来关联阶段事件，用户停留时间不计入导航耗时。
 
 ### 功能调用与业务注册
 
@@ -129,8 +138,8 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 
 ## 按需导入的回归检查
 
-- 先在本地准备与编译器匹配的 SwiftSyntax 缓存和锁文件。运行 `python3 Tools/check-spm.py`，分别构建七个外部客户端，核对最终链接清单。宿主与框架分属不同的 Swift package，客户端不能依赖框架内部的 `package` 接口。
-- 运行 `python3 Tools/check-pods.py --isolated`，通过本地开发 Pod 验证多 target 工程和七个独立工程。脚本校验链接列表、宏插件数量和编译参数，针对未选模块额外执行反向导入检查。
+- 先在本地准备与编译器匹配的 SwiftSyntax 缓存和锁文件。运行 `python3 Tools/check-spm.py`，分别构建十一种外部客户端，核对最终链接清单。宿主与框架分属不同的 Swift package，客户端不能依赖框架内部的 `package` 接口。
+- 运行 `python3 Tools/check-pods.py --isolated`，通过本地开发 Pod 验证多 target 工程和十一个独立工程。脚本校验链接列表、宏插件数量和编译参数，针对未选模块额外执行反向导入检查。
 - 两种工具共用 [组合客户端](../Tests/Combination.swift)。Module 单选时仍可通过 `provides` 建立旧业务的实例依赖。Router 在操作失败后必须清理本次作用域、保留展示并允许重试。Service 按会话复用实例，退出后重新创建。组合使用时还会检查条件编译下的属性注入、跨入口返回和会话清理。
 - 共享展示层的协议遵循通过模块和路由的协议继承关系参与链接。仅从 Core 动态查询协议不能保证静态归档中的实现被链接器保留。调整实现位置时，需在开启无用代码剔除的客户端中实际执行操作。
 - 运行 `bash Tests/linkage.sh`，对开启和关闭全模块优化的静态归档分别编译最小客户端，检查未导入的功能 API 不可见，并开启无用代码剔除执行测试。预热和内联目的地用例直接传入类型，其余客户端通过宏注册。外部业务静态库中的匿名注册记录仍需按接入说明保留。

@@ -1,0 +1,243 @@
+import Foundation
+
+/// 调度阶段错误独立于 ModoraError，保留旧业务对公开枚举的穷举。
+public enum RequestFailure: Error, Equatable, Sendable {
+    case queueTimeout, totalTimeout, activationTimeout, capacity, replaced, unavailable
+}
+
+/// 各阶段使用单调时钟，单位为秒。工厂调用可能嵌套在构建或准备之内，不能直接相加。
+public struct RequestTimings: Sendable {
+    public package(set) var preparation: TimeInterval = 0
+    public package(set) var validation: TimeInterval = 0
+    public package(set) var construction: TimeInterval = 0
+    public package(set) var services: TimeInterval = 0
+    public package(set) var commit: TimeInterval = 0
+    public package(set) var rollback: TimeInterval = 0
+}
+
+/// 仅包含值，不保留路由参数、页面、错误上下文或用户输入。
+public struct RequestEvent: Sendable {
+    public let id: UUID
+    public let operationID: UUID?
+    public let succeeded: Bool
+    public let timings: RequestTimings
+    public let queueDuration: TimeInterval
+    public let activationDuration: TimeInterval
+    public let elapsed: TimeInterval
+    public let failure: RequestFailure?
+    public let cancelled: Bool
+}
+
+/// 页面结果的等待期独立于事务。Core 只负责撤销，结果类型由 Router 校验。
+@MainActor
+package protocol PageCompletion: AnyObject {
+    func cancel()
+}
+
+@MainActor
+package final class ScheduledRequest {
+    let id = UUID()
+    let total: OperationDeadline?
+    var timings = RequestTimings()
+    private var operationID: UUID?
+    private let generation: UUID
+    private var stage: OperationDeadline?
+    private var timer: Task<Void, Never>?
+    private var created = ProcessInfo.processInfo.systemUptime
+    private var deferredAt: TimeInterval?
+    private var waited: TimeInterval = 0
+    private var deferred: TimeInterval = 0
+    private weak var manager: ModoraManager?
+    private var source: OperationOrigin?
+    private var queued = true
+    private var done = false
+    var failure: Error?
+    weak var transaction: OperationTransaction? {
+        didSet { operationID = transaction?.operationID }
+    }
+    private var cancellation: OperationCancellation?
+    private var completion: ((Result<UUID, Error>) -> Void)?
+    private var page: (any PageCompletion)?
+    private var token: UUID?
+    var detach: (() -> Void)?
+    var pending: Bool { !done && deferredAt != nil }
+
+    init(
+        _ manager: ModoraManager,
+        cancellation: OperationCancellation?,
+        page: (any PageCompletion)?,
+        completion: ((Result<UUID, Error>) -> Void)?
+    ) {
+        self.manager = manager
+        generation = manager.contextGeneration
+        self.cancellation = cancellation
+        self.page = page
+        self.completion = completion
+        let timeout = manager.configuration.timeout
+        total = timeout.total.map(OperationDeadline.init)
+        stage = timeout.queueWait.map(OperationDeadline.init)
+    }
+
+    func arm(source: OperationOrigin?) {
+        self.source = source
+        source?.observe(id) { [weak self] in self?.cancel() }
+        cancellation?.releaseQueued = { [weak self] in self?.reject(CancellationError()) }
+        schedule()
+    }
+
+    /// 未设置预算时不创建定时任务。恢复前台不会重置首次提交的总截止点。
+    private func schedule() {
+        timer?.cancel()
+        guard let limit = OperationDeadline.earliest(total, stage) else { return }
+        timer = Task { @MainActor [weak self] in
+            while limit.remaining > 0 {
+                do { try await Task.sleep(nanoseconds: UInt64(limit.remaining * 1e9)) } catch {
+                    return
+                }
+            }
+            guard !Task.isCancelled else { return }
+            self?.expireIfNeeded()
+        }
+    }
+
+    private func expireIfNeeded() {
+        if total?.remaining == 0 {
+            reject(RequestFailure.totalTimeout)
+        } else if stage?.remaining == 0 {
+            reject(pending ? RequestFailure.activationTimeout : RequestFailure.queueTimeout)
+        }
+    }
+
+    func start() -> Bool {
+        expireIfNeeded()
+        guard !done else { return false }
+        if source?.revoked == true {
+            reject(CancellationError())
+            return false
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let deferredAt { deferred += now - deferredAt } else { waited = now - created }
+        queued = false
+        deferredAt = nil
+        timer?.cancel()
+        stage = nil
+        cancellation?.releaseQueued = nil
+        cancellation = nil
+        detach = nil
+        failure = nil
+        return true
+    }
+
+    func deferUntilActive(in manager: ModoraManager) {
+        guard !done else { return }
+        deferredAt = ProcessInfo.processInfo.systemUptime
+        stage = manager.configuration.timeout.navigationDeferral.map(OperationDeadline.init)
+        schedule()
+    }
+
+    func didPublish(_ token: UUID, in manager: ModoraManager) {
+        guard !done, !pending else { return }
+        self.token = token
+        manager.pageCompletion = page
+        page = nil
+    }
+
+    func cancel() {
+        // 已提交的页面不能回滚；等待宿主交付的观察者可以放弃等待。
+        if manager?.awaitingDelivery === self {
+            reject(CancellationError())
+            return
+        }
+        guard token == nil, !done, transaction?.hasCommittedPresentation != true else { return }
+        if queued || pending {
+            reject(CancellationError())
+        } else {
+            failure = CancellationError()
+            transaction?.cancel()
+        }
+    }
+
+    func finish() {
+        if manager?.awaitingDelivery === self {
+            expireIfNeeded()
+            if let deferredAt { deferred += ProcessInfo.processInfo.systemUptime - deferredAt }
+            deferredAt = nil
+        }
+        guard !pending, !done else { return }
+        if let token, let manager, manager.presentation?.token == token,
+            manager.presentation?.generation == manager.contextGeneration
+        {
+            if manager.navigator != nil && manager.deliveredPresentationID != token {
+                manager.awaitingDelivery = self
+                stage = manager.configuration.timeout.navigationDeferral.map(OperationDeadline.init)
+                deferredAt = ProcessInfo.processInfo.systemUptime
+                schedule()
+                return
+            }
+            settle(.success(token))
+        } else if let failure {
+            reject(failure)
+        } else if completion != nil {
+            reject(RequestFailure.unavailable)
+        } else {
+            settle(.success(id))
+        }
+    }
+
+    func reject(_ error: Error) { settle(.failure(error)) }
+
+    /// 必须先摘除等待者及负载，再交付结果。重置、来源撤销和计时器均可能在同一轮重入。
+    private func settle(_ result: Result<UUID, Error>) {
+        guard !done else { return }
+        done = true
+        timer?.cancel()
+        source?.observe(id, nil)
+        source = nil
+        detach?()
+        detach = nil
+        if manager?.awaitingDelivery === self { manager?.awaitingDelivery = nil }
+        if manager?.pendingRequest === self {
+            manager?.pendingRequest = nil
+            manager?.pendingNavigation = nil
+        }
+        var error: Error?
+        if case .failure(let cause) = result {
+            error = cause
+            cancellation?.releaseQueued = nil
+            cancellation?.reject(cause)
+            page?.cancel()
+        }
+        cancellation = nil
+        page = nil
+        let notify = completion
+        completion = nil
+        notify?(result)
+        if let observer = manager?.onRequestEvent {
+            let now = ProcessInfo.processInfo.systemUptime
+            let event = RequestEvent(
+                id: id,
+                operationID: operationID,
+                succeeded: error == nil,
+                timings: timings,
+                queueDuration: queued ? now - created : waited,
+                activationDuration: deferred + (deferredAt.map { now - $0 } ?? 0),
+                elapsed: now - created,
+                failure: error as? RequestFailure,
+                cancelled: error is CancellationError
+            )
+            let epoch = generation
+            Task { @MainActor [weak manager] in
+                guard manager?.contextGeneration == epoch else { return }
+                observer(event)
+            }
+        }
+    }
+}
+
+extension ModoraManager {
+    /// 宿主在原生返回真正完成后调用。交互式转场被取消时无需通知，过期令牌会被忽略。
+    public func presentationDidDismiss(_ token: UUID) {
+        guard presentation?.token == token else { return }
+        enqueue(.dismiss(token))
+    }
+}

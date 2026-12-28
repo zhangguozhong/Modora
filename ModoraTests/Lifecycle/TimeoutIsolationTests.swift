@@ -1,3 +1,4 @@
+import ModoraService
 import ModoraModule
 import XCTest
 
@@ -250,5 +251,35 @@ extension TimeoutIsolationTests {
         await manager.waitForCleanup()
         XCTAssertEqual(timeoutCount, 1)
         XCTAssertEqual(manager.presentationID, original)
+    }
+}
+
+extension TimeoutIsolationTests {
+    func testQueueBudgetDoesNotWaitForHead() async throws {
+        let hold = Hold()
+        Suspended.next = hold
+        defer {
+            hold.resume()
+            Suspended.next = nil
+        }
+        var configuration = ModoraConfiguration()
+        configuration.timeout.queueWait = 0.08
+        let manager = ModoraManager(
+            types: [Suspended.self],
+            services: [
+                ServiceFactory(Int.self, scope: .session, make: { 1 })
+            ],
+            configuration: configuration
+        )
+        manager.open(manager.modules[0])
+        while hold.continuation == nil && !hold.completed { await Task.yield() }
+        do {
+            _ = try await manager.service(Int.self)
+            XCTFail()
+        } catch RequestFailure.queueTimeout {}
+        XCTAssertFalse(hold.completed)
+        XCTAssertEqual(manager.diagnosticSnapshot().pendingCommands, 0)
+        hold.resume()
+        await manager.waitUntilIdle()
     }
 }
