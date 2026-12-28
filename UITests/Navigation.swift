@@ -69,7 +69,12 @@ extension Navigation {
             app.swipeDown()
         }
         XCTAssertTrue(notes.staticTexts["未创建"].waitForExistence(timeout: 3))
-        notes.buttons["模块管理"].tap()
+        // 旧版 XCTest 对滚动后重建的 SwiftUI Menu 可能返回无效命中点。
+        // 按当前 Notes 行内菜单的实时中心点击，随后验证真正出现了卸载操作。
+        let menu = notes.buttons["模块管理"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["安全卸载"].waitForExistence(timeout: 3))
         app.buttons["安全卸载"].tap()
         XCTAssertTrue(notes.buttons["启用"].waitForExistence(timeout: 3))
         notes.buttons["启用"].tap()
