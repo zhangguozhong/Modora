@@ -18,6 +18,7 @@ package final class NotificationResponseCoordinator {
         let caller: EventExecution?
         let source: OperationOrigin?
         // 即使由另一窗口完成合并请求，也要恢复这一位调用者自己的提交环境。
+        @MainActor
         func withOrigin(_ body: () -> Void) {
             let scene = owner.map {
                 SceneOrigin($0, generation: generation)
