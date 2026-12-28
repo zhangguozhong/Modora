@@ -119,10 +119,15 @@ extension Navigation {
             throw XCTSkip("当前系统不支持通过 XCUIApplication 交付 URL")
         }
         let app = XCUIApplication()
-        app.launch()
-        let title = UUID().uuidString.prefix(8)
+        // open 自带启动行为。明确终止上一条用例的进程，避免 URL 落到正在重建的旧窗口。
+        if app.state != .notRunning {
+            app.terminate()
+        }
+        let title = "Note-" + UUID().uuidString.prefix(8)
         let url = try XCTUnwrap(URL(string: "modora-demo://notes/draft/\(title)"))
         app.open(url)
-        XCTAssertTrue(app.staticTexts["收听笔记 · \(title)"].waitForExistence(timeout: 8))
+        let page = app.staticTexts["收听笔记 · \(title)"]
+        XCTAssertTrue(page.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["返回电台"].exists)
     }
 }
