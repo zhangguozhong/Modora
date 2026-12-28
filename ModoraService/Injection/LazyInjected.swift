@@ -6,7 +6,8 @@ import Foundation
 @MainActor
 public final class LazyInjected<Value> {
     private var cached: Value?
-    private var load: ((LazyDemand) async throws -> Value)?
+    // 加载与缓存均在主执行器完成，避免旧编译器要求业务服务跨隔离域传递。
+    private var load: (@MainActor (LazyDemand) async throws -> Value)?
     private var pending: LazyDemand?
     private weak var manager: ModoraManager?
     private weak var recipient: AnyObject?
