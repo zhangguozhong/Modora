@@ -4,6 +4,9 @@ import Foundation
 package struct SceneOrigin: Sendable {
     @TaskLocal
     package static var current: SceneOrigin?
+    /// 审核回调及其普通子任务只允许返回决策，不能绕过策略向另一个窗口提交操作。
+    @TaskLocal
+    package static var reviewing = false
     package let owner: ObjectIdentifier
     package let generation: UUID?
     package init(_ manager: ModoraManager, generation: UUID?) {
@@ -15,7 +18,7 @@ package struct SceneOrigin: Sendable {
 extension ModoraManager {
     /// 失效回调仍须完成清理，但不得向下一窗口写入请求。
     package var acceptsInput: Bool {
-        guard EventExecution.current?.valid != false,
+        guard !SceneOrigin.reviewing, EventExecution.current?.valid != false,
             OperationOrigin.current?.revoked != true
         else {
             return false

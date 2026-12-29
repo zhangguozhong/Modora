@@ -48,6 +48,9 @@ private struct DemoRoot: View {
     private var modora = ModoraManager(configuration: .init(navigationTiming: .whenActive))
     @State
     private var waitingForCleanup = false
+    // SwiftUI 每次计算 body 都可能重建视图值，解析表只在本窗口收到第一个链接时创建。
+    @State
+    private var linkResolver: DeepLinkResolver?
     var body: some View {
         NavigationView {
             List {
@@ -120,7 +123,8 @@ private struct DemoRoot: View {
                 else { return }
                 Task { @MainActor in
                     do {
-                        let resolver = try DeepLinkResolver(origins: sources)
+                        let resolver = try linkResolver ?? DeepLinkResolver(origins: sources)
+                        linkResolver = resolver
                         try await modora.open(url, using: resolver)
                     } catch {
                         #if DEBUG

@@ -28,7 +28,7 @@ done
 if (( ${v%%.*} >= 6 )); then
     modora_build_modules "$tmp/strict" static "${flags[@]}" -swift-version 6 -strict-concurrency=complete -whole-module-optimization
     for product in ModoraDeepLink ModoraTesting; do
-        "$compiler" "${flags[@]}" -swift-version 6 -strict-concurrency=complete -package-name Modora -parse-as-library -I "$tmp/strict" -module-name "$product" -typecheck "$product"/*.swift
+        "$compiler" "${flags[@]}" -swift-version 6 -strict-concurrency=complete -package-name Modora -parse-as-library -I "$tmp/strict" -load-plugin-library "$tmp/strict/libModoraMacros.dylib" -module-name "$product" -typecheck "$product"/*.swift
     done
     echo "PASS: all non-UI modules, Swift 6 strict concurrency"
 fi

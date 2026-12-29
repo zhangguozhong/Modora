@@ -7,5 +7,6 @@ extension ModoraManager {
 
     func finishResolvedScopes(_ ids: Set<UUID>) {
         resourceScopes.release(ids)
+        commandReview?.invalidate([])
     }
 }

@@ -36,6 +36,7 @@ extension ModoraManager {
 
     /// 在目录更新前检查路由提供者和实际目的地。重新启用不能复活已卸载的请求。
     func discardNavigation(affectedBy victims: Set<ModuleDescriptor.ID>) {
+        commandReview?.invalidate(victims)
         switch pendingNavigation {
         case .open(let item):
             if victims.contains(item.id) {

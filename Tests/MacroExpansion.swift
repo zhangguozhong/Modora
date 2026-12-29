@@ -8,6 +8,30 @@ import SwiftSyntaxMacros
 @main
 struct MacroExpansionChecks {
     static func main() throws {
+        // 属性生成的适配器和注册记录必须是一组。错误模板应在生成记录前失败。
+        let model: DeclSyntax = "struct Sample { let id: Int }"
+        let input = model.as(StructDeclSyntax.self)!
+        let links = try DeepLinkMacro.expansion(
+            of: "@DeepLink(\"/a/:id\",\"/b\")",
+            providingPeersOf: input,
+            in: BasicMacroExpansionContext()
+        )
+        precondition(links.count == 2 && links.allSatisfy { !$0.hasError })
+        precondition(links[0].description.contains("parameters.decode(Int.self"))
+        precondition(links[1].description.contains("modoraDeepLinkType(__modoraLinks_Sample.self)"))
+        for invalid: AttributeSyntax in [
+            "@DeepLink(\"/a/:other\")", "@DeepLink(\"/a/:id\",\"/a/b\")",
+            "@DeepLink(\"/a/:id/:id\")", "@DeepLink(\"/a\",aliases:[\"bad\":\"id\"])"
+        ] {
+            do {
+                _ = try DeepLinkMacro.expansion(
+                    of: invalid,
+                    providingPeersOf: input,
+                    in: BasicMacroExpansionContext()
+                )
+                preconditionFailure("invalid mapping")
+            } catch is RegistrationError {}
+        }
         let declaration: DeclSyntax = "final class Sample {}"
         let type = declaration.as(ClassDeclSyntax.self)!
         let attribute: AttributeSyntax = "@Registered"

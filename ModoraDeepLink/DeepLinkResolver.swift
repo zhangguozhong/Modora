@@ -46,7 +46,7 @@ public struct DeepLinkResolver {
     }
     private struct Rule {
         let parts: [String]
-        let mapping: any DeepLinkMapping.Type
+        let mapping: DeepLinkDescriptor
         func overlaps(_ other: Rule) -> Bool {
             parts.count == other.parts.count
                 && zip(parts, other.parts).allSatisfy {
@@ -54,10 +54,24 @@ public struct DeepLinkResolver {
                 }
         }
     }
+    fileprivate let group = UUID()
     private let origins: Set<Origin>
+    private let policy: DeepLinkPolicy
+    // 固定路径直接查表。动态模板只扫描同段数的候选，初始化时拒绝所有交叉规则。
+    private var fixed: [[String]: Rule] = [:]
     private var rules: [Int: [Rule]] = [:]
 
+    /// 旧的显式 mappings 列表仍表示白名单，不能再自动混入其他模块。
     public init(origins: [String], mappings: [any DeepLinkMapping.Type]? = nil) throws {
+        try self.init(origins: origins, policy: DeepLinkPolicy(), mappings: mappings)
+    }
+
+    public init(
+        origins: [String],
+        policy: DeepLinkPolicy,
+        mappings: [any DeepLinkMapping.Type]? = nil
+    ) throws {
+        self.policy = policy
         self.origins = try Set(
             origins.map {
                 guard let parts = URLComponents(string: $0), parts.query == nil,
@@ -67,9 +81,16 @@ public struct DeepLinkResolver {
             }
         )
         guard !self.origins.isEmpty else { throw DeepLinkError.invalidOrigin }
-        let declarations =
-            mappings ?? ModoraTypeRegistry.types().compactMap { $0 as? any DeepLinkMapping.Type }
-        for mapping in declarations {
+        let discovered = mappings == nil ? ModoraTypeRegistry.types() : []
+        let legacy = mappings ?? discovered.compactMap { $0 as? any DeepLinkMapping.Type }
+        var entries = legacy.filter { policy.includes?($0) ?? true }.map { type in
+            DeepLinkDescriptor(type.pattern, keys: nil) { try type.route($0) }
+        }
+        for case let provider as any DeepLinkProviding.Type in discovered {
+            if let filter = policy.includes, !filter(provider.declaration) { continue }
+            entries += provider.deepLinks
+        }
+        for mapping in entries {
             let pattern = mapping.pattern
             guard !pattern.contains("?"), !pattern.contains("#"), !pattern.contains("%") else {
                 throw DeepLinkError.invalidPattern
@@ -85,7 +106,15 @@ public struct DeepLinkResolver {
             guard rules[parts.count]?.contains(where: rule.overlaps) != true else {
                 throw DeepLinkError.ambiguousPattern
             }
-            rules[parts.count, default: []].append(rule)
+            if names.isEmpty {
+                guard fixed[parts] == nil else { throw DeepLinkError.ambiguousPattern }
+                fixed[parts] = rule
+            } else {
+                guard !fixed.values.contains(where: rule.overlaps) else {
+                    throw DeepLinkError.ambiguousPattern
+                }
+                rules[parts.count, default: []].append(rule)
+            }
         }
     }
 
@@ -102,13 +131,41 @@ public struct DeepLinkResolver {
         }
     }
 
+    /// Foundation 可能在构造 URL 时修复无效的百分号。接收原始文本时先拒绝这类输入。
+    public func route(forString text: String) throws -> any ModuleRoute {
+        guard text.utf8.count <= policy.maximumBytes else {
+            throw DeepLinkParameterError.limitExceeded
+        }
+        guard text.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw DeepLinkError.invalidParameter
+        }
+        let bytes = Array(text.utf8)
+        for i in bytes.indices where bytes[i] == 37 {
+            guard i + 2 < bytes.count,
+                bytes[(i + 1)...(i + 2)].allSatisfy({ Character(UnicodeScalar($0)).isHexDigit })
+            else {
+                throw DeepLinkError.invalidParameter
+            }
+        }
+        guard let url = URL(string: text) else { throw DeepLinkError.invalidOrigin }
+        return try route(for: url)
+    }
+
     public func route(for url: URL) throws -> any ModuleRoute {
+        guard url.absoluteString.utf8.count <= policy.maximumBytes else {
+            throw DeepLinkParameterError.limitExceeded
+        }
         guard url.baseURL == nil,
             let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
             try origins.contains(Origin(parts))
         else { throw DeepLinkError.forbiddenOrigin }
         let segments = try Self.segments(parts.percentEncodedPath)
-        for rule in rules[segments.count] ?? [] {
+        guard segments.count <= policy.maximumSegments,
+            segments.allSatisfy({ $0.utf8.count <= policy.maximumFieldBytes })
+        else {
+            throw DeepLinkParameterError.limitExceeded
+        }
+        for rule in fixed[segments].map({ [$0] }) ?? rules[segments.count] ?? [] {
             var parameters = DeepLinkParameters()
             var matches = true
             for (key, value) in zip(rule.parts, segments) {
@@ -120,15 +177,42 @@ public struct DeepLinkResolver {
                 }
             }
             guard matches else { continue }
-            for item in parts.queryItems ?? [] {
-                guard !item.name.isEmpty, let value = item.value,
-                    parameters.values[item.name] == nil
-                else {
-                    throw DeepLinkError.invalidParameter
-                }
-                parameters.values[item.name] = value
+            // 对已经编码的字段先分隔再解码。queryItems 会把无效 UTF-8 键替换或丢弃。
+            let query = parts.percentEncodedQuery ?? ""
+            let fields =
+                query.isEmpty
+                ? []
+                : query.split(
+                    separator: "&",
+                    omittingEmptySubsequences: false
+                )
+            guard fields.count <= policy.maximumQueryItems else {
+                throw DeepLinkParameterError.limitExceeded
             }
-            return try rule.mapping.route(parameters)
+            for field in fields where !field.isEmpty || fields.count > 1 {
+                let pair = field.split(
+                    separator: "=",
+                    maxSplits: 1,
+                    omittingEmptySubsequences: false
+                )
+                guard pair.count == 2, let key = String(pair[0]).removingPercentEncoding,
+                    let raw = String(pair[1]).removingPercentEncoding,
+                    !key.isEmpty, key.rangeOfCharacter(from: .controlCharacters) == nil,
+                    raw.rangeOfCharacter(from: .controlCharacters) == nil,
+                    parameters.values[key] == nil
+                else { throw DeepLinkError.invalidParameter }
+                guard max(key.utf8.count, raw.utf8.count) <= policy.maximumFieldBytes else {
+                    throw DeepLinkParameterError.limitExceeded
+                }
+                parameters.values[key] = raw
+            }
+            if let keys = rule.mapping.keys, policy.rejectUnexpectedFields,
+                !Set(parameters.values.keys).isSubset(of: keys)
+            {
+                throw DeepLinkParameterError.unexpected
+            }
+            return try rule.mapping.make(parameters)
+
         }
         throw DeepLinkError.noMatch
     }
@@ -139,6 +223,14 @@ public extension ModoraManager {
     func open(_ url: URL, using resolver: DeepLinkResolver) async throws -> UUID {
         try Task.checkCancellation()
         guard acceptsInput else { throw ModoraError.injectionEnded }
-        return try await openAndWait(resolver.route(for: url))
+        let request = NavigationRequest(
+            self,
+            route: try resolver.route(for: url),
+            sourceGroup: resolver.group
+        )
+        do { return try await request.value() } catch {
+            request.cancel()
+            throw error
+        }
     }
 }

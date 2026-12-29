@@ -131,3 +131,19 @@ extension Navigation {
         XCTAssertTrue(app.buttons["返回电台"].exists)
     }
 }
+
+extension Navigation {
+    /// 使用真实 URL 分发验证冷启动和已有窗口，避免只在单元测试里调用解析器。
+    @MainActor
+    func testDeepLinkColdAndWarm() throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("系统未提供 XCUIApplication.open") }
+        let app = XCUIApplication()
+        app.terminate()
+        for (path, title) in [
+            ("draft?title=Hello%20World", "Hello World"), ("draft/Again", "Again")
+        ] {
+            app.open(try XCTUnwrap(URL(string: "modora-demo://notes/" + path)))
+            XCTAssertTrue(app.staticTexts["收听笔记 · " + title].waitForExistence(timeout: 8))
+        }
+    }
+}

@@ -38,7 +38,7 @@ cp -R Tests/api-check.sh Tests/Linkage Tests/core-contracts.sh Tests/linkage.sh 
     Tests/{RouteStress.swift,route-stress.sh,RoutePerformance.swift,route-performance.sh,compare-routes.py} \
     "$distribution/Tests/"
 cp -R Documentation README.md README.en.md LICENSE .swift-format "$distribution/"
-cp -R Tests/RequestStress.swift Tests/RegistrationIdentity.sh Tests/Fixtures Tests/{StaticChecks.sh,Verify.swift,Archive.swift,Regression.swift,BadRecord.swift} "$distribution/Tests/"
+cp -R Tests/ReviewStress.swift Tests/RequestStress.swift Tests/RegistrationIdentity.sh Tests/Fixtures Tests/{StaticChecks.sh,Verify.swift,Archive.swift,Regression.swift,BadRecord.swift} "$distribution/Tests/"
 cp -R App UITests DemoInfo.plist project.yml verify.sh verify-ios.sh "$distribution/"
 mkdir -p "$distribution/ModoraDemo.xcodeproj/xcshareddata/xcschemes"
 cp ModoraDemo.xcodeproj/project.pbxproj "$distribution/ModoraDemo.xcodeproj/"

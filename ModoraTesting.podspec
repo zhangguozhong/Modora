@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'ModoraTesting'
-  s.version = '1.1.0'
+  s.version = '1.2.0'
   s.summary = 'Isolated test environments and recorders for Modora.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'

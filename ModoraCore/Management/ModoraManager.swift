@@ -32,6 +32,20 @@ public final class ModoraManager: ObservableObject {
     var pendingRequest: ScheduledRequest?
     // 已提交、尚未交付给导航器的请求不能再次执行构建。窗口恢复时只补交导航凭据。
     var awaitingDelivery: ScheduledRequest?
+
+    deinit {
+        // 无 SceneDelegate 的宿主也可能直接释放容器。队列外的前台等待和交付等待
+        // 不能再收到激活事件，须主动结算，避免外部保留的请求永远没有终态。
+        let pending = pendingRequest
+        let delivery = awaitingDelivery
+        if pending != nil || delivery != nil {
+            Task { @MainActor in
+                pending?.reject(CancellationError())
+                delivery?.reject(CancellationError())
+            }
+        }
+    }
+
     package var moduleObserver: (@MainActor (ModuleLifecycleEvent, String) -> Void)?
     package var lifecycleObserver: (@MainActor (LifecycleSnapshot) -> Void)?
     public var onRequestEvent: (@MainActor (RequestEvent) -> Void)?
@@ -101,6 +115,7 @@ public final class ModoraManager: ObservableObject {
         didSet {
             // 此处只记录变动，业务回调和事务校验全部结束后才通知宿主。
             if oldValue?.token != presentation?.token {
+                commandReview?.invalidate([])
                 awaitingDelivery?.reject(RequestFailure.replaced)
                 pageCompletion?.cancel()
                 pageCompletion = nil
@@ -158,6 +173,8 @@ public final class ModoraManager: ObservableObject {
     }
 
     // 返回时按入口和原请求重建页面。路由参数应尽量使用轻量数据，避免间接持有旧页面。
+    package var commandReview: (any CommandReview)?
+    package var sharedNavigation: AnyObject?
     package var history = NavigationHistory()
     /// 表示管理器中还有返回记录。宿主导航栈可能同时包含未由 Modora 管理的页面。
     @Published

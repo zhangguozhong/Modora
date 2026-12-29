@@ -36,7 +36,25 @@ package protocol PageCompletion: AnyObject {
 
 @MainActor
 package final class ScheduledRequest {
-    let id = UUID()
+    package let id = UUID()
+    // 同一解析器共用一个可信来源集合，不保留原 URL 或任何外部参数。
+    package var sourceGroup: UUID?
+    package var external: Bool { sourceGroup != nil }
+    package var depth = 0
+    package var sequence: UInt64 = 0
+    package var beforeExecution: (() -> Void)?
+    package var target: ((any ModuleRoute), ModuleRouter?)?
+    package var settled: ((Result<UUID, Error>) -> Void)?
+    private var stageError: Error?
+    /// 审核期间仍可取消。只换阶段预算，首次提交的总截止时间始终不变。
+    package func waitForReview(_ seconds: TimeInterval?, error: Error? = nil) {
+        queued = true
+        if let deferredAt { deferred += ProcessInfo.processInfo.systemUptime - deferredAt }
+        deferredAt = nil
+        stage = seconds.map(OperationDeadline.init)
+        stageError = error
+        schedule()
+    }
     let total: OperationDeadline?
     var timings = RequestTimings()
     private var operationID: UUID?
@@ -50,7 +68,7 @@ package final class ScheduledRequest {
     private weak var manager: ModoraManager?
     private var source: OperationOrigin?
     private var queued = true
-    private var done = false
+    package private(set) var done = false
     var failure: Error?
     weak var transaction: OperationTransaction? {
         didSet { operationID = transaction?.operationID }
@@ -100,11 +118,14 @@ package final class ScheduledRequest {
         }
     }
 
-    private func expireIfNeeded() {
+    package func expireIfNeeded() {
         if total?.remaining == 0 {
             reject(RequestFailure.totalTimeout)
         } else if stage?.remaining == 0 {
-            reject(pending ? RequestFailure.activationTimeout : RequestFailure.queueTimeout)
+            reject(
+                stageError
+                    ?? (pending ? RequestFailure.activationTimeout : RequestFailure.queueTimeout)
+            )
         }
     }
 
@@ -117,10 +138,13 @@ package final class ScheduledRequest {
         }
         let now = ProcessInfo.processInfo.systemUptime
         if let deferredAt { deferred += now - deferredAt } else { waited = now - created }
+        beforeExecution?()
+        beforeExecution = nil
         queued = false
         deferredAt = nil
         timer?.cancel()
         stage = nil
+        stageError = nil
         cancellation?.releaseQueued = nil
         cancellation = nil
         detach = nil
@@ -184,12 +208,15 @@ package final class ScheduledRequest {
         }
     }
 
-    func reject(_ error: Error) { settle(.failure(error)) }
+    package func reject(_ error: Error) { settle(.failure(error)) }
 
     /// 必须先摘除等待者及负载，再交付结果。重置、来源撤销和计时器均可能在同一轮重入。
     private func settle(_ result: Result<UUID, Error>) {
         guard !done else { return }
         done = true
+        settled?(result)
+        settled = nil
+        target = nil
         timer?.cancel()
         source?.observe(id, nil)
         source = nil

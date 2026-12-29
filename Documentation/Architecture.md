@@ -1,4 +1,4 @@
-# Modora 1.1.0 内部结构
+# Modora 1.2.0 内部结构
 
 每个窗口创建一个 `ModoraManager`。同一个宿主应用的窗口可以共享 `ApplicationContext`，窗口的实例表、命令队列、导航历史和作用域索引分别创建。同一个窗口的模块、路由和服务使用同一份管理器状态。
 
@@ -159,3 +159,11 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 - [配置](../ModoraCore/Management/ModoraConfiguration.swift) 保留原初始化签名。总预算覆盖一次事务内的多个阶段，独立的缓存直读不会启动事务。计时器不能强行终止同步调用或脱离上下文的工作。
 - [诊断](../ModoraCore/Diagnostics/DiagnosticEvent.swift) 以值快照列出已建模块与提供者的关系、窗口缓存及任务等待时间。模块名只用于显示。读取快照不会创建服务或延长实例寿命。
 - [永久用例](../ModoraTests/Lifecycle/ReleaseIsolationTests.swift) 和 [重试压力测试](../Tests/IsolationStress.swift) 使用可控续体分别验证队列恢复、任务退出及容量恢复。发布前运行 [发布检查](Release.md)。
+
+## 外部链接和命令审核
+
+1. [链接宏](../ModoraMacros/Implementation/DeepLink/DeepLinkMacro.swift) 在编译时生成带类型的直接调用。函数标记不生成注册项，提供者或独立结构体各占一个注册项。静态工具可以检查跨文件的字面量模板冲突。手写映射、跨二进制组合和来源过滤后的最终冲突由解析器检查。
+2. [解析器](../ModoraDeepLink/DeepLinkResolver.swift) 保留旧白名单语义。先检查来源和输入预算，再按固定路径索引或段数选择候选，最后对原始分隔符切分、解码、去重和类型转换。解析器标识随请求传递，不保存原始 URL。宿主按权限域复用解析器。
+3. [命令调度器](../ModoraCore/Infrastructure/Scheduling/CommandScheduler.swift) 在 start 之前调用可选的审核契约。队列、审核与激活等待复用同一个 ScheduledRequest。暂停和审核不持有事务，不预建页面。取消先移除队列或审核记录，再唤醒原始等待者。单调总截止时间不因恢复而变化。
+4. [Router 审核器](../ModoraRouter/Routing/RouteInterception.swift) 保留来源、窗口代次和涉及的模块标识。批准后回到窗口队列，再检查有效性。注销、策略更换和相关卸载撤销旧请求。恢复凭证只弱引用审核器。任务取消为协作式，不能强行停止已经脱离任务上下文的业务代码。
+5. [永久回归](../ModoraTests/Routing/LinkFlowTests.swift) 覆盖旧接口共存、权限、超时和取消。[压力探针](../Tests/ReviewStress.swift) 轮换窗口，对撤销、重置、恢复后的载荷做弱引用检查。公开的审核事件仅包含请求标识、来源种类和状态。

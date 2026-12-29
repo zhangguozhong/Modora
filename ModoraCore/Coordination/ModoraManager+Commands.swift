@@ -23,6 +23,7 @@ extension ModoraManager {
         for cancel in outgoing.values {
             cancel()
         }
+        commandReview?.invalidate(nil)
         scheduler.discardPendingRequests()
         // 替换窗口的边界属于新代次，旧命令只保留状态迁移和退出清理。
         if case .lifecycle(let change, _) = boundary {
@@ -54,7 +55,10 @@ extension ModoraManager {
                 releaseCoordinator.scheduleIfNeeded()
             }
             await scheduler.waitUntilIdle()
-        } while !resourceScopes.isEmpty && releaseCoordinator.hasPending
+            // 只等正在执行的审核，不等待登录等需宿主交互的暂停条件。
+            if acceptsInput, await commandReview?.waitForChecks() == true { continue }
+            if resourceScopes.isEmpty || !releaseCoordinator.hasPending { break }
+        } while true
     }
 
     package func enqueue(_ command: OperationCommand) {
@@ -143,7 +147,9 @@ extension ModoraManager {
             else { return }
             // 原生页面已经消失。先解绑当前作用域，即使重建历史页失败也不能留下幽灵页面。
             presentationOperations?.exitModule(item)
-            if let (entry, route) = history.last, canNavigate {
+            if commandReview != nil {
+                enqueue(.back)
+            } else if let (entry, route) = history.last, canNavigate {
                 await beginActivation(entry, intent: .present(route: route, navigation: .pop))
             }
         case .back:
@@ -164,6 +170,7 @@ extension ModoraManager {
             }
             isPaused = value
             if value {
+                commandReview?.invalidate(nil)
                 pendingNavigation = nil
             }
         case .destroy(let item): destroyIfUnused(item)

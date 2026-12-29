@@ -5,7 +5,7 @@ import SwiftSyntax
 // 只分析源文件中可以直接识别的声明和服务请求。扩展、别名等动态关系仍由容器校验。
 // SwiftSyntax 新旧版本访问成员和参数的接口不同，分支只影响语法读取。
 private let registrationMarkers: Set<String> = [
-    "SubApp", "BizModule", "Registered", "RouteProvider", "Service"
+    "SubApp", "BizModule", "Registered", "RouteProvider", "Service", "DeepLink", "DeepLinkProvider"
 ]
 
 final class Uses: SyntaxVisitor {
@@ -141,6 +141,7 @@ var scopes = [String: String]()
 var factoryEdges = [String: [String]]()
 var requests = [String: [String]]()
 var errors = [String]()
+var links = [String: String]()
 for file in CommandLine.arguments.dropFirst() {
     let tree = try activeSource(String(contentsOfFile: file, encoding: .utf8))
     for statement in tree.statements {
@@ -175,6 +176,39 @@ for file in CommandLine.arguments.dropFirst() {
             [environment["MODORA_GRAPH_MODULE"], name].compactMap { $0 }.joined(separator: ".")
         )
         if mode == "manifest" { continue }
+        // 清单按声明计数，冲突按每一条路径检查，包含跨文件的固定路径和占位路径交叉。
+        if markers.contains("DeepLink") || markers.contains("DeepLinkProvider") {
+            let groups =
+                [attributes]
+                + members.compactMap { $0.decl.as(FunctionDeclSyntax.self)?.attributes }
+            for group in groups {
+                for item in group {
+                    guard let attr = item.as(AttributeSyntax.self),
+                        attr.attributeName.trimmedDescription.split(separator: ".").last
+                            == "DeepLink",
+                        case .argumentList(let args) = attr.arguments
+                    else { continue }
+                    for arg in args where arg.label == nil {
+                        guard
+                            let path = arg.expression.as(StringLiteralExprSyntax.self)?.segments
+                                .first?.as(StringSegmentSyntax.self)?.content.text
+                        else { continue }
+                        let parts = path.split(separator: "/")
+                        for other in links.keys {
+                            let pattern = other.split(separator: "/")
+                            if parts.count == pattern.count
+                                && zip(parts, pattern).allSatisfy({
+                                    $0 == $1 || $0.hasPrefix(":") || $1.hasPrefix(":")
+                                })
+                            {
+                                errors.append("ambiguous DeepLink " + other + " / " + path)
+                            }
+                        }
+                        links[path] = name
+                    }
+                }
+            }
+        }
         let owner = file + "/" + name
         let uses = Uses(viewMode: .sourceAccurate)
         // 独立服务与模块工厂共享协议命名空间。只识别语法中明确声明的元类型。
@@ -306,7 +340,8 @@ switch mode {
 case "manifest": print(identities.sorted().joined(separator: "\n"))
 case "graph":
     let report: [String: Any] = [
-        "registrations": identities.sorted(), "services": providers, "scopes": scopes,
+        "deepLinks": links, "registrations": identities.sorted(), "services": providers,
+        "scopes": scopes,
         "routes": routes, "dependencies": requests
     ]
     let data = try JSONSerialization.data(

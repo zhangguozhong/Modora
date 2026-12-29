@@ -31,23 +31,97 @@ private final class Interaction<Route: ResultRoute>: PageCompletion {
     func cancel() { reply.complete(.failure(CancellationError())) }
 }
 
+/// 仅限无返回值的展示请求。键必须包含影响页面内容和授权的全部业务字段。
+public protocol CoalescingRoute: ModuleRoute {
+    var coalescingKey: AnyHashable { get }
+}
+
+@MainActor
+private final class NavigationPool {
+    struct Key: Hashable {
+        let generation: UUID
+        let type: ObjectIdentifier
+        let value: AnyHashable
+    }
+    final class Group {
+        var replies: [UUID: Reply<UUID>] = [:]
+        var stop: (@MainActor () -> Void)?
+    }
+    var groups: [Key: Group] = [:]
+
+    /// 合并窗口止于执行前。一个订阅者取消只移除自己的等待，最后一个取消才撤销底层请求。
+    func join(
+        _ route: any CoalescingRoute,
+        _ manager: ModoraManager,
+        _ reply: Reply<UUID>
+    ) -> @MainActor () -> Void {
+        let key = Key(
+            generation: manager.contextGeneration,
+            type: ObjectIdentifier(type(of: route)),
+            value: route.coalescingKey
+        )
+        let id = UUID()
+        let group = groups[key] ?? Group()
+        group.replies[id] = reply
+        if groups[key] == nil {
+            groups[key] = group
+            let remove = { @MainActor [weak self, weak group] in
+                if self?.groups[key] === group { self?.groups[key] = nil }
+            }
+            group.stop = manager.scheduler.submitRoute(
+                route,
+                to: manager,
+                page: nil,
+                beforeExecution: remove
+            ) { result in
+                remove()
+                let replies = group.replies.values
+                group.replies.removeAll()
+                for listener in replies { listener.complete(result) }
+            }
+        }
+        return { [weak group] in
+            guard let group, let item = group.replies.removeValue(forKey: id) else { return }
+            item.complete(.failure(CancellationError()))
+            if group.replies.isEmpty { group.stop?() }
+        }
+    }
+}
+
 /// 只代表一次请求。令牌表示逻辑展示成功，不等待 UIKit 或 SwiftUI 动画。
 @MainActor
 public final class NavigationRequest {
     private let reply = Reply<UUID>()
     private weak var manager: ModoraManager?
     private var stop: (@MainActor () -> Void)?
-    fileprivate init(
+    package init(
         _ manager: ModoraManager,
         route: any ModuleRoute,
-        page: (any PageCompletion)? = nil
+        page: (any PageCompletion)? = nil,
+        sourceGroup: UUID? = nil
     ) {
         self.manager = manager
         guard manager.acceptsInput else {
             reply.complete(.failure(ModoraError.injectionEnded))
             return
         }
-        stop = manager.scheduler.submitRoute(route, to: manager, page: page) { [reply] result in
+        if sourceGroup == nil, page == nil, OperationOrigin.current == nil,
+            EventExecution.current == nil,
+            !(route is any ResultRoute), !(route is any ActionRoute),
+            let item = route as? any CoalescingRoute
+        {
+            let pool = manager.sharedNavigation as? NavigationPool ?? NavigationPool()
+            manager.sharedNavigation = pool
+            stop = pool.join(item, manager, reply)
+            return
+        }
+        stop = manager.scheduler.submitRoute(
+            route,
+            to: manager,
+            page: page,
+            sourceGroup: sourceGroup
+        ) {
+            [reply] result in
             reply.complete(result)
         }
     }

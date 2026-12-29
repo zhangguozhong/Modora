@@ -10,3 +10,11 @@ for pair in "BadGraph:cycle" "Missing:missing" "Duplicate:duplicate" "DuplicateS
     if [ "$name" = BadGraph ]; then grep -q 'duplicate route' <<<"$result"; fi
 done
 echo 'PASS: invalid registration graphs rejected'
+# 两个提供者分别合法，合并业务源码后固定路径被动态占位符覆盖。
+pair=$(mktemp -d)
+trap 'rm -rf "$pair"' EXIT
+echo '@DeepLink("/order/:id") struct A {let id:Int}' > "$pair/A.swift"
+echo '@DeepLinkProvider enum B { @DeepLink("/order/detail") static func show()->A { A(id:1) } }' > "$pair/B.swift"
+result=$("$1" "$pair/A.swift" "$pair/B.swift" 2>&1) && exit 1
+grep -q 'ambiguous DeepLink' <<<"$result" || { echo "$result"; exit 1; }
+echo 'PASS: ambiguous DeepLink declarations rejected'

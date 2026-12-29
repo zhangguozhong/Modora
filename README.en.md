@@ -61,26 +61,70 @@ Register `PickAddress` as a page. The destination uses its own `router.finish(Pi
 
 ### External links
 
-Select `ModoraDeepLink` in SPM or `Modora/DeepLink` in CocoaPods. It depends only on Router and its prerequisites. Use the existing `@Registered` macro to discover explicit mappings. Route contracts stay independent. Origins match scheme, host and port. Path segments bind by position. Duplicate parameters and ambiguous patterns are rejected. All origins in a resolver share its mappings. Use separate resolvers for different permissions.
+Select `ModoraDeepLink` in SPM or `Modora/DeepLink` in CocoaPods. Links construct requests. Register the page for the same `OrderRequest` with your usual `@RouteProvider`. Existing `@Registered + DeepLinkMapping` declarations and explicit mapping allowlists remain supported.
 
 ```swift
 import Foundation
 import ModoraDeepLink
 
-@Registered
-final class OrderLink: DeepLinkMapping {
-    static let pattern = "/orders/:orderID"
+enum OrderSource: String { case message, web }
 
-    static func route(_ parameters: DeepLinkParameters) throws -> any ModuleRoute {
-        OrderDetailRoute(orderID: try parameters.value("orderID"))
+struct OrderRequest: ModuleRoute {
+    let id: Int
+    let source: OrderSource?
+}
+
+@DeepLinkProvider
+enum OrderLinks {
+    @DeepLink("/order/detail", "/orders/:orderID", aliases: ["id": "orderID"])
+    static func detail(id: Int, source: OrderSource? = nil) throws -> OrderRequest {
+        guard id > 0 else { throw DeepLinkError.invalidParameter }
+        return OrderRequest(id: id, source: source)
     }
 }
 
-let links = try DeepLinkResolver(origins: ["https://example.org"])
+let links = try DeepLinkResolver(origins: ["myapp://app"])
 try await modora.open(url, using: links)
 ```
 
-Pass the URL to the manager for the receiving window. Configure URL Types or Associated Domains in the host. The sample responds to `modora-demo://notes/draft/Hello`. Avoid logging external parameters.
+Both URLs below produce the same request. Configure URL Types or Associated Domains in the host and send each URL to the receiving window. The demo accepts `modora-demo://notes/draft/Hello` and `modora-demo://notes/draft?title=Hello`.
+
+- `myapp://app/order/detail?orderID=10086&source=message`
+- `myapp://app/orders/10086?source=message`
+
+For simple requests, annotate a non-generic route struct with `@DeepLink("/orders/:id")`. Use the static method above for custom conversion. Choose one form per mapping. Overlapping paths fail resolver initialization. Macros require static paths and literal defaults. Missing fields may use optionals or defaults. Malformed values fail. Supported types include integers, finite floats, Bool, UUID, String, raw-value enums and custom `DeepLinkDecodable` values.
+
+Origins match scheme, host and port. Cache separate resolvers for different permissions and filter declarations with `DeepLinkPolicy.includes`. Paths and queries decode once and preserve literal `+`. Duplicate keys, traversal and oversized input fail. Macros reject unknown fields by default. Use `route(forString:)` to catch invalid percent escapes in raw text. Submitting the output of `route(for:)` manually creates an internal request. Always use `open(_:using:)` for external navigation and avoid logging raw URLs or credentials.
+
+### Asynchronous route interception
+
+Only Router is required. Install checks per window in array order. The host supplies `showLogin` and invokes its completion on the main actor. Capture the host weakly if it owns the manager.
+
+```swift
+@MainActor
+final class Access: RouteInterceptor {
+    var authenticated = false
+
+    func intercept(_ context: RouteInterceptionContext) async throws -> RouteDecision {
+        guard context.route is OrderRequest, !authenticated else { return .allow }
+        return context.intent == .open ? .suspend(RouteRequirement("login")) : .reject
+    }
+}
+
+let access = Access()
+modora.setRouteInterceptors([access]) { ticket in
+    showLogin { success in
+        access.authenticated = success
+        if success { ticket.resume() } else { ticket.cancel() }
+    }
+}
+```
+
+- Checks run before transactions and release the window queue while waiting. Return a decision without submitting nested navigation. Existing synchronous checks still run. `canOpen` only reports reachability.
+- Normal pages support `.redirect(route)` and suspension. Redirects restart checks and reject repeated types and excessive hops. External redirects require explicit approval at each hop via `RouteReviewOptions.permitsExternalRedirect`. `present` can suspend but cannot redirect. Back, sub-application home, `resolve` and `perform` accept allow or reject only.
+- The latest suspended request wins for the same window, source page, resolver and requirement. Tickets are single-use. Resume restarts all checks. Reset, disconnection, affected module unload and policy replacement revoke pending checks. Configurable defaults are 15 seconds for review and 120 seconds for suspension. The original total deadline still applies. Business tasks must cooperate with cancellation.
+- `waitUntilIdle()` waits for active checks and skips suspensions. Await the request for its final outcome. `RouteReviewOptions.observe` emits parameter-free events. Tests can use `ModoraTesting.EventRecorder<RouteReviewEvent>`.
+- Opt into `CoalescingRoute` to share pending internal page navigation within one window and session before execution. Include all presentation and authorization fields in `coalescingKey`. Cancelling one subscriber leaves the others intact. External URLs, page routers, interactions and actions never coalesce.
 
 ### Tests and previews
 
@@ -145,13 +189,13 @@ let snapshot = modora.diagnosticSnapshot()
 
 ## Installation
 
-The examples use Modora 1.1.0. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 1.2.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.1.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.2.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -160,7 +204,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.1.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.2.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -177,25 +221,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '1.1.0'
+  pod 'Modora', '1.2.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.1.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.2.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '1.1.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '1.1.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.1.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '1.2.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '1.2.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.2.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '1.1.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '1.2.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '1.1.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.2.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.

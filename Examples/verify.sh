@@ -35,8 +35,8 @@ check() {
 verify_navigation() {
     local name=$1 bundle=$2 app=$3
     shift 3
-    local output="$work/$name${1:-}.stdout"
-    : > "$output"
+    # 交给模拟器创建独占输出文件，避免复用旧日志导致误判或启动被拒绝。
+    local output="$work/$(uuidgen).stdout"
     xcrun simctl launch --terminate-running-process --stdout="$output" "$device" "$bundle" --verify-modora "$@"
     for ((t=0;t<60;t++)); do
         if grep -q 'PASS: Modora Swift 5' "$output"; then

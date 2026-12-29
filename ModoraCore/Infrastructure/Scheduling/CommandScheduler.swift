@@ -1,5 +1,17 @@
 import Foundation
 
+/// Core 只认识命令和一次性回队入口。审核器由可选功能注入，不需要 Core 依赖 Router。
+@MainActor
+package protocol CommandReview: AnyObject {
+    func admits(
+        _ request: ScheduledRequest,
+        command: OperationCommand,
+        resume: @escaping @MainActor (OperationCommand) -> Void
+    ) -> Bool
+    func waitForChecks() async -> Bool
+    func invalidate(_ victims: Set<ModuleDescriptor.ID>?)
+}
+
 /// 一个管理器拥有一个主执行器调度器。队列本身不理解窗口和服务状态。
 /// 等待业务准备期间继续接收入队操作，但不会同时启动第二个消费者。
 @MainActor
@@ -24,6 +36,16 @@ package final class CommandScheduler {
         }
     }
 
+    private var sequence: UInt64 = 0
+    /// 业务在构建页面或生命周期中再次发起的导航也计入同一跳数预算。
+    /// 仅传递值，避免派生任务保活请求或管理器。
+    private struct Chain: Sendable {
+        let generation: UUID
+        let depth: Int
+        let group: UUID?
+        @TaskLocal
+        static var current: Chain?
+    }
     private var waiting = 0
     private var discarded = 0
     private var commandQueue = FIFOQueue<Scheduled>()
@@ -103,18 +125,28 @@ package final class CommandScheduler {
     package func submit(
         _ command: OperationCommand,
         to manager: ModoraManager,
-        cancellation: OperationCancellation? = nil
+        cancellation: OperationCancellation? = nil,
+        target: ((any ModuleRoute), ModuleRouter?)? = nil
     ) {
-        schedule(command, to: manager, cancellation: cancellation)
+        schedule(command, to: manager, cancellation: cancellation, target: target)
     }
 
     package func submitRoute(
         _ route: any ModuleRoute,
         to manager: ModoraManager,
         page: (any PageCompletion)?,
+        sourceGroup: UUID? = nil,
+        beforeExecution: (() -> Void)? = nil,
         completion: @escaping (Result<UUID, Error>) -> Void
     ) -> @MainActor () -> Void {
-        let request = schedule(.route(route), to: manager, page: page, completion: completion)
+        let request = schedule(
+            .route(route),
+            to: manager,
+            sourceGroup: sourceGroup,
+            page: page,
+            completion: completion
+        )
+        request?.beforeExecution = beforeExecution
         return { [weak request] in request?.cancel() }
     }
 
@@ -123,6 +155,8 @@ package final class CommandScheduler {
         _ command: OperationCommand,
         to manager: ModoraManager,
         cancellation: OperationCancellation? = nil,
+        target: ((any ModuleRoute), ModuleRouter?)? = nil,
+        sourceGroup: UUID? = nil,
         page: (any PageCompletion)? = nil,
         completion: ((Result<UUID, Error>) -> Void)? = nil
     ) -> ScheduledRequest? {
@@ -157,6 +191,27 @@ package final class CommandScheduler {
             )
         default: request = nil
         }
+        request?.target = target
+        request?.sourceGroup = sourceGroup
+        if let request, manager.commandReview != nil {
+            sequence &+= 1
+            request.sequence = sequence
+            if let parent = Chain.current, parent.generation == manager.contextGeneration {
+                request.depth = parent.depth + 1
+                request.sourceGroup = sourceGroup ?? parent.group
+            }
+        }
+        return append(command, origin: origin, request: request, manager: manager, fresh: true)
+    }
+
+    @discardableResult
+    private func append(
+        _ command: OperationCommand,
+        origin: OperationOrigin?,
+        request: ScheduledRequest?,
+        manager: ModoraManager,
+        fresh: Bool
+    ) -> ScheduledRequest? {
         if let limit = manager.configuration.maximumPendingRequests, let request,
             waiting >= max(1, limit)
         {
@@ -178,7 +233,7 @@ package final class CommandScheduler {
                     self.discarded = 0
                 }
             }
-            request.arm(source: origin)
+            if fresh { request.arm(source: origin) }
         }
         guard commandProcessingTask == nil else { return request }
         commandProcessingTask = Task { [self] in
@@ -219,7 +274,30 @@ package final class CommandScheduler {
         }
         var hops = 0
         while let scheduled = nextCommand() {
-            guard let command = scheduled.payload, scheduled.request?.start() != false else {
+            guard let command = scheduled.payload else { continue }
+            // 审核先于 start，等待期间保留原请求的取消观察者，且不占用消费任务。
+            if let review = manager.commandReview, let request = scheduled.request {
+                request.expireIfNeeded()
+                guard !request.done,
+                    review.admits(
+                        request,
+                        command: command,
+                        resume: {
+                            [weak self, weak manager, weak request, origin = scheduled.origin] next
+                            in
+                            guard let manager, let request, !request.done else { return }
+                            self?.append(
+                                next,
+                                origin: origin,
+                                request: request,
+                                manager: manager,
+                                fresh: false
+                            )
+                        }
+                    )
+                else { continue }
+            }
+            guard scheduled.request?.start() != false else {
                 continue
             }
             running = scheduled.request
@@ -247,7 +325,18 @@ package final class CommandScheduler {
             default: break
             }
             let origin = manager.commandGeneration(command)
-            if origin == generation {
+            if manager.commandReview != nil, let request = running {
+                let chain = Chain(
+                    generation: manager.contextGeneration,
+                    depth: request.depth,
+                    group: request.sourceGroup
+                )
+                await Chain.$current.withValue(chain) {
+                    await SceneOrigin.$current.withValue(SceneOrigin(manager, generation: origin)) {
+                        await manager.execute(command)
+                    }
+                }
+            } else if origin == generation {
                 await manager.execute(command)
             } else {
                 await SceneOrigin.$current.withValue(SceneOrigin(manager, generation: origin)) {

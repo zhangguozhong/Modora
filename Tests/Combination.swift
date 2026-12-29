@@ -12,6 +12,12 @@ final class ClientLink: DeepLinkMapping {
         External(value: try parameters.value("value"))
     }
 }
+@DeepLinkProvider
+enum ClientLinks {
+    @DeepLink("/external", aliases: ["value": "id"])
+    static func external(value: Int) -> External { External(value: value) }
+}
+@DeepLink("/external-direct")
 struct External: ModuleRoute { let value: Int }
 @RouteProvider
 enum LinkProvider {
@@ -111,6 +117,10 @@ struct Client {
         let links = try DeepLinkResolver(origins: ["https://example.org"])
         _ = try await manager.open(URL(string: "https://example.org/external/7")!, using: links)
         precondition(manager.currentPage as? Int == 7)
+        for path in ["/external?id=8", "/external-direct?value=8"] {
+            _ = try await manager.open(URL(string: "https://example.org" + path)!, using: links)
+            precondition(manager.currentPage as? Int == 8)
+        }
         #endif
         precondition(manager.configurationIssues.isEmpty)
         #if WITH_SERVICE

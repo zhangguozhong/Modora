@@ -54,7 +54,7 @@ jobs:
           dst=$(mktemp -d)
           modora_build_modules "$dst" static -O -whole-module-optimization
           bash Tests/release-boundary.sh "$dst" 100 8
-          for name in TransactionStress RouteMemory RequestStress; do
+          for name in TransactionStress RouteMemory RequestStress ReviewStress; do
             modora_compile_probe "$dst" "Tests/$name.swift" -o "$dst/$name"
             "$dst/$name" 1000 4
           done
@@ -84,7 +84,7 @@ jobs:
           dst=$(mktemp -d)
           modora_build_modules "$dst" static -swift-version 6 -strict-concurrency=complete -sanitize=address -whole-module-optimization -Onone
           export ASAN_OPTIONS=halt_on_error=1
-          for name in IsolationStress TransactionStress RouteMemory RequestStress; do
+          for name in IsolationStress TransactionStress RouteMemory RequestStress ReviewStress; do
             modora_compile_probe "$dst" -swift-version 6 -sanitize=address "Tests/$name.swift" -o "$dst/$name"
             "$dst/$name" 1000 4
           done

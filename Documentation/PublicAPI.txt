@@ -333,6 +333,11 @@ ModoraCore | ValidationReport | struct ValidationReport
 ModoraCore | ValidationReport.isValid | var isValid: Bool { get }
 ModoraCore | ValidationReport.issues | let issues: [ModoraError]
 ModoraDeepLink | @_exported import ModoraRouter
+ModoraDeepLink | DeepLink(_:aliases:) | @attached(peer, names: prefixed(__modoraLinks_), prefixed(__modoraEntry_)) macro DeepLink(_ paths: String..., aliases: [String : String] = [:])
+ModoraDeepLink | DeepLinkDecodable | protocol DeepLinkDecodable
+ModoraDeepLink | DeepLinkDecodable.decodeDeepLinkValue(_:) | static func decodeDeepLinkValue(_ value: String) throws -> Self
+ModoraDeepLink | DeepLinkDescriptor | struct DeepLinkDescriptor
+ModoraDeepLink | DeepLinkDescriptor.init(_:keys:make:) | init(_ pattern: String, keys: Set<String>?, make: @escaping @MainActor (DeepLinkParameters) throws -> any ModuleRoute)
 ModoraDeepLink | DeepLinkError | enum DeepLinkError
 ModoraDeepLink | DeepLinkError.ambiguousPattern | case ambiguousPattern
 ModoraDeepLink | DeepLinkError.forbiddenOrigin | case forbiddenOrigin
@@ -344,13 +349,39 @@ ModoraDeepLink | DeepLinkError.noMatch | case noMatch
 ModoraDeepLink | DeepLinkMapping | protocol DeepLinkMapping
 ModoraDeepLink | DeepLinkMapping.pattern | static var pattern: String { get }
 ModoraDeepLink | DeepLinkMapping.route(_:) | @MainActor static func route(_ parameters: DeepLinkParameters) throws -> any ModuleRoute
+ModoraDeepLink | DeepLinkParameterError | enum DeepLinkParameterError
+ModoraDeepLink | DeepLinkParameterError.limitExceeded | case limitExceeded
+ModoraDeepLink | DeepLinkParameterError.malformed(_:) | case malformed(String)
+ModoraDeepLink | DeepLinkParameterError.missing(_:) | case missing(String)
+ModoraDeepLink | DeepLinkParameterError.unexpected | case unexpected
 ModoraDeepLink | DeepLinkParameters | struct DeepLinkParameters
+ModoraDeepLink | DeepLinkParameters.decode(_:forKey:) | func decode<T>(_ type: T.Type, forKey key: String) throws -> T where T : DeepLinkDecodable
+ModoraDeepLink | DeepLinkParameters.decode(_:forKey:) | func decode<T>(_ type: T.Type, forKey key: String) throws -> T where T : DeepLinkDecodable, T : RawRepresentable, T.RawValue : DeepLinkDecodable
+ModoraDeepLink | DeepLinkParameters.decode(_:forKey:) | func decode<T>(_ type: T.Type, forKey key: String) throws -> T where T : RawRepresentable, T.RawValue : DeepLinkDecodable
 ModoraDeepLink | DeepLinkParameters.subscript(_:) | subscript(key: String) -> String? { get }
 ModoraDeepLink | DeepLinkParameters.value(_:as:) | func value<T>(_ key: String, as: T.Type = T.self) throws -> T where T : LosslessStringConvertible
+ModoraDeepLink | DeepLinkPolicy | struct DeepLinkPolicy
+ModoraDeepLink | DeepLinkPolicy.includes | var includes: ((any Any.Type) -> Bool)?
+ModoraDeepLink | DeepLinkPolicy.init() | init()
+ModoraDeepLink | DeepLinkPolicy.maximumBytes | var maximumBytes: Int
+ModoraDeepLink | DeepLinkPolicy.maximumFieldBytes | var maximumFieldBytes: Int
+ModoraDeepLink | DeepLinkPolicy.maximumQueryItems | var maximumQueryItems: Int
+ModoraDeepLink | DeepLinkPolicy.maximumSegments | var maximumSegments: Int
+ModoraDeepLink | DeepLinkPolicy.rejectUnexpectedFields | var rejectUnexpectedFields: Bool
+ModoraDeepLink | DeepLinkProvider() | @attached(peer, names: prefixed(__modoraLinks_), prefixed(__modoraEntry_)) macro DeepLinkProvider()
+ModoraDeepLink | DeepLinkProviding | protocol DeepLinkProviding
+ModoraDeepLink | DeepLinkProviding.declaration | static var declaration: any Any.Type { get }
+ModoraDeepLink | DeepLinkProviding.deepLinks | @MainActor static var deepLinks: [DeepLinkDescriptor] { get }
 ModoraDeepLink | DeepLinkResolver | @MainActor struct DeepLinkResolver
 ModoraDeepLink | DeepLinkResolver.init(origins:mappings:) | @MainActor init(origins: [String], mappings: [any DeepLinkMapping.Type]? = nil) throws
+ModoraDeepLink | DeepLinkResolver.init(origins:policy:mappings:) | @MainActor init(origins: [String], policy: DeepLinkPolicy, mappings: [any DeepLinkMapping.Type]? = nil) throws
 ModoraDeepLink | DeepLinkResolver.route(for:) | @MainActor func route(for url: URL) throws -> any ModuleRoute
+ModoraDeepLink | DeepLinkResolver.route(forString:) | @MainActor func route(forString text: String) throws -> any ModuleRoute
+ModoraDeepLink | Double.decodeDeepLinkValue(_:) | static func decodeDeepLinkValue(_ value: String) throws -> Double
+ModoraDeepLink | Float.decodeDeepLinkValue(_:) | static func decodeDeepLinkValue(_ value: String) throws -> Float
 ModoraDeepLink | ModoraManager.open(_:using:) | @discardableResult @MainActor func open(_ url: URL, using resolver: DeepLinkResolver) async throws -> UUID
+ModoraDeepLink | UUID.decodeDeepLinkValue(_:) | static func decodeDeepLinkValue(_ value: String) throws -> UUID
+ModoraDeepLink | modoraDeepLinkType(_:) | func modoraDeepLinkType<P>(_ type: P.Type) -> AnyClass where P : DeepLinkProviding
 ModoraModule | @_exported import ModoraCore
 ModoraModule | @_exported import ModoraPresentation
 ModoraModule | ApplicationLaunchRegistration | @MainActor protocol ApplicationLaunchRegistration
@@ -462,6 +493,8 @@ ModoraRouter | @_exported import ModoraCore
 ModoraRouter | @_exported import ModoraPresentation
 ModoraRouter | ActionRoute | protocol ActionRoute : ModuleRoute
 ModoraRouter | ActionRoute.requiredServices | @MainActor static var requiredServices: [any Any.Type] { get }
+ModoraRouter | CoalescingRoute | protocol CoalescingRoute : ModuleRoute
+ModoraRouter | CoalescingRoute.coalescingKey | var coalescingKey: AnyHashable { get }
 ModoraRouter | ModoraManager.canOpen(_:) | @MainActor func canOpen(_ route: any ModuleRoute) -> Bool
 ModoraRouter | ModoraManager.descriptor(for:) | @MainActor func descriptor<P>(for provider: P.Type) -> ModuleDescriptor? where P : RouteProviding
 ModoraRouter | ModoraManager.open(_:) | @MainActor func open(_ route: any ModuleRoute)
@@ -472,6 +505,7 @@ ModoraRouter | ModoraManager.resolve(_:) | @MainActor func resolve<R>(_ route: R
 ModoraRouter | ModoraManager.resolve(_:as:) | @MainActor func resolve<T>(_ route: any ModuleRoute, as type: T.Type) async throws -> T
 ModoraRouter | ModoraManager.resolveScoped(_:) | @MainActor func resolveScoped<R>(_ route: R) async throws -> ScopedValue<R.Output> where R : TypedRoute
 ModoraRouter | ModoraManager.routeProviders | @MainActor var routeProviders: [ModuleDescriptor] { get }
+ModoraRouter | ModoraManager.setRouteInterceptors(_:options:onSuspend:) | @MainActor func setRouteInterceptors(_ checks: [any RouteInterceptor], options: RouteReviewOptions = .init(), onSuspend: (@MainActor (RouteSuspension) -> Void)? = nil)
 ModoraRouter | ModoraManager.submit(_:) | @MainActor func submit(_ route: any ModuleRoute) -> NavigationRequest
 ModoraRouter | ModuleDescriptor.routeProvider | var routeProvider: (any RouteProviding.Type)? { get }
 ModoraRouter | ModuleDestination.CheckedResult | struct CheckedResult<Value>
@@ -501,21 +535,76 @@ ModoraRouter | NavigationRequest.value() | @MainActor func value() async throws 
 ModoraRouter | ResultRoute | protocol ResultRoute : ModuleRoute
 ModoraRouter | ResultRoute.Result | associatedtype Result
 ModoraRouter | Route() | @attached(peer) macro Route()
+ModoraRouter | RouteAccessError | enum RouteAccessError
+ModoraRouter | RouteAccessError.denied | case denied
+ModoraRouter | RouteAccessError.expired | case expired
+ModoraRouter | RouteAccessError.incompatibleDecision | case incompatibleDecision
+ModoraRouter | RouteAccessError.limitExceeded | case limitExceeded
+ModoraRouter | RouteAccessError.redirectLoop | case redirectLoop
+ModoraRouter | RouteAccessError.timeout | case timeout
 ModoraRouter | RouteContext | @MainActor struct RouteContext
 ModoraRouter | RouteContext.application(_:) | @MainActor func application<A>(_ type: A.Type) throws -> A where A : ApplicationEntry
 ModoraRouter | RouteContext.bind(_:) | @MainActor func bind<T>(_ value: T) throws -> T where T : ServiceInjectable
 ModoraRouter | RouteContext.onRelease(_:) | @MainActor func onRelease(_ action: @escaping @MainActor () -> Void) throws
 ModoraRouter | RouteContext.resolve(_:) | @MainActor func resolve<T>(_ type: T.Type) throws -> T
 ModoraRouter | RouteContext.router | @MainActor let router: ModuleRouter
+ModoraRouter | RouteDecision | enum RouteDecision
+ModoraRouter | RouteDecision.allow | case allow
+ModoraRouter | RouteDecision.redirect(_:) | case redirect(any ModuleRoute)
+ModoraRouter | RouteDecision.reject | case reject
+ModoraRouter | RouteDecision.suspend(_:) | case suspend(RouteRequirement)
+ModoraRouter | RouteIntent | enum RouteIntent
+ModoraRouter | RouteIntent.back | case back
+ModoraRouter | RouteIntent.open | case open
+ModoraRouter | RouteIntent.perform | case perform
+ModoraRouter | RouteIntent.resolve | case resolve
+ModoraRouter | RouteInterceptionContext | struct RouteInterceptionContext
+ModoraRouter | RouteInterceptionContext.destination | let destination: ModuleDescriptor
+ModoraRouter | RouteInterceptionContext.id | let id: UUID
+ModoraRouter | RouteInterceptionContext.intent | let intent: RouteIntent
+ModoraRouter | RouteInterceptionContext.origin | let origin: RouteOrigin
+ModoraRouter | RouteInterceptionContext.redirects | let redirects: Int
+ModoraRouter | RouteInterceptionContext.route | let route: (any ModuleRoute)?
+ModoraRouter | RouteInterceptor | @MainActor protocol RouteInterceptor
+ModoraRouter | RouteInterceptor.intercept(_:) | @MainActor func intercept(_ context: RouteInterceptionContext) async throws -> RouteDecision
+ModoraRouter | RouteOrigin | enum RouteOrigin
+ModoraRouter | RouteOrigin.application | case application
+ModoraRouter | RouteOrigin.deepLink | case deepLink
 ModoraRouter | RouteProvider(_:) | @attached(peer, names: prefixed(__modoraEntry_)) @attached(member, names: named(modoraOwner)) @attached(memberAttribute) @attached(extension, conformances: RouteProviding, names: named(modoraDestinations)) macro RouteProvider(_ owner: (any ApplicationEntry.Type)? = nil)
 ModoraRouter | RouteProviding | @MainActor protocol RouteProviding : ModoraRegistrationSource
 ModoraRouter | RouteProviding.Owner | associatedtype Owner = any ApplicationEntry.Type
 ModoraRouter | RouteProviding.modoraDestinations(for:) | @MainActor static func modoraDestinations(for owner: any ApplicationModule.Type) -> [ModuleDestination]
 ModoraRouter | RouteProviding.modoraOwner | @MainActor static var modoraOwner: Self.Owner? { get }
 ModoraRouter | RouteProviding.modoraRegistration | @MainActor static var modoraRegistration: ModoraRegistration { get }
+ModoraRouter | RouteRequirement | struct RouteRequirement
+ModoraRouter | RouteRequirement.init(_:) | init(_ name: String)
+ModoraRouter | RouteRequirement.name | let name: String
+ModoraRouter | RouteReviewEvent | struct RouteReviewEvent
+ModoraRouter | RouteReviewEvent.State | enum State
+ModoraRouter | RouteReviewEvent.State.admitted | case admitted
+ModoraRouter | RouteReviewEvent.State.cancelled | case cancelled
+ModoraRouter | RouteReviewEvent.State.checking | case checking
+ModoraRouter | RouteReviewEvent.State.failed | case failed
+ModoraRouter | RouteReviewEvent.State.redirected | case redirected
+ModoraRouter | RouteReviewEvent.State.resumed | case resumed
+ModoraRouter | RouteReviewEvent.State.suspended | case suspended
+ModoraRouter | RouteReviewEvent.id | let id: UUID
+ModoraRouter | RouteReviewEvent.origin | let origin: RouteOrigin
+ModoraRouter | RouteReviewEvent.state | let state: RouteReviewEvent.State
+ModoraRouter | RouteReviewOptions | struct RouteReviewOptions
+ModoraRouter | RouteReviewOptions.checkTimeout | var checkTimeout: TimeInterval
+ModoraRouter | RouteReviewOptions.init() | init()
+ModoraRouter | RouteReviewOptions.observe | var observe: (@MainActor (RouteReviewEvent) -> Void)?
+ModoraRouter | RouteReviewOptions.permitsExternalRedirect | var permitsExternalRedirect: (@MainActor (RouteInterceptionContext, any ModuleRoute) -> Bool)?
+ModoraRouter | RouteReviewOptions.suspensionTimeout | var suspensionTimeout: TimeInterval
 ModoraRouter | RouteScopeObject | protocol RouteScopeObject : AnyObject
 ModoraRouter | RouteScopeRetaining | @MainActor protocol RouteScopeRetaining
 ModoraRouter | RouteScopeRetaining.retainingRouteScope(_:router:) | @MainActor func retainingRouteScope(_ lifetime: AnyObject, router: ModuleRouter) -> Self
+ModoraRouter | RouteSuspension | @MainActor final class RouteSuspension
+ModoraRouter | RouteSuspension.cancel() | @discardableResult @MainActor func cancel() -> Bool
+ModoraRouter | RouteSuspension.requestID | @MainActor let requestID: UUID
+ModoraRouter | RouteSuspension.requirement | @MainActor let requirement: RouteRequirement
+ModoraRouter | RouteSuspension.resume() | @discardableResult @MainActor func resume() -> Bool
 ModoraRouter | TypedRoute | protocol TypedRoute : ModuleRoute
 ModoraRouter | TypedRoute.Output | associatedtype Output
 ModoraRouter | modoraRouteType(_:) | func modoraRouteType<P>(_ type: P.Type) -> AnyClass where P : RouteProviding
@@ -572,6 +661,11 @@ ModoraSwiftUI | ModuleHostView.init(_:) | @MainActor init(_ modora: ModoraManage
 ModoraSwiftUI | RouteContext.view(_:) | @MainActor func view<Content>(_ content: Content) throws -> AnyView where Content : View
 ModoraSwiftUI | View.modoraLifecycle(_:) | @MainActor func modoraLifecycle(_ modora: ModoraManager) -> some View
 ModoraTesting | @_exported import ModoraCore
+ModoraTesting | EventRecorder | @MainActor final class EventRecorder<Event> where Event : Sendable
+ModoraTesting | EventRecorder.drain() | @MainActor func drain() -> [Event]
+ModoraTesting | EventRecorder.events | @MainActor var events: [Event] { get }
+ModoraTesting | EventRecorder.init() | @MainActor init()
+ModoraTesting | EventRecorder.record(_:) | @MainActor func record(_ event: Event)
 ModoraTesting | ModoraManager.testing(types:navigator:configure:) | @MainActor static func testing(types: [any Any.Type]? = nil, navigator: (any ModuleNavigator)? = nil, configure: (inout TestEnvironment) -> Void = { _ in }) -> ModoraManager
 ModoraTesting | ModoraManager.withTestManager(types:configure:perform:) | @MainActor static func withTestManager<T>(types: [any Any.Type]? = nil, configure: (inout TestEnvironment) -> Void = { _ in }, perform: @MainActor (ModoraManager) async throws -> T) async rethrows -> T
 ModoraTesting | NavigationRecorder | @MainActor final class NavigationRecorder

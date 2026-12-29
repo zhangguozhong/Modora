@@ -20,7 +20,7 @@ extension ModoraManager: RoutingOperations {
     }
     /// 按路由请求的实际类型查找唯一目标，不需要模块名或 URL 映射表。
     public func open(_ route: any ModuleRoute) {
-        enqueue(.route(route))
+        if route is any CoalescingRoute { _ = submit(route) } else { enqueue(.route(route)) }
     }
 
 }

@@ -61,26 +61,70 @@ let address = try await modora.present(PickAddress())
 
 ### 外部链接
 
-SPM 选择 `ModoraDeepLink`，Pod 使用 `Modora/DeepLink`。只依赖 Router 及其基础模块。使用已有的 `@Registered` 自动发现显式映射，业务路由契约不需要导入链接模块。来源按协议、主机和端口匹配，路径段按位置解析，重复参数和歧义路径会被拒绝。每组可信来源共用同一组映射，权限不同请分别创建解析器。
+SPM 选择 `ModoraDeepLink`，Pod 使用 `Modora/DeepLink`。链接只负责构造请求。同一个 `OrderRequest` 仍由业务的 `@RouteProvider` 注册页面。已有的 `@Registered + DeepLinkMapping` 和显式映射白名单继续可用。
 
 ```swift
 import Foundation
 import ModoraDeepLink
 
-@Registered
-final class OrderLink: DeepLinkMapping {
-    static let pattern = "/orders/:orderID"
+enum OrderSource: String { case message, web }
 
-    static func route(_ parameters: DeepLinkParameters) throws -> any ModuleRoute {
-        OrderDetailRoute(orderID: try parameters.value("orderID"))
+struct OrderRequest: ModuleRoute {
+    let id: Int
+    let source: OrderSource?
+}
+
+@DeepLinkProvider
+enum OrderLinks {
+    @DeepLink("/order/detail", "/orders/:orderID", aliases: ["id": "orderID"])
+    static func detail(id: Int, source: OrderSource? = nil) throws -> OrderRequest {
+        guard id > 0 else { throw DeepLinkError.invalidParameter }
+        return OrderRequest(id: id, source: source)
     }
 }
 
-let links = try DeepLinkResolver(origins: ["https://example.org"])
+let links = try DeepLinkResolver(origins: ["myapp://app"])
 try await modora.open(url, using: links)
 ```
 
-将系统交给当前窗口的 URL 传入该窗口的管理器。宿主自行设置 URL Types 或 Associated Domains。示例工程可打开 `modora-demo://notes/draft/Hello`。不要直接记录外部参数。
+这两个地址生成相同的请求。宿主配置 URL Types 或 Associated Domains，将收到的 URL 交给对应窗口。Demo 支持 `modora-demo://notes/draft/Hello` 和 `modora-demo://notes/draft?title=Hello`。
+
+- `myapp://app/order/detail?orderID=10086&source=message`
+- `myapp://app/orders/10086?source=message`
+
+简单请求可直接给非泛型路由结构体加 `@DeepLink("/orders/:id")`。复杂转换用上面的静态方法。两种写法任选一种，重叠路径会导致解析器初始化失败。宏只接受静态路径和字面量默认值。缺失字段可使用可选值或默认值，格式错误直接拒绝。支持整数、有限浮点数、Bool、UUID、String、原始值枚举及自定义 `DeepLinkDecodable`。
+
+来源按 scheme、host、port 校验。为不同权限分别缓存解析器，用 `DeepLinkPolicy.includes` 筛选声明。路径与查询只解码一次，保留字面量 `+`，拒绝重名、路径穿越和超限输入。宏默认拒绝未知字段。原始文本可用 `route(forString:)` 检查非法百分号。`route(for:)` 只做转换，手动取出再提交会被当作应用内部请求。外部导航请始终用 `open(_:using:)`，不要记录原始 URL 或凭据。
+
+### 异步路由拦截
+
+只需 Router。按窗口安装，按数组顺序检查。下例的 `showLogin` 是宿主提供的登录界面，回调在主执行器执行。宿主持有管理器时，闭包应弱引用宿主。
+
+```swift
+@MainActor
+final class Access: RouteInterceptor {
+    var authenticated = false
+
+    func intercept(_ context: RouteInterceptionContext) async throws -> RouteDecision {
+        guard context.route is OrderRequest, !authenticated else { return .allow }
+        return context.intent == .open ? .suspend(RouteRequirement("login")) : .reject
+    }
+}
+
+let access = Access()
+modora.setRouteInterceptors([access]) { ticket in
+    showLogin { success in
+        access.authenticated = success
+        if success { ticket.resume() } else { ticket.cancel() }
+    }
+}
+```
+
+- 审核在事务之前运行。等待不会占用窗口队列。拦截器只返回决策，不能递归提交导航。原有同步校验仍执行。`canOpen` 仅查询可达性。
+- 普通页面支持 `.redirect(route)` 和暂停。重定向重新检查，拒绝重复类型和超出跳数预算的链。外部重定向默认拒绝，由 `RouteReviewOptions.permitsExternalRedirect` 逐跳授权。`present` 可暂停，不能重定向。返回、子应用主页、`resolve` 和 `perform` 只接受允许或拒绝。
+- 同窗口、同来源页面、同解析器、同条件的暂停请求只保留最新一项。凭证只能使用一次，恢复后从头审核。会话重置、断窗、相关模块卸载或替换策略会撤销等待。默认审核 15 秒，暂停 120 秒，可配置。原总截止时间不延长。业务异步任务须响应取消。
+- `waitUntilIdle()` 等待正在审核的命令，跳过暂停项。需要最终结果时等待请求本身。`RouteReviewOptions.observe` 提供不含参数的审核事件，测试可用 `ModoraTesting.EventRecorder<RouteReviewEvent>`。
+- 可选 `CoalescingRoute` 仅合并同窗口、同会话、执行前的内部普通页面请求。业务定义的 `coalescingKey` 应覆盖全部展示和授权字段。单个订阅者取消不影响其他订阅者。外部链接、页面路由器、交互结果和操作不合并。
 
 ### 测试与预览
 
@@ -145,13 +189,13 @@ let snapshot = modora.diagnosticSnapshot()
 
 ## 安装
 
-以下示例使用 Modora 1.1.0。SwiftPM 和 CocoaPods 均支持按需导入。
+以下示例使用 Modora 1.2.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `1.1.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `1.2.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -160,7 +204,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.1.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.2.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -177,25 +221,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '1.1.0'
+  pod 'Modora', '1.2.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '1.1.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '1.2.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '1.1.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '1.1.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 1.1.0'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '1.2.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '1.2.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 1.2.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '1.1.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '1.2.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '1.1.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.2.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。

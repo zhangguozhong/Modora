@@ -1,10 +1,10 @@
 import ModoraDeepLink
 
-/// 外部协议与内部 NoteDraft 分开声明。仅映射宿主主动开放的笔记入口。
-@Registered
-final class NoteLink: DeepLinkMapping {
-    static let pattern = "/draft/:title"
-    static func route(_ parameters: DeepLinkParameters) throws -> any ModuleRoute {
-        NoteDraft(title: try parameters.value("title"))
+/// 外部协议与内部 NoteDraft 分开声明。路径参数和查询参数复用同一构造方法。
+@DeepLinkProvider
+enum NoteLinks {
+    @DeepLink("/draft/:title", "/draft")
+    static func draft(title: String) -> NoteDraft {
+        NoteDraft(title: title)
     }
 }

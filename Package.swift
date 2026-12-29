@@ -40,7 +40,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "ModoraTesting", dependencies: ["ModoraCore"], path: "ModoraTesting"),
-        .target(name: "ModoraDeepLink", dependencies: ["ModoraRouter"], path: "ModoraDeepLink"),
+        .target(
+            name: "ModoraDeepLink",
+            dependencies: ["ModoraRouter", "ModoraMacros"],
+            path: "ModoraDeepLink"
+        ),
         .macro(
             name: "ModoraMacros",
             dependencies: [

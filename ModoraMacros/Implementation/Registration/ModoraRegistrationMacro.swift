@@ -62,6 +62,7 @@ public struct ModoraRegistrationMacro: PeerMacro {
 
     static func records(
         name: String,
+        registeredName: String? = nil,
         functionName: String,
         includesModuleCapabilities: Bool = false
     ) -> [DeclSyntax] {
@@ -79,7 +80,7 @@ public struct ModoraRegistrationMacro: PeerMacro {
             // 记录的第二个字段是无捕获的 C 函数指针，读取端必须同步校验格式。
             @used @section("__DATA,__modora_v1")
             private let __modoraEntry_\(raw: name): ModoraRegistrationRecord = (0x4D4F444F52410001, {
-                \(raw: functionName)(\(raw: name).self\(raw: capabilityArguments))
+                \(raw: functionName)(\(raw: registeredName ?? name).self\(raw: capabilityArguments))
             })
             """
         ]
@@ -89,7 +90,7 @@ public struct ModoraRegistrationMacro: PeerMacro {
             // 旧编译器让链接器把私有注册类放入类表。业务类本身无需继承 NSObject。
             private final class __modoraEntry_\(raw: name): ModoraRegistrationAnchor {
                 override class var registeredType: AnyClass? {
-                    \(raw: functionName)(\(raw: name).self\(raw: capabilityArguments))
+                    \(raw: functionName)(\(raw: registeredName ?? name).self\(raw: capabilityArguments))
                 }
             }
             """
