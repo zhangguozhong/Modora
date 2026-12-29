@@ -5,6 +5,15 @@ import ModoraTesting
 #if WITH_DEEPLINK
 import ModoraDeepLink
 import Foundation
+@MainActor
+private final class ClientAccess: RouteInterceptor {
+    var ready = false
+    func intercept(_ context: RouteInterceptionContext) async throws -> RouteDecision {
+        await Task.yield()
+        precondition(context.origin == .deepLink)
+        return ready ? .allow : .suspend(RouteRequirement("login"))
+    }
+}
 @Registered
 final class ClientLink: DeepLinkMapping {
     static let pattern = "/external/:value"
@@ -115,7 +124,17 @@ struct Client {
         #endif
         #if WITH_DEEPLINK
         let links = try DeepLinkResolver(origins: ["https://example.org"])
+        let access = ClientAccess()
+        var options = RouteReviewOptions()
+        options.order = .latestOnly
+        manager.setRouteInterceptors([access], options: options) { ticket in
+            access.ready = true
+            precondition(ticket.resume() && !ticket.resume())
+        }
         _ = try await manager.open(URL(string: "https://example.org/external/7")!, using: links)
+        precondition(access.ready)
+        manager.setRouteInterceptors([])
+        print("PASS: DeepLink + async review")
         precondition(manager.currentPage as? Int == 7)
         for path in ["/external?id=8", "/external-direct?value=8"] {
             _ = try await manager.open(URL(string: "https://example.org" + path)!, using: links)

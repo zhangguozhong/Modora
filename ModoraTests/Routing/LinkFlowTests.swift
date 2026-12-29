@@ -402,3 +402,162 @@ extension LinkFlowTests {
         XCTAssertTrue(request.isFinished)
     }
 }
+
+extension LinkFlowTests {
+    func testReviewOrderAndMetrics() async throws {
+        for order in [RouteReviewOrder.latestOnly, .submissionOrder, .completionOrder] {
+            let manager = ModoraManager.testing(types: [InvoiceRoutes.self])
+            var delayed: CheckedContinuation<Void, Never>?
+            var finishedSecond = false
+            var options = RouteReviewOptions()
+            options.order = order
+            let events = EventRecorder<RequestEvent>()
+            let reviews = EventRecorder<RouteReviewEvent>()
+            manager.onRequestEvent = events.record
+            options.observe = reviews.record
+            manager.setRouteInterceptors(
+                [
+                    Rule { context in
+                        if (context.route as? DirectLink)?.id == 1 {
+                            await withCheckedContinuation { delayed = $0 }
+                        } else {
+                            finishedSecond = true
+                        }
+                        return .allow
+                    }
+                ],
+                options: options
+            )
+            let first = manager.submit(DirectLink(id: 1, note: nil))
+            for _ in 0..<1000 where delayed == nil { await Task.yield() }
+            let blocker = try XCTUnwrap(delayed)
+            let second = manager.submit(DirectLink(id: 2, note: nil))
+            for _ in 0..<1000 where !finishedSecond { await Task.yield() }
+            if order == .submissionOrder {
+                XCTAssertFalse(second.isFinished)
+            } else {
+                _ = try await second.value()
+            }
+            blocker.resume()
+            await manager.waitUntilIdle()
+            _ = try await second.value()
+            if order == .latestOnly {
+                do {
+                    _ = try await first.value()
+                    XCTFail()
+                } catch { XCTAssertEqual(error as? RequestFailure, .replaced) }
+            } else {
+                _ = try await first.value()
+            }
+            XCTAssertEqual(manager.currentPage as? Int, order == .completionOrder ? 1 : 2)
+            for _ in 0..<1000 where events.events.count < 2 { await Task.yield() }
+            XCTAssertEqual(events.events.count, 2)
+            for event in events.events {
+                XCTAssertGreaterThan(event.reviewDuration, 0)
+                XCTAssertLessThanOrEqual(
+                    event.queueDuration + event.reviewDuration + event.suspensionDuration
+                        + event.activationDuration + event.executionDuration,
+                    event.elapsed + 0.000001
+                )
+            }
+            if order == .latestOnly {
+                XCTAssertTrue(reviews.events.contains { $0.failure == .replaced })
+            }
+        }
+    }
+
+    func testSuspensionDurationAndReason() async throws {
+        let manager = ModoraManager.testing(types: [InvoiceRoutes.self])
+        var options = RouteReviewOptions()
+        let events = EventRecorder<RequestEvent>()
+        let reviews = EventRecorder<RouteReviewEvent>()
+        options.suspensionTimeout = 0.015
+        options.observe = reviews.record
+        manager.onRequestEvent = events.record
+        manager.setRouteInterceptors([CheckAccess()], options: options) { _ in }
+        do {
+            _ = try await manager.openAndWait(DirectLink(id: 1, note: nil))
+            XCTFail()
+        } catch { XCTAssertEqual(error as? RouteAccessError, .timeout) }
+        for _ in 0..<1000 where events.events.isEmpty || reviews.events.last?.state != .failed {
+            await Task.yield()
+        }
+        let event = try XCTUnwrap(events.events.last)
+        XCTAssertGreaterThan(event.suspensionDuration, 0)
+        XCTAssertEqual(event.executionDuration, 0)
+        XCTAssertEqual(reviews.events.last?.failure, .suspensionTimeout)
+    }
+}
+
+extension LinkFlowTests {
+    /// 取消排在首位的请求必须立即唤醒已批准的下一项，不能等待不合作的业务检查返回。
+    func testCancelledHeadReleasesFollowerAndOtherWindow() async throws {
+        let first = ModoraManager.testing(types: [InvoiceRoutes.self])
+        let other = ModoraManager.testing(types: [InvoiceRoutes.self])
+        var options = RouteReviewOptions()
+        options.order = .submissionOrder
+        var delayed: CheckedContinuation<Void, Never>?
+        var ready = false
+        let gate = Rule { context in
+            if (context.route as? DirectLink)?.id == 1 {
+                await withCheckedContinuation { delayed = $0 }
+            } else {
+                ready = true
+            }
+            return .allow
+        }
+        for manager in [first, other] { manager.setRouteInterceptors([gate], options: options) }
+        let head = first.submit(DirectLink(id: 1, note: nil))
+        for _ in 0..<1000 where delayed == nil { await Task.yield() }
+        let handler = try XCTUnwrap(delayed)
+        defer { handler.resume() }
+        let next = first.submit(DirectLink(id: 2, note: nil))
+        for _ in 0..<1000 where !ready { await Task.yield() }
+        _ = try await other.openAndWait(DirectLink(id: 3, note: nil))
+        XCTAssertNil(first.currentPage)
+        head.cancel()
+        await first.waitUntilIdle()
+        XCTAssertTrue(next.isFinished)
+        XCTAssertEqual(first.currentPage as? Int, 2)
+        XCTAssertEqual(other.currentPage as? Int, 3)
+    }
+
+    func testPausedRequestDoesNotBlockLoginOrIsReplaced() async throws {
+        for order in [RouteReviewOrder.latestOnly, .submissionOrder] {
+            let manager = ModoraManager.testing(types: [InvoiceRoutes.self, RefreshProvider.self])
+            var options = RouteReviewOptions()
+            options.order = order
+            var ticket: RouteSuspension?
+            var granted = false
+            manager.setRouteInterceptors(
+                [
+                    Rule { context in
+                        if !granted && (context.route as? DirectLink)?.id == 1 {
+                            return .suspend(RouteRequirement("access"))
+                        }
+                        return .allow
+                    }
+                ],
+                options: options
+            ) { ticket = $0 }
+            let old = manager.submit(DirectLink(id: 1, note: nil))
+            await manager.waitUntilIdle()
+            let handle = try XCTUnwrap(ticket)
+            try await manager.perform(RefreshLink())
+            XCTAssertFalse(old.isFinished)
+            _ = try await manager.openAndWait(DirectLink(id: 2, note: nil))
+            granted = true
+            if order == .latestOnly {
+                XCTAssertFalse(handle.resume())
+                do {
+                    _ = try await old.value()
+                    XCTFail()
+                } catch { XCTAssertEqual(error as? RequestFailure, .replaced) }
+            } else {
+                XCTAssertTrue(handle.resume())
+                _ = try await old.value()
+            }
+            XCTAssertEqual(manager.currentPage as? Int, order == .latestOnly ? 2 : 1)
+        }
+    }
+}

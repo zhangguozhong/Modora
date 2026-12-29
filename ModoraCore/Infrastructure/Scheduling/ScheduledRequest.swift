@@ -21,6 +21,10 @@ public struct RequestEvent: Sendable {
     public let operationID: UUID?
     public let succeeded: Bool
     public let timings: RequestTimings
+    /// 各段累计值互斥。执行段包含事务与命令开销，事务内部细分仍读取 timings。
+    public let reviewDuration: TimeInterval
+    public let suspensionDuration: TimeInterval
+    public let executionDuration: TimeInterval
     public let queueDuration: TimeInterval
     public let activationDuration: TimeInterval
     public let elapsed: TimeInterval
@@ -45,11 +49,31 @@ package final class ScheduledRequest {
     package var beforeExecution: (() -> Void)?
     package var target: ((any ModuleRoute), ModuleRouter?)?
     package var settled: ((Result<UUID, Error>) -> Void)?
+    package enum Phase { case queue, review, suspension, execution, activation }
+    private var phase: Phase = .queue
+    private var since: TimeInterval?
+    private var reviewed: TimeInterval = 0
+    private var suspended: TimeInterval = 0
+    private var executed: TimeInterval = 0
+    /// 使用同一单调时钟进行区间切分。重定向或恢复只结束当前区间，不会重置累计值。
+    private func transition(_ next: Phase, at now: TimeInterval) {
+        let duration = max(0, now - (since ?? created))
+        switch phase {
+        case .queue: waited += duration
+        case .review: reviewed += duration
+        case .suspension: suspended += duration
+        case .execution: executed += duration
+        case .activation: deferred += duration
+        }
+        since = now
+        phase = next
+    }
     private var stageError: Error?
     /// 审核期间仍可取消。只换阶段预算，首次提交的总截止时间始终不变。
-    package func waitForReview(_ seconds: TimeInterval?, error: Error? = nil) {
+    package func waitForReview(_ seconds: TimeInterval?, phase: Phase = .queue, error: Error? = nil)
+    {
         queued = true
-        if let deferredAt { deferred += ProcessInfo.processInfo.systemUptime - deferredAt }
+        transition(phase, at: ProcessInfo.processInfo.systemUptime)
         deferredAt = nil
         stage = seconds.map(OperationDeadline.init)
         stageError = error
@@ -137,7 +161,7 @@ package final class ScheduledRequest {
             return false
         }
         let now = ProcessInfo.processInfo.systemUptime
-        if let deferredAt { deferred += now - deferredAt } else { waited = now - created }
+        transition(.execution, at: now)
         beforeExecution?()
         beforeExecution = nil
         queued = false
@@ -154,7 +178,9 @@ package final class ScheduledRequest {
 
     func deferUntilActive(in manager: ModoraManager) {
         guard !done else { return }
-        deferredAt = ProcessInfo.processInfo.systemUptime
+        let now = ProcessInfo.processInfo.systemUptime
+        transition(.activation, at: now)
+        deferredAt = now
         stage = manager.configuration.timeout.navigationDeferral.map(OperationDeadline.init)
         schedule()
     }
@@ -184,7 +210,7 @@ package final class ScheduledRequest {
     func finish() {
         if manager?.awaitingDelivery === self {
             expireIfNeeded()
-            if let deferredAt { deferred += ProcessInfo.processInfo.systemUptime - deferredAt }
+            transition(.execution, at: ProcessInfo.processInfo.systemUptime)
             deferredAt = nil
         }
         guard !pending, !done else { return }
@@ -194,7 +220,9 @@ package final class ScheduledRequest {
             if manager.navigator != nil && manager.deliveredPresentationID != token {
                 manager.awaitingDelivery = self
                 stage = manager.configuration.timeout.navigationDeferral.map(OperationDeadline.init)
-                deferredAt = ProcessInfo.processInfo.systemUptime
+                let now = ProcessInfo.processInfo.systemUptime
+                transition(.activation, at: now)
+                deferredAt = now
                 schedule()
                 return
             }
@@ -213,6 +241,8 @@ package final class ScheduledRequest {
     /// 必须先摘除等待者及负载，再交付结果。重置、来源撤销和计时器均可能在同一轮重入。
     private func settle(_ result: Result<UUID, Error>) {
         guard !done else { return }
+        let end = ProcessInfo.processInfo.systemUptime
+        transition(.execution, at: end)
         done = true
         settled?(result)
         settled = nil
@@ -240,14 +270,17 @@ package final class ScheduledRequest {
         completion = nil
         notify?(result)
         if let observer = manager?.onRequestEvent {
-            let now = ProcessInfo.processInfo.systemUptime
+            let now = end
             let event = RequestEvent(
                 id: id,
                 operationID: operationID,
                 succeeded: error == nil,
                 timings: timings,
-                queueDuration: queued ? now - created : waited,
-                activationDuration: deferred + (deferredAt.map { now - $0 } ?? 0),
+                reviewDuration: reviewed,
+                suspensionDuration: suspended,
+                executionDuration: executed,
+                queueDuration: waited,
+                activationDuration: deferred,
                 elapsed: now - created,
                 failure: error as? RequestFailure,
                 cancelled: error is CancellationError

@@ -126,6 +126,31 @@ modora.setRouteInterceptors([access]) { ticket in
 - `waitUntilIdle()` waits for active checks and skips suspensions. Await the request for its final outcome. `RouteReviewOptions.observe` emits parameter-free events. Tests can use `ModoraTesting.EventRecorder<RouteReviewEvent>`.
 - Opt into `CoalescingRoute` to share pending internal page navigation within one window and session before execution. Include all presentation and authorization fields in `coalescingKey`. Cancelling one subscriber leaves the others intact. External URLs, page routers, interactions and actions never coalesce.
 
+### Review order and timing
+
+Choose an admission policy per window for rapid navigation. The example below keeps only the latest selection. Present login from the host. Opening another ordinary page through the same manager also replaces the original request.
+
+```swift
+var options = RouteReviewOptions()
+options.order = .latestOnly
+modora.setRouteInterceptors([access], options: options) { ticket in
+    showLogin { success in
+        access.authenticated = success
+        if success { ticket.resume() } else { ticket.cancel() }
+    }
+}
+```
+
+| `order` | Behavior |
+| --- | --- |
+| `.completionOrder` | Default. Each request rejoins the queue as soon as it passes review. |
+| `.submissionOrder` | Review concurrently and admit in submission order. Suspended or inactive requests yield their place and restart checks on resume. Cancelling or failing the head releases the next request. |
+| `.latestOnly` | A new navigation entering review replaces older pending or suspended navigation in this window. Replaced requests throw `RequestFailure.replaced`. |
+
+These policies apply before transactions to ordinary pages, sub-application home and back navigation with interceptors installed. Interactions, `resolve` and `perform` remain independent. Committed pages are preserved. Waiting for admission uses the queue budget. Foreground deferral retains the existing single slot.
+
+Correlate `RouteReviewEvent.failure` with `onRequestEvent` by request ID. Review failures expose categories only, including denial, replacement, cancellation, check timeout and suspension timeout. `queueDuration` measures queueing alone. `reviewDuration`, `suspensionDuration`, `activationDuration` and `executionDuration` measure review, suspension, activation or delivery wait, and command execution in seconds. Transaction details in `timings` overlap execution and should not be added again.
+
 ### Tests and previews
 
 Add `ModoraTesting` to the SPM test target or use `Modora/Testing` with CocoaPods. It only depends on Core. Select Service separately to replace factories. Use `ModoraManager.testing()` for an isolated preview, `disable` to filter declarations, `NavigationRecorder` for tokens, `TestRecorder` for lifecycle and transactions, and `TestClock` to advance time in injected fakes. Test environments leave the global discovery snapshot unchanged.
@@ -189,13 +214,13 @@ let snapshot = modora.diagnosticSnapshot()
 
 ## Installation
 
-The examples use Modora 1.2.0. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 1.2.1. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.2.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.2.1`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -204,7 +229,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.2.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.2.1")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -221,25 +246,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '1.2.0'
+  pod 'Modora', '1.2.1'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.2.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.2.1'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '1.2.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '1.2.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.2.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '1.2.1'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '1.2.1'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.2.1'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '1.2.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '1.2.1'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '1.2.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.2.1', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.

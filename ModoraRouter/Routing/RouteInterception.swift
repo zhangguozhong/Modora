@@ -33,12 +33,44 @@ public protocol RouteInterceptor {
     func intercept(_ context: RouteInterceptionContext) async throws -> RouteDecision
 }
 
+/// 仅控制同一窗口内尚未进入事务的普通导航。结果交互、取值和操作不参与排序。
+public enum RouteReviewOrder: Sendable {
+    /// 与 1.2.0 一致，检查完成即可回队。
+    case completionOrder
+    /// 允许并行检查，按提交顺序放行。暂停请求暂时让出位置，以便展示登录页。
+    case submissionOrder
+    /// 新导航替换尚在审核、排队放行或等待凭证的旧导航。
+    case latestOnly
+}
+
+/// 对外只暴露固定分类，避免业务错误文本携带链接、参数或登录凭据。
+public enum RouteReviewFailure: Sendable, Equatable {
+    case denied, replaced, cancelled, checkTimeout, suspensionTimeout
+    case scheduling(RequestFailure)
+    case invalidDecision, redirectLoop, limitExceeded, expired, other
+    fileprivate init(_ error: Error, suspended: Bool) {
+        switch error {
+        case is CancellationError: self = .cancelled
+        case RequestFailure.replaced: self = .replaced
+        case let reason as RequestFailure: self = .scheduling(reason)
+        case RouteAccessError.timeout: self = suspended ? .suspensionTimeout : .checkTimeout
+        case RouteAccessError.denied: self = .denied
+        case RouteAccessError.incompatibleDecision: self = .invalidDecision
+        case RouteAccessError.redirectLoop: self = .redirectLoop
+        case RouteAccessError.limitExceeded: self = .limitExceeded
+        case RouteAccessError.expired: self = .expired
+        default: self = .other
+        }
+    }
+}
+
 public struct RouteReviewEvent: Sendable {
     public enum State: Sendable {
         case checking, redirected, suspended, resumed, admitted, failed, cancelled
     }
     public let id: UUID
     public let state: State
+    public let failure: RouteReviewFailure?
     public let origin: RouteOrigin
 }
 
@@ -60,6 +92,7 @@ public final class RouteSuspension {
 }
 
 public struct RouteReviewOptions {
+    public var order: RouteReviewOrder = .completionOrder
     public var checkTimeout: TimeInterval = 15
     public var suspensionTimeout: TimeInterval = 120
     /// 外部跳转须由宿主逐跳授权，避免已开放的链接绕过内部页面保护。
@@ -91,6 +124,9 @@ private final class Review {
     var command: OperationCommand
     var task: Task<Void, Never>?
     var ticket: RouteSuspension?
+    var deferred = false
+    var ordered = false
+    var waitingTurn = false
     var approved = false
     var visited = Set<ObjectIdentifier>()
     var affected = Set<ObjectIdentifier>()
@@ -178,11 +214,30 @@ private final class RoutePolicy: CommandReview {
         }
     }
 
-    private func emit(_ request: ScheduledRequest, _ state: RouteReviewEvent.State) {
+    /// 放行一个已批准的队首，直到其回到调度器或被取消才移动下一位。
+    /// 等待排序的请求沿用队列预算，任何终态都必须推动后继，避免取消队首造成永久阻塞。
+    private func advance() {
+        guard options.order == .submissionOrder, manager?.commandReview === self,
+            let first = active.values.filter({ $0.ordered && $0.ticket == nil && !$0.deferred })
+                .min(by: { $0.request.sequence < $1.request.sequence }),
+            first.waitingTurn
+        else { return }
+        first.waitingTurn = false
+        first.request.expireIfNeeded()
+        guard !first.request.done else { return }
+        first.send(first.command)
+    }
+
+    private func emit(
+        _ request: ScheduledRequest,
+        _ state: RouteReviewEvent.State,
+        failure: RouteReviewFailure? = nil
+    ) {
         guard let observer = options.observe else { return }
         let event = RouteReviewEvent(
             id: request.id,
             state: state,
+            failure: failure,
             origin: request.external ? .deepLink : .application
         )
         Task { @MainActor in observer(event) }
@@ -263,18 +318,38 @@ private final class RoutePolicy: CommandReview {
             request.reject(RouteAccessError.expired)
             return false
         }
+        // 非展示调用没有页面覆盖关系。按窗口对普通页面及逻辑返回排序。
+        flow.ordered = (intent == .open || intent == .back) && !(route is any ResultRoute)
         if (intent == .open || intent == .back) && !manager.canNavigate {
             flow.approved = false
+            flow.deferred = true
+            advance()
             return true
         }
+        flow.deferred = false
         if flow.approved {
             active[request.id] = nil
             request.settled = nil
+            advance()
             emit(request, .admitted)
             return true
         }
         let limit = manager.configuration.taskLimits.perWindow
-        guard tasks < limit,
+        // 不合作的旧任务仍占用并发额度。无空位时拒绝新请求，不能同时丢弃两个请求。
+        guard tasks < limit else {
+            request.reject(RequestFailure.capacity)
+            return false
+        }
+        if flow.ordered && options.order == .latestOnly {
+            for previous in active.values where previous.ordered && previous !== flow {
+                guard previous.request.sequence < request.sequence else {
+                    request.reject(RequestFailure.replaced)
+                    return false
+                }
+                previous.request.reject(RequestFailure.replaced)
+            }
+        }
+        guard
             active[request.id] != nil
                 || active.count
                     < min(limit, max(1, manager.configuration.maximumPendingRequests ?? limit))
@@ -288,11 +363,16 @@ private final class RoutePolicy: CommandReview {
             guard let self, let old = self.active.removeValue(forKey: id) else { return }
             old.task?.cancel()
             self.signal()
+            self.advance()
             if case .failure(let error) = result {
-                self.emit(old.request, error is CancellationError ? .cancelled : .failed)
+                self.emit(
+                    old.request,
+                    error is CancellationError ? .cancelled : .failed,
+                    failure: RouteReviewFailure(error, suspended: old.ticket != nil)
+                )
             }
         }
-        request.waitForReview(options.checkTimeout, error: RouteAccessError.timeout)
+        request.waitForReview(options.checkTimeout, phase: .review, error: RouteAccessError.timeout)
         request.expireIfNeeded()
         guard !request.done else { return false }
         emit(request, .checking)
@@ -336,7 +416,12 @@ private final class RoutePolicy: CommandReview {
             return
         }
         flow.request.waitForReview(manager?.configuration.timeout.queueWait)
-        flow.send(flow.command)
+        if flow.approved && flow.ordered && options.order == .submissionOrder {
+            flow.waitingTurn = true
+            advance()
+        } else {
+            flow.send(flow.command)
+        }
     }
 
     private func apply(
@@ -422,10 +507,15 @@ private final class RoutePolicy: CommandReview {
             }
             let handle = RouteSuspension(key, request.id, self)
             flow.ticket = handle
-            request.waitForReview(options.suspensionTimeout, error: RouteAccessError.timeout)
+            request.waitForReview(
+                options.suspensionTimeout,
+                phase: .suspension,
+                error: RouteAccessError.timeout
+            )
             request.expireIfNeeded()
             guard !request.done else { return }
             emit(request, .suspended)
+            advance()
             suspended(handle)
         }
     }

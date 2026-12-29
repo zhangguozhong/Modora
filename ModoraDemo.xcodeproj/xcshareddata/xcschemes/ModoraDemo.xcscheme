@@ -50,6 +50,17 @@
                ReferencedContainer = "container:ModoraDemo.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "8767035B1F0958E832FC5558"
+               BuildableName = "ModoraLinkUI.xctest"
+               BlueprintName = "ModoraLinkUI"
+               ReferencedContainer = "container:ModoraDemo.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

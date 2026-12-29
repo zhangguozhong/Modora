@@ -1,7 +1,7 @@
 name: ModoraDemo
 settings:
   base:
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "1.2.1"
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: "5.0"
     OTHER_LDFLAGS: "$(inherited) -ObjC"
@@ -151,6 +151,43 @@ targets:
         TEST_TARGET_NAME: ModoraDemo
     dependencies:
       - target: ModoraDemo
+  ModoraLinkHost:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Tests/LinkHost/Application.swift, ModoraUIKit]
+    info:
+      path: Tests/LinkHost/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: ["modora-uitest"]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraLinkHost
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        ENABLE_DEBUG_DYLIB: NO
+    dependencies:
+      - target: ModoraRegistry
+      - target: ModoraCore
+      - target: ModoraPresentation
+      - target: ModoraModule
+      - target: ModoraRouter
+      - target: ModoraService
+      - target: ModoraDeepLink
+  ModoraLinkUI:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Tests/LinkUI]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraLinkUI
+        TEST_TARGET_NAME: ModoraLinkHost
+    dependencies:
+      - target: ModoraLinkHost
 schemes:
   ModoraDemo:
     build:
@@ -159,3 +196,4 @@ schemes:
     test:
       targets:
         - ModoraUITests
+        - ModoraLinkUI

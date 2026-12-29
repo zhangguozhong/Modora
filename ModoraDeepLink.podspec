@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'ModoraDeepLink'
-  s.version = '1.2.0'
+  s.version = '1.2.1'
   s.summary = 'Opt-in URL mappings for typed Modora routes.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'

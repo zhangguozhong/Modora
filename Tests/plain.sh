@@ -14,11 +14,19 @@ if [[ "${MODORA_TEST_CLASSLIST:-0}" == 1 ]]; then
 fi
 source Tests/modules.sh
 modora_build_modules "$tmp" static "${flags[@]}"
+# 每套已安装编译器都实际展开链接宏，并运行异步审核，不仅检查声明能否编译。
+"$compiler" "${flags[@]}" -package-name Modora -parse-as-library -I "$tmp" \
+    -load-plugin-library "$tmp/libModoraMacros.dylib" -module-name ModoraDeepLink \
+    -emit-module -emit-module-path "$tmp/ModoraDeepLink.swiftmodule" -emit-library -static \
+    ModoraDeepLink/*.swift -o "$tmp/libModoraDeepLink.a"
 modes=(5)
 if (( ${v%%.*} >= 6 )); then modes+=(6); fi
 for mode in "${modes[@]}"; do
     modora_compile_probe "$tmp" "${flags[@]}" -swift-version "$mode" Tests/PlainSwift.swift -o "$tmp/plain-$mode"
     "$tmp/plain-$mode"
+    modora_compile_probe "$tmp" "${flags[@]}" -swift-version "$mode" -DWITH_DEEPLINK \
+        -lModoraDeepLink -Xlinker -ObjC Tests/Combination.swift -o "$tmp/links-$mode"
+    "$tmp/links-$mode"
     xcrun otool -L "$tmp/plain-$mode" > "$tmp/plain-$mode.libs"
     if grep -q '/SwiftUI.framework/' "$tmp/plain-$mode.libs"; then exit 1; fi
 done

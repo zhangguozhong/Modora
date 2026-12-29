@@ -193,10 +193,13 @@ package final class CommandScheduler {
         }
         request?.target = target
         request?.sourceGroup = sourceGroup
-        if let request, manager.commandReview != nil {
+        // 宿主可在提交后、消费前安装策略。序号在入队时生成，避免此时多个请求序号相同。
+        if let request {
             sequence &+= 1
             request.sequence = sequence
-            if let parent = Chain.current, parent.generation == manager.contextGeneration {
+            if manager.commandReview != nil, let parent = Chain.current,
+                parent.generation == manager.contextGeneration
+            {
                 request.depth = parent.depth + 1
                 request.sourceGroup = sourceGroup ?? parent.group
             }

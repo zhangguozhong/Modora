@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'ModoraModule'
-  s.version = '1.2.0'
+  s.version = '1.2.1'
   s.summary = 'Module lifecycle and sub-application management for Modora.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'

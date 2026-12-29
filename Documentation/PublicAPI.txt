@@ -282,11 +282,14 @@ ModoraCore | RequestEvent | struct RequestEvent
 ModoraCore | RequestEvent.activationDuration | let activationDuration: TimeInterval
 ModoraCore | RequestEvent.cancelled | let cancelled: Bool
 ModoraCore | RequestEvent.elapsed | let elapsed: TimeInterval
+ModoraCore | RequestEvent.executionDuration | let executionDuration: TimeInterval
 ModoraCore | RequestEvent.failure | let failure: RequestFailure?
 ModoraCore | RequestEvent.id | let id: UUID
 ModoraCore | RequestEvent.operationID | let operationID: UUID?
 ModoraCore | RequestEvent.queueDuration | let queueDuration: TimeInterval
+ModoraCore | RequestEvent.reviewDuration | let reviewDuration: TimeInterval
 ModoraCore | RequestEvent.succeeded | let succeeded: Bool
+ModoraCore | RequestEvent.suspensionDuration | let suspensionDuration: TimeInterval
 ModoraCore | RequestEvent.timings | let timings: RequestTimings
 ModoraCore | RequestFailure | enum RequestFailure
 ModoraCore | RequestFailure.activationTimeout | case activationTimeout
@@ -588,15 +591,33 @@ ModoraRouter | RouteReviewEvent.State.failed | case failed
 ModoraRouter | RouteReviewEvent.State.redirected | case redirected
 ModoraRouter | RouteReviewEvent.State.resumed | case resumed
 ModoraRouter | RouteReviewEvent.State.suspended | case suspended
+ModoraRouter | RouteReviewEvent.failure | let failure: RouteReviewFailure?
 ModoraRouter | RouteReviewEvent.id | let id: UUID
 ModoraRouter | RouteReviewEvent.origin | let origin: RouteOrigin
 ModoraRouter | RouteReviewEvent.state | let state: RouteReviewEvent.State
+ModoraRouter | RouteReviewFailure | enum RouteReviewFailure
+ModoraRouter | RouteReviewFailure.cancelled | case cancelled
+ModoraRouter | RouteReviewFailure.checkTimeout | case checkTimeout
+ModoraRouter | RouteReviewFailure.denied | case denied
+ModoraRouter | RouteReviewFailure.expired | case expired
+ModoraRouter | RouteReviewFailure.invalidDecision | case invalidDecision
+ModoraRouter | RouteReviewFailure.limitExceeded | case limitExceeded
+ModoraRouter | RouteReviewFailure.other | case other
+ModoraRouter | RouteReviewFailure.redirectLoop | case redirectLoop
+ModoraRouter | RouteReviewFailure.replaced | case replaced
+ModoraRouter | RouteReviewFailure.scheduling(_:) | case scheduling(RequestFailure)
+ModoraRouter | RouteReviewFailure.suspensionTimeout | case suspensionTimeout
 ModoraRouter | RouteReviewOptions | struct RouteReviewOptions
 ModoraRouter | RouteReviewOptions.checkTimeout | var checkTimeout: TimeInterval
 ModoraRouter | RouteReviewOptions.init() | init()
 ModoraRouter | RouteReviewOptions.observe | var observe: (@MainActor (RouteReviewEvent) -> Void)?
+ModoraRouter | RouteReviewOptions.order | var order: RouteReviewOrder
 ModoraRouter | RouteReviewOptions.permitsExternalRedirect | var permitsExternalRedirect: (@MainActor (RouteInterceptionContext, any ModuleRoute) -> Bool)?
 ModoraRouter | RouteReviewOptions.suspensionTimeout | var suspensionTimeout: TimeInterval
+ModoraRouter | RouteReviewOrder | enum RouteReviewOrder
+ModoraRouter | RouteReviewOrder.completionOrder | case completionOrder
+ModoraRouter | RouteReviewOrder.latestOnly | case latestOnly
+ModoraRouter | RouteReviewOrder.submissionOrder | case submissionOrder
 ModoraRouter | RouteScopeObject | protocol RouteScopeObject : AnyObject
 ModoraRouter | RouteScopeRetaining | @MainActor protocol RouteScopeRetaining
 ModoraRouter | RouteScopeRetaining.retainingRouteScope(_:router:) | @MainActor func retainingRouteScope(_ lifetime: AnyObject, router: ModuleRouter) -> Self
