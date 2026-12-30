@@ -273,13 +273,13 @@ let snapshot = modora.diagnosticSnapshot()
 
 ## 安装
 
-以下示例使用 Modora 1.3.0。SwiftPM 和 CocoaPods 均支持按需导入。
+以下示例使用 Modora 1.5.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `1.3.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `1.5.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -288,7 +288,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.3.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.5.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -305,25 +305,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '1.3.0'
+  pod 'Modora', '1.5.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '1.3.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '1.5.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '1.3.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '1.3.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 1.3.0'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '1.5.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '1.5.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 1.5.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '1.3.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '1.5.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '1.3.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.5.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。
@@ -375,7 +375,7 @@ import ModoraService
 | --- | --- |
 | 模块 | `@BizModule` 或 `@SubApp` |
 | 路由 | `@RouteProvider` 和 `@Route` |
-| 服务 | `@Service` 或 `ServiceFactory`，属性注入使用 `@Injectable` 和 `@Injected` |
+| 服务 | `@Service` 或 `ServiceFactory`，使用属性包装器按需解析 |
 | 模块与路由 | 子应用的路由方法，或绑定子应用的路由组 |
 | 模块与服务 | 在模块中注入服务，或让模块提供服务 |
 | 路由与服务 | 返回可注入对象，或调用 `RouteContext.resolve` |
@@ -387,28 +387,25 @@ import ModoraService
 
 按需导入时，从 `ModoraModule` 使用生命周期和事件协议，从 `ModoraRouter` 使用 `TypedRoute`、`ActionRoute` 和 `RouteContext`，从 `ModoraService` 使用 `ServiceScope` 和注入包装器。原来直接限定为 `ModoraCore.` 的这些类型需要调整导入和限定名。完整入口保持原有写法。
 
-无参的顶层 final class 可以使用 `@Service(UserProviding.self, scope: .session)`。直接按具体类注册时省略契约，写 `@Service(scope: .scene)`。默认作用域为 `.session`。构造独立服务不会自动执行模块生命周期。
+无参的顶层 final class 可以使用 `@Service(UserProviding.self, scope: .application)`。直接按具体类注册时省略契约，写 `@Service(scope: .scene)`。默认作用域为 `.session`。构造独立服务不会自动执行模块生命周期。
 
 ```swift
 import ModoraService
 
 protocol UserProviding: AnyObject {}
 
-@Service(UserProviding.self, scope: .session)
+@Service(UserProviding.self, scope: .application)
 final class UserService: UserProviding {}
 
-@Injectable
 @MainActor
 final class ProfileModel {
     @Injected var user: any UserProviding
 }
 
 @MainActor
-func makeProfile(in modora: ModoraManager) async throws -> ScopedValue<ProfileModel> {
-    let user = try await modora.service(UserProviding.self)
-    let profile = try await modora.bind(ProfileModel())
-    assert(profile.value.user === user)
-    return profile
+func makeProfile(in modora: ModoraManager) throws -> ProfileModel {
+    try modora.installApplicationServices()
+    return ProfileModel()
 }
 ```
 
@@ -434,7 +431,7 @@ final class ProfileStore {
 
 - 在主执行器调用异步入口。不要在 `init` 中读取注入属性，也不要在 `prepare` 内排队等待同一管理器。使用 `service` 直接获取模块提供的实例会像显式启动一样保留它。
 - `.application` 在同一 ApplicationContext 内共享，手动工厂跨窗口共享时应复用同一工厂值。`.scene` 随窗口结束，`.session` 随会话重置，`.transient` 每次新建。`.module` 要求真实模块，`.page` 要求页面、绑定或路由结果上下文。独立路由需要按次缓存时请选择 `.page`。
-- 宿主创建的对象用 `bind` 指定所属窗口。普通值结果若需要保留清理动作，可用 `resolveScoped`，并在使用期间保留返回的 `ScopedValue`。已有 `resolve`、`open` 和 `perform` 调用保持不变。
+- 在 `withServiceScope` 内创建窗口对象。普通值结果若需要保留清理动作，可用 `resolveScoped`，并在使用期间保留返回的 `ScopedValue`。已有 `resolve`、`open` 和 `perform` 调用保持不变。
 - 从 0.6.x 迁移时，`modules` 仍包括路由组描述，`instances` 仅包含真实模块实例。独立服务不加入模块列表。请勿按描述数量推断实例数量。手写 Action 应返回 Void。旧 Any 擦除入口在执行后校验结果，框架不会自动重试外部操作。
 
 ### 初始化、回滚与销毁
@@ -574,7 +571,6 @@ final class OrderService: BizModule, OrderReading {
     }
 }
 
-@Injectable
 @MainActor
 final class OrderModel {
     @Injected private var service: any OrderReading
@@ -584,7 +580,6 @@ final class OrderModel {
     }
 }
 
-@Injectable
 @MainActor
 struct OrderDetail: View {
     let orderID: String
@@ -603,7 +598,7 @@ struct OrderDetail: View {
 enum OrderRoutes {
     @Route
     static func detail(_ request: OrderDetailRoute, context: RouteContext) throws -> OrderDetail {
-        let model = try context.bind(OrderModel())
+        let model = OrderModel()
         return OrderDetail(orderID: request.orderID, model: model)
     }
 }
@@ -635,7 +630,6 @@ struct OrdersRoot: View {
 import UIKit
 import Modora
 
-@Injectable
 final class OrderController: UIViewController {
     @Injected private var service: any OrderReading
     @Injected private var router: ModuleRouter
@@ -648,7 +642,7 @@ final class OrderController: UIViewController {
 }
 ```
 
-- 使用内置容器或现有 `ModuleNavigator` 均可。框架自动绑定路由直接返回的 `@Injectable` 对象。自行创建的模型、嵌套视图或被 `AnyView` 包装的对象需要在包装前调用 `try context.bind(value)`，不要重复绑定。属性包装器不会自动搜索窗口或全局容器。
+- 使用内置容器或现有 `ModuleNavigator` 均可。在路由工厂内直接创建页面及其模型。
 - SwiftUI 子视图通过 `@Environment(\.modoraRouter)` 读取页面路由器。内置容器自动传递，自定义容器可使用 `.environment(\.modoraRouter, presentation.router)`。页面退出后旧路由器忽略跳转。
 - 子应用可直接声明 `@Route` 方法，或用 `@RouteProvider(OrderApplication.self)` 将一组路由挂入已注册的子应用。需要访问所属实例时使用 `try context.application(OrderApplication.self)`。旧的 `destinations` 继续生效，冲突会被拒绝。
 - 推荐在 `enum` 的同步静态方法上声明 `@Route`，无需构造提供者。也支持 `struct` 静态方法、原有无参结构体实例方法和子应用实例方法。首个参数为具体请求，后续可以接收 `RouteContext` 或 `ModuleRouter`。提供者内部的条件编译分支随目标平台展开。
@@ -730,7 +724,7 @@ try await router.perform(ClearOrderCache())
 
 如需控制器，将 `Output` 设为 `UIViewController` 或 `any OrderDetailDisplaying`。普通数据也可以作为结果，`Output = Order?` 的 `nil` 是正常结果。没有结果的操作使用 `ActionRoute`，通过 `perform` 等待执行完成。同步工厂可以抛错，外部写入等业务副作用无法自动撤销。
 
-**SwiftUI** 的跨模块契约可以声明 `Output = AnyView`。在静态工厂内使用 `try context.view(OrderBadge())`，它会先绑定具体 View，再擦除类型。直接包装成 `AnyView(OrderBadge())` 会隐藏内部注入点。若 ViewModel 由工厂创建，先调用 `try context.bind(model)`。SwiftPM 请链接并导入 `ModoraSwiftUI` 或 `Modora`，UIKit 同理使用 `ModoraUIKit` 或 `Modora`。
+**SwiftUI** 的跨模块契约可以声明 `Output = AnyView`。在路由工厂内使用 `try context.view(OrderBadge())` 创建视图。请导入 `ModoraSwiftUI` 或 `Modora`。
 
 **生命周期**由获取结果的窗口管理。每次获取都有独立的 `.page` 缓存，同一访问内模型与页面共享。UIKit 对象和 SwiftUI 包装视图持有各自的作用域令牌。移出父视图、切换当前页面都不会使外部仍在持有的组件失效。最后一份引用释放后，清理操作进入窗口队列。请勿在 `onRelease` 闭包里强引用组件，工厂应每次创建新的 UI 实例。普通值不自动延长作用域，如需绑定自定义值对象可遵循 `RouteScopeRetaining`。自定义引用对象可遵循 `RouteScopeObject`。
 
@@ -757,15 +751,40 @@ struct RefreshOrders: ActionRoute {
 
 可运行的三模块样例见 [契约](Tests/RouteModules/Contracts.swift)、[调用方](Tests/RouteModules/Caller.swift) 和 [实现](Tests/RouteModules/Feature.swift)。
 
-### 服务访问和释放
+### 1.5 按需解析服务
 
-| 声明 | 行为 |
+```swift
+@MainActor
+final class OrderViewModel {
+    @Injected var orders: any OrderReading
+    @OptionalInjected var preview: (any OrderReading)?
+    @LazyInjected(OrderReading.self) var deferred
+
+    func load() async throws -> any OrderReading {
+        try await deferred.value
+    }
+}
+```
+
+- 宿主持有管理器，启动时调用一次 `try modora.installApplicationServices()`。此后可直接创建 `OrderViewModel()`、VC 或 View。普通对象只访问独立的 `.application` 服务。调用 `modora.removeApplicationServices()` 后旧对象失效，重新安装不会恢复旧权限。
+- 窗口服务由宿主在真实窗口入口使用 `let model = try modora.withServiceScope { OrderViewModel() }`。该同步闭包也允许访问独立的 `.scene` 和 `.session` 服务。来源在创建时确定，派生任务不继承窗口。会话重置或断连后需重新创建。SwiftUI 可在根视图使用 `.modoraInjection(modora)` 配合 `ModoraInjectedView { OrderCard() }`。UIKit 可在场景适配器的 `make` 闭包内创建页面。
+- 普通对象的 `@Injected` 首次读取同步解析，仅适合始终可用的服务。缺少来源、服务不可用或失效时直接读取会触发前置条件失败。可能失效时使用 `@OptionalInjected`，读取失败返回 nil。需要诊断时调用 `try $orders.value()` 或 `try $preview.value()`。
+- `try await deferred.value` 和原有 `try await deferred.get()` 共用等待队列。同一属性并发读取共享任务，最后一个等待者取消时撤销请求。同步读取不会等待异步准备或接管正在执行的事务。
+- 注册时可用 `ServiceFactory.typed(ProfileStore.self, scope: .session, constructor: ProfileStore.init)` 声明构造依赖。`try modora.validateServiceGraph()` 检查声明的依赖是否缺失、成环或违反作用域。安装应用来源时也会校验。普通工厂闭包内的动态依赖在解析时检查。共享服务请通过构造参数或 `ServiceDependencies` 取依赖，工厂内部的属性包装器不会继承请求页面的来源。
+- 模块、路由和 `make` 内创建的对象仍按构造事务准备同步依赖，失败时回滚。路由提交不担保后续新建对象的读取成功。页面退出后请释放自行保存的服务强引用。
+- **迁移预建对象**。旧 `@Injectable` 只保留协议遵循。框架不扫描字段，也不生成属性访问代码。优先将对象初始化移到所属构造闭包内。若必须对来源外预建的对象调用 `bind`，请手写 `ServiceInjectable.modoraInject(_:)`，在其中调用 `try _orders.bind(to: context)` 等。仅有旧标记时会抛出 `LegacyBindingError.requiresManualBinding`。
+
+### 会话切换、取消与旧代码迁移
+
+| 场景 | 1.5.0 的行为和接入建议 |
 | --- | --- |
-| `@Injected private var service: any OrderReading` | 必选，缺失时本次激活失败。已成功绑定的属性直接读取缓存。 |
-| `@OptionalInjected private var service: (any OrderReading)?` | 未注册时为 nil。重复注册、类型错误和准备失败仍会报错。 |
-| `@LazyInjected(OrderReading.self) private var service` | 使用 `try await service.get()`，第一次请求才解析，同一属性的并发请求共享准备任务。 |
+| 切换账号 | `resetSession()` 立即使旧会话缓存对新模型不可见，资源随后按队列顺序清理。此时可选读取可能返回 nil。需要立即使用新服务时，在宿主等待 `await modora.waitUntilIdle()`，再通过新模型读取。 |
+| 任务取消 | 取消后的清理代码仍可同步读取来源有效的已提交缓存。新建服务和异步加载需要有效任务。跨越取消或注销边界时用可选属性或抛错投影。 |
+| 多窗口 | 在所属窗口的闭包中创建并返回新对象。不要用 `make` 转交已有实例。框架核对直接交付的引用根，无法证明任意值类型、嵌套字段或外部已创建对象的来源。已注册的应用共享服务仍可跨窗口使用。 |
+| 手写注入 | 同一个同步事务内对同一引用对象重复交付只执行一次手写钩子。嵌套绑定发生错误时回滚，循环绑定会被拒绝。旧对象需补绑时请保留显式 `ServiceInjectable` 实现。 |
+| 执行动作 | 在 `ActionRoute.requiredServices` 声明间接使用的必选依赖，或在路由方法中直接调用 `context.resolve` 供宏收集。动作中的临时对象采用普通对象的服务来源。未声明的窗口服务不能依赖隐式页面注入。网络和支付等外部写入仍需业务保证幂等。 |
 
-`@BizModule` 和 `@SubApp` 自动生成属性绑定，原有 `inject(_:)` 在自动绑定后执行。普通页面或模型需要 `@Injectable`。将注入属性直接写在类型主体内，单独声明每个实例属性。不要在初始化器、属性默认值或作用域结束后直接读取必选服务。未绑定时直接访问会触发前置条件失败，异步回调应使用 `try $service.value()` 检查有效性。
+应用服务来源由宿主安装和移除。已回滚的事务、已失效的模块或会话派生的普通任务不能撤销新的来源。不要将管理器的撤权操作交给 `Task.detached`，该任务不继承框架的任务局部身份。
 
 页面在构建后、展示前完成服务准备。同步构建期间可组合依赖，依赖异步准备结果的操作请放在展示后执行。不要在模块的 `prepare()` 中等待延迟依赖，应将其声明为必选依赖。同步注入上下文只在构建阶段有效。
 

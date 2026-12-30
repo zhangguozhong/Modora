@@ -3,6 +3,8 @@ import ModoraCore
 /// 仅保存不可变的构造策略。窗口缓存和事务快照由请求携带，工厂自身不保留管理器。
 @MainActor
 struct ServiceEngine: FactoryEngine {
+    /// 仅类型化工厂提供完整的构造参数。动态闭包在真正执行时继续校验。
+    var dependencies: [Any.Type]? = nil
     let scope: ServiceScope
     let contextual: Bool
     let make: (ServiceDependencies) throws -> Any

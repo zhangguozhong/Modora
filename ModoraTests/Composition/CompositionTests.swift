@@ -41,6 +41,18 @@ private final class Model {
     @LazyInjected(Token.self)
     var token
 }
+@MainActor
+private final class ExternalModel: ServiceInjectable {
+    @Injected
+    var reader: Reading
+    @LazyInjected(Token.self)
+    var token
+    // 旧式预建对象显式绑定测试。普通路由对象由构造事务直接注入。
+    func modoraInject(_ context: InjectionContext) throws {
+        try _reader.bind(to: context)
+        try _token.bind(to: context)
+    }
+}
 @RouteProvider
 private enum Routes {
     @Route
@@ -236,7 +248,7 @@ final class CompositionTests: XCTestCase {
                 }
             ]
         )
-        let holder = try await m.bind(Model())
+        let holder = try await m.bind(ExternalModel())
         let model = holder.value
         _ = try await model.token.get()
         XCTAssertTrue(model.reader is Reader)

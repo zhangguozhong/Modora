@@ -12,7 +12,7 @@ import ModoraService
 private final class Component: NSObject, RouteScopeObject {}
 private struct Make: TypedRoute {
     typealias Output = Component
-    let released: @MainActor () -> Void
+    let released: @MainActor @Sendable () -> Void
 }
 private struct Show: ModuleRoute {}
 

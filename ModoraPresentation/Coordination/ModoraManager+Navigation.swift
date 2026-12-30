@@ -65,14 +65,16 @@ extension ModoraManager: PresentationOperations {
                     target = historical.destination
                 }
                 do {
-                    next = try withModuleCallback(item.id) {
-                        try RouteBuilder.render(
-                            target,
-                            module: module,
-                            route: route,
-                            router: router,
-                            services: pageServices
-                        )
+                    next = try pageServices().checkedBuild {
+                        try withModuleCallback(item.id) {
+                            try RouteBuilder.render(
+                                target,
+                                module: module,
+                                route: route,
+                                router: router,
+                                services: pageServices
+                            )
+                        }
                     }
                 } catch let error as ModoraError {
                     throw error
@@ -84,14 +86,14 @@ extension ModoraManager: PresentationOperations {
                 }
                 appendLog(for: item, message: "路由 \(type)")
             } else if let app {
-                next = withModuleCallback(item.id) {
-                    app.home(router)
+                next = try pageServices().checkedBuild {
+                    withModuleCallback(item.id) { app.home(router) }
                 }
             } else {
                 throw ModoraError.notNavigable(item.type)
             }
             try transaction.validate(in: self)
-            try RouteBuilder.bind(next, services: pageServices())
+            try pageServices().finishConstruction(next)
         }
         // 页面可能引入模块初始化时尚未请求的服务。等待新增依赖完成 prepare 再发布。
         if transaction.hasPendingInstances {

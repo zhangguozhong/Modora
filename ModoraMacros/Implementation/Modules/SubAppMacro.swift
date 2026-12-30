@@ -66,14 +66,13 @@ extension ModuleRegistrationMacro {
         guard let type = declaration.as(ClassDeclSyntax.self) else {
             return []
         }
-        var members: [DeclSyntax] = [
+        let members: [DeclSyntax] = [
             """
             public nonisolated static var registrationName: String {
                 \(literal: className(type))
             }
             """
         ]
-        members += try InjectionCodeGenerator.injections(declaration)
         return members
     }
 

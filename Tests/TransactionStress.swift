@@ -16,7 +16,7 @@ private enum Failure: Error {
 private struct Submit: ActionRoute {
     let reject: Bool
     let use: @MainActor (Temporary) -> Void
-    let release: @MainActor () -> Void
+    let release: @MainActor @Sendable () -> Void
 }
 @RouteProvider
 private enum Requests {

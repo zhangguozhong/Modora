@@ -13,13 +13,42 @@ extension ModoraManager {
     /// 为宿主构造的 View、VC 或 ViewModel 显式指定窗口。返回值及已绑定的包装器共享租约。
     /// 释放最后一个引用时结束作用域，重置、断开或级联卸载时立即使旧绑定失效。
     public func bind<T: ServiceInjectable>(_ value: T) async throws -> ScopedValue<T> {
+        try await construct { context in
+            // 外部对象与内部 make 交付的根必须经过同一所有权检查。
+            try context.finishConstruction(value)
+            return value
+        }
+    }
+
+    /// 在当前管理器的事务中创建一个新对象。包装器从同步构造环境取得所属事务，
+    /// 所有异步准备完成才对外发布。请勿在 init 中读取依赖或提前泄露构造结果。
+    public func make<T>(_ build: @escaping @MainActor () throws -> T) async throws -> ScopedValue<T>
+    {
+        let result = try await construct { context in
+            let value = try context.checkedBuild(build)
+            try context.finishConstruction(value)
+            // 旧协议可在同步 modoraInject 内组合已解析的字段。退出同步绑定后，
+            // 与无宏对象一样，外部读取必须等待异步 prepare 成功并提交租约。
+            if let manager = context.manager {
+                context.lease?.protectDelivery(in: manager)
+            }
+            return value
+        }
+        try Task.checkCancellation()
+        guard result.isValid else { throw ModoraError.injectionEnded }
+        return result
+    }
+
+    private func construct<T>(
+        _ build: @escaping @MainActor (InjectionContext) throws -> T
+    ) async throws -> ScopedValue<T> {
         let page = ResourceScope(external: T.self)
         let lease = ScopeLease(id: UUID())
         page.lease = lease
         return try await serviceRequest(T.self, page: page) { context in
             context.lease = lease
-            try context.bind(value)
-            if Swift.type(of: value) is AnyClass {
+            let value = try build(context)
+            if Swift.type(of: value as Any) is AnyClass {
                 page.transferRoot(value as AnyObject, deferred: context.hasDeferredBinding)
             }
             return ScopedValue(value: value, lease: lease)
@@ -28,18 +57,29 @@ extension ModoraManager {
 
     /// 只在窗口队列消费时读取已提交的独立缓存。目录更新、重置和断开都按队列顺序生效。
     /// 模块提供者还需要记录使用关系，页面服务需要租约，二者继续走完整解析路径。
-    private func cachedService<T>(_ type: Any.Type, as result: T.Type) throws -> T? {
+    func cachedService<T>(
+        _ type: Any.Type,
+        as result: T.Type,
+        committed: ServiceContainer? = nil
+    ) throws -> T? {
         let key = ObjectIdentifier(type)
         guard !catalog.services.conflicts.contains(key),
             case .factory(let entry) = catalog.services.entries[key], entry.module == nil
         else {
             return nil
         }
+        let cache = committed ?? serviceContainer
+        // resetSession 先切换代次，稍后才清理旧对象。同步读取与事务初始快照都必须
+        // 经过这里，避免刚构造的新模型读到上一个账号或旧窗口的实例。
         switch try entry.factory.definition().scope {
-        case .session: return serviceContainer.session[key] as? T
-        case .scene: return serviceContainer.scene[key] as? T
+        case .session:
+            guard cache.generation == contextGeneration else { return nil }
+            return cache.session[key] as? T
+        case .scene:
+            guard cache.generation == contextGeneration else { return nil }
+            return cache.scene[key] as? T
         case .application:
-            guard let shared = serviceContainer.application[key]?.entry, shared.committed else {
+            guard let shared = cache.application[key]?.entry, shared.committed else {
                 return nil
             }
             try shared.dependencies.validate(catalog.services, service: type)
@@ -48,9 +88,29 @@ extension ModoraManager {
         }
     }
 
-    private func serviceRequest<T>(
+    /// 同步路径不调用工厂、不启动模块，不读取其它事务中的暂存实例。
+    func readyService<T>(_ type: T.Type, optional: Bool) throws -> T? {
+        let key = ObjectIdentifier(type)
+        guard !catalog.services.conflicts.contains(key) else {
+            throw ModoraError.duplicateService(type)
+        }
+        guard catalog.services.entries[key] != nil else {
+            if optional { return nil }
+            throw ModoraError.missingService(module: ModoraManager.self, service: type)
+        }
+        // 异步 prepare 暂停期间只允许看到事务开始前的已提交快照。
+        let snapshot = (currentOperation?.serviceParticipant as? FactoryChanges)?.original
+        guard let result = try cachedService(type, as: type, committed: snapshot) else {
+            throw InjectionError.notReady(type)
+        }
+        return result
+    }
+
+    func serviceRequest<T>(
         _ type: Any.Type,
         page: ResourceScope?,
+        demand: LazyDemand? = nil,
+        authorization: (@MainActor () throws -> Void)? = nil,
         build: @escaping @MainActor (InjectionContext) throws -> T
     ) async throws -> T {
         try Task.checkCancellation()
@@ -64,7 +124,7 @@ extension ModoraManager {
         let epoch = contextGeneration
         let sourceOrigin = OperationOrigin.current
         let caller = EventExecution.current
-        let cancellation = OperationCancellation()
+        let cancellation = demand?.cancellation ?? OperationCancellation()
         let unsubscribe = cancellation.observeQueue(in: self)
         defer {
             unsubscribe?()
@@ -82,7 +142,8 @@ extension ModoraManager {
                             }
                             do {
                                 let validate = {
-                                    if cancellation.isCancelled {
+                                    try authorization?()
+                                    if cancellation.isCancelled || demand?.active == false {
                                         throw CancellationError()
                                     }
                                     guard epoch == self.contextGeneration, !self.isDisconnected,

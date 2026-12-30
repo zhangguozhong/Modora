@@ -3,6 +3,49 @@ import Foundation
 /// 仅允许在注入期间请求服务，避免依赖逃逸到未跟踪的运行阶段。
 @MainActor
 public final class InjectionContext {
+    /// 仅供旧模块、旧路由及 make 的同步构造入口。立即使用现有解析器，
+    /// 不保存字段、对象列表或延后绑定动作。任务切换前必须恢复外层上下文。
+    package static private(set) var constructingContext: InjectionContext?
+    package var bindingFailure: Error?
+    /// 仅记录同步事务是否实际发生包装器初始化。旧标记不再通过吞掉业务异常来实现兼容。
+    private(set) var constructedBindings = false
+    var acceptsLegacyMarker = false
+    /// 路由中 context.make 返回的对象可能再次成为外层交付根。按引用身份去重手写钩子，
+    /// 不保存属性或属性访问闭包。事务关闭后丢弃弱表。
+    // 引用递归检查与已完成记录分开。钩子失败不能被当成一次成功的绑定。
+    var bindingPath = Set<ObjectIdentifier>()
+    var boundRecipients: NSHashTable<AnyObject>?
+
+    package func constructing<T>(_ body: () throws -> T) rethrows -> T {
+        let old = Self.constructingContext
+        Self.constructingContext = self
+        defer { Self.constructingContext = old }
+        return try body()
+    }
+    /// 共享工厂与调用页面的生命周期不同，构造时不能沿用页面的注入事务。
+    package static func withoutConstruction<T>(_ build: () throws -> T) rethrows -> T {
+        let previous = constructingContext
+        constructingContext = nil
+        defer { constructingContext = previous }
+        return try build()
+    }
+
+    package func bindNow(_ body: (InjectionContext) throws -> Void) {
+        guard bindingFailure == nil else { return }
+        Self.constructingContext = nil
+        defer { Self.constructingContext = self }
+        do {
+            try body(self)
+            constructedBindings = true
+        } catch {
+            bindingFailure = error
+        }
+    }
+    package func checkedBuild<T>(_ body: () throws -> T) throws -> T {
+        let output = try constructing(body)
+        if let bindingFailure { throw bindingFailure }
+        return output
+    }
     package var dependencies = Set<ObjectIdentifier>()
     // 页面通过工厂取得的模块级缓存与入口同寿命，不能在当前页退出时提前撤销依赖边。
     package var persistentProviders = Set<ObjectIdentifier>()
@@ -36,6 +79,7 @@ public final class InjectionContext {
 
     /// 结束同步注入。异步服务只持有独立的弱引用入口，不能再次使用本次解析器。
     package func close() {
+        boundRecipients = nil
         preparedValues = nil
         lease = nil
         router = nil

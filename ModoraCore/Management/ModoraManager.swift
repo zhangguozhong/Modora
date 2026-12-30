@@ -209,7 +209,16 @@ public final class ModoraManager: ObservableObject {
     package var currentOperation: OperationTransaction?
     package let scheduler = CommandScheduler()
     package var exitingToken: UUID?
-    package var contextGeneration = UUID()
+    /// 业务视图以此区分同一窗口内的不同会话。延后通知，避免在撤销旧请求之前同步重入。
+    public package(set) var contextGeneration = UUID() {
+        didSet { notifyInjectionChange() }
+    }
+
+    func notifyInjectionChange() {
+        Task { @MainActor [weak self] in
+            self?.objectWillChange.send()
+        }
+    }
     var logSequence = 0
 
     public let configuration: ModoraConfiguration

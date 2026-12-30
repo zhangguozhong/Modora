@@ -75,6 +75,15 @@ import ModoraService
 @Service
 @MainActor
 final class ProbeService {}
+@MainActor
+private final class ClientModel {
+    @Injected
+    var service: ProbeService
+    @OptionalInjected
+    var optional: ProbeService?
+    @LazyInjected(ProbeService.self)
+    var deferred
+}
 #endif
 
 #if WITH_ROUTER
@@ -155,6 +164,12 @@ struct Client {
         let original = try await manager.service(ProbeService.self)
         let same = try await manager.service(ProbeService.self)
         precondition(original === same)
+        let direct = try manager.withServiceScope { ClientModel() }
+        let loaded = try await direct.deferred.value
+        let legacy = try await direct.deferred.get()
+        precondition(direct.service === original && loaded === original && legacy === original)
+        let scoped = try await manager.make { ClientModel() }
+        precondition(scoped.isValid && scoped.value.service === original)
         #endif
         #if WITH_MODULE
         guard let home = manager.descriptor(for: ProbeApp.self) else {
@@ -202,6 +217,11 @@ struct Client {
         #endif
         #endif
         manager.resetSession()
+        #if WITH_SERVICE
+        // 在用户切换的同一个同步调用栈内读缓存，不能让旧账号服务泄露给新对象。
+        let pending = try manager.withServiceScope { ClientModel() }
+        precondition(pending.optional == nil && direct.optional == nil)
+        #endif
         await manager.waitUntilIdle()
         #if WITH_MODULE || WITH_ROUTER
         precondition(manager.currentPage == nil)
@@ -211,7 +231,7 @@ struct Client {
         manager.startSession()
         await manager.waitUntilIdle()
         let fresh = try await manager.service(ProbeService.self)
-        precondition(fresh !== original)
+        precondition(fresh !== original && pending.optional === fresh)
         #endif
     }
 }

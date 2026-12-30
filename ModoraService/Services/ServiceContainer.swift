@@ -5,6 +5,8 @@ import Foundation
 @MainActor
 struct ServiceContainer {
     typealias Key = ObjectIdentifier
+    /// 快照与缓存使用同一个代次。注销意图先于异步清理生效，旧快照不得向新会话交付。
+    var generation: UUID
     var application: [Key: ServiceLease] = [:]
     var scene: [Key: Any] = [:]
     var session: [Key: Any] = [:]

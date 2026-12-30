@@ -14,7 +14,7 @@ extension ModoraManager {
                 scope == .allInstances || $0.type.lifetime == .session
             }
         )
-        serviceCache?.resetSession()
+        serviceCache?.resetSession(to: contextGeneration)
         if scope == .allInstances {
             serviceCache = nil
         }

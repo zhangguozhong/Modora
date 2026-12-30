@@ -56,7 +56,7 @@ package protocol ServiceCache: AnyObject {
         get
     }
     func detach(_ owner: ObjectIdentifier) -> [ObjectIdentifier: Any]?
-    func resetSession()
+    func resetSession(to generation: UUID)
 }
 
 /// 应用上下文只负责触发回收，租约与跨窗口依赖校验由服务包实现。

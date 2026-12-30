@@ -51,9 +51,6 @@ extension ServiceResolutionCoordinator {
     private func build(_ factory: ServiceFactory, parent: ServiceScope?) throws -> Any {
         let definition = try factory.definition()
         let context = ServiceDependencies()
-        guard definition.contextual else {
-            return try definition.make(context)
-        }
         guard
             !transaction.factoryPath.contains(where: {
                 $0 == factory.type
@@ -68,6 +65,16 @@ extension ServiceResolutionCoordinator {
         defer {
             context.lookup = nil
             transaction.factoryPath.removeLast()
+        }
+        // 瞬时依赖沿用实际持有方的边界，避免借瞬时对象把页面凭据带入共享缓存。
+        let lifetime = definition.scope == .transient ? parent : definition.scope
+        if let lifetime, lifetime != .page {
+            return try ReadyInjection.buildShared { try definition.make(context) }
+        }
+        // 属性初始化期间会暂时退出外层构造上下文。页面工厂必须显式恢复同一事务，
+        // 否则子模型的包装器会误用默认应用根。缓存子模型仍不持有父级租约。
+        if lifetime == .page, !services.executingAction {
+            return try services.checkedBuild { try definition.make(context) }
         }
         return try definition.make(context)
     }
@@ -147,6 +154,11 @@ extension ServiceResolutionCoordinator {
             if let value = transaction.pageDelta[key] ?? page.values[key] {
                 return value
             }
+            // 页面缓存强持有子对象。子对象的包装器不能反向持有同一页面的租约，
+            // 否则最后一个外部结果释放后，页面缓存与租约会形成环。
+            let previousLease = services.lease
+            services.lease = nil
+            defer { services.lease = previousLease }
             let value = try build(factory, parent: parent)
             if transaction.candidatePage === page {
                 page.values[key] = value

@@ -20,6 +20,17 @@ def load(folder):
             symbols[key] = {field: symbol.get(field) for field in (
                 "accessLevel", "declarationFragments", "availability", "swiftGenerics", "swiftExtension"
             )}
+            # 存储属性 private(set) 与计算属性在客户端都显示为只读 { get }。
+            # Swift 会把后者的 get 单列为 keyword。只合并这一种等价尾缀，
+            # 保留 set、async、throws 和类型标识等所有其它片段。
+            parts = symbols[key]["declarationFragments"]
+            if (parts and len(parts) >= 3 and parts[-3]["kind"] == "text"
+                    and parts[-3]["spelling"].endswith(" { ") and parts[-2:] == [
+                {"kind": "keyword", "spelling": "get"},
+                {"kind": "text", "spelling": " }"},
+                    ]):
+                parts[-3]["spelling"] += "get }"
+                del parts[-2:]
         for edge in graph["relationships"]:
             if edge["kind"] == "memberOf" and edge["source"] in cases:
                 edges.add(("caseOf", edge["source"], edge["target"]))

@@ -16,18 +16,21 @@ fixture() {
         -module-name Probe -I "$dst" -output-dir "$dst/Probe"
 }
 fixture base <<'SWIFT'
+public struct Box { public private(set) var value: Int? }
 public enum ResultKind { case first }
 public protocol Provider {}
 public func open(_ value: Int) {}
 package func internalHook() {}
 SWIFT
 fixture compatible <<'SWIFT'
+public struct Box { public var value: Int? { nil } }
 public enum ResultKind { case first }
 public protocol Provider {}
 public func open(_ value: Int) {}
 public func additional() {}
 SWIFT
 fixture incompatible <<'SWIFT'
+public struct Box { public var value: Int? }
 public enum ResultKind { case first, second }
 public protocol Provider { func required() }
 public func open(_ value: String) {}
@@ -41,3 +44,4 @@ cat "$tmp/report"
 grep -Eq '删除公开声明|公开签名改变' "$tmp/report"
 grep -q '已有协议新增要求' "$tmp/report"
 grep -q '已有枚举新增分支' "$tmp/report"
+grep -q '公开签名改变 .*Box' "$tmp/report"

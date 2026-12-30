@@ -20,6 +20,9 @@ package struct ServiceResolutionCoordinator {
         }
         switch source {
         case .module(let provider):
+            guard !transaction.synchronousServicesOnly else {
+                throw ModoraError.serviceInitializing(type)
+            }
             // 窗口实例不能进入应用共享缓存。会话缓存也不能延长可单独卸载的模块寿命。
             guard parent?.allowsModule != false,
                 page != nil && parent?.moduleOwned != true || owner?.type.lifetime != .application
@@ -50,6 +53,9 @@ package struct ServiceResolutionCoordinator {
             }
             return value
         case .factory(let descriptor):
+            if transaction.synchronousServicesOnly && descriptor.module != nil {
+                throw ModoraError.serviceInitializing(type)
+            }
             return try descriptor.factory.engine.resolve(
                 descriptor,
                 request: self,

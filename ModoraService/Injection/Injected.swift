@@ -1,20 +1,30 @@
 import ModoraCore
 import Foundation
 
-/// 必选依赖。模块在 inject 前、页面在交给导航器前完成解析，缺少服务会让本次激活失败。
+/// 必选依赖。普通对象首次读取时同步解析；模块和路由构造事务保留原有依赖准备顺序。
 /// 不要在 init 中访问。跨越 await 或页面退出边界时，使用 try $service.value() 检查有效性。
 @propertyWrapper
 @MainActor
 public final class Injected<Value> {
-    @usableFromInline
-    internal var storage: Value?
+    private var storage: Value?
 
-    public init() {}
+    // 同一上下文内，自动装配之后的旧钩子只确认一次绑定。弱引用不会延长事务寿命。
+    private weak var bindingContext: InjectionContext?
+    private weak var manager: ModoraManager?
+    private var state = BindingState.unbound
+    private var ready: ReadyInjection?
+    public init() {
+        if let context = InjectionContext.constructingContext {
+            context.bindNow(bind)
+            return
+        }
+        ready = ReadyInjection.source
+        ready?.register(Value.self)
+    }
 
-    @inlinable
     @inline(__always)
     public var wrappedValue: Value {
-        guard let storage else {
+        guard let storage = try? value() else {
             preconditionFailure("请在注入完成后、所属作用域结束前读取服务，异步回调请使用 $属性.value()")
         }
         return storage
@@ -25,7 +35,9 @@ public final class Injected<Value> {
     }
 
     public func value() throws -> Value {
-        guard let storage else {
+        if let ready, let value = try ready.resolve(Value.self) { return value }
+        guard ReadyInjection.permitsRead(from: manager), lease?.permitsRead != false, let storage
+        else {
             throw ModoraError.injectionEnded
         }
         return storage
@@ -35,14 +47,25 @@ public final class Injected<Value> {
     private var lease: ScopeLease?
 
     public func bind(to context: InjectionContext) throws {
-        guard storage == nil else {
+        // 已明确归属于同步窗口的对象不能被另一事务重新接管。
+        if bindingContext === context, state == .bound, context.lookup != nil { return }
+        guard ready?.permitsExplicitBinding(to: context) != false else {
             throw ModoraError.alreadyBound(Value.self)
+        }
+        ready = nil
+        try state.begin(Value.self)
+        defer {
+            if state == .resolving { state = .invalidated }
         }
         storage = try context.injectedValue(Value.self)
         lease = context.lease
         try context.onInvalidate { [weak self] in
+            self?.state = .invalidated
             self?.lease = nil
             self?.storage = nil
         }
+        bindingContext = context
+        manager = context.manager
+        state = .bound
     }
 }

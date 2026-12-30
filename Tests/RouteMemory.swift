@@ -17,7 +17,7 @@ private final class WeakComponent {
 private final class Component: NSObject, RouteScopeObject {}
 private struct Build: TypedRoute {
     typealias Output = Component
-    let release: @MainActor () -> Void
+    let release: @MainActor @Sendable () -> Void
 }
 
 @RouteProvider

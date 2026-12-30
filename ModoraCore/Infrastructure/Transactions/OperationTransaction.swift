@@ -141,6 +141,8 @@ package final class OperationTransaction {
     var failure: (any Error)?
     var failedPhase: Phase?
     var upstream: OperationOrigin?
+    /// 同步读取只能使用独立工厂，不能触发异步模块激活。
+    package var synchronousServicesOnly = false
     /// 延迟服务可能有多个等待者，最后一个有效请求消失后禁止继续创建和提交。
     package var permitted: (() -> Bool)?
     /// 阶段描述资源归属。取消是独立信号，不能把已提交的事务改回可回滚阶段。

@@ -95,6 +95,9 @@ package final class CommandScheduler {
         return nil
     }
 
+    /// 仅在队列完全空闲时允许同步构造环境读取独立缓存，避免越过待处理的重置命令。
+    package var permitsCacheRead: Bool { commandProcessingTask == nil && count == 0 }
+
     private var commandProcessingTask: Task<Void, Never>?
 
     /// 重置时丢弃会重新创建旧业务的请求，保留必须处理的退出、事件结算和资源清理。

@@ -7,7 +7,8 @@ public protocol TypedRoute: ModuleRoute {
 
 /// 同步执行一次业务操作。只能通过 perform 调用，不发布页面也不增加返回历史。
 public protocol ActionRoute: ModuleRoute {
-    /// 仅在服务类型来自辅助函数、动态参数等宏不可见的路径时补充。直接 resolve 调用由宏收集。
+    /// 声明执行副作用前必须就绪的依赖。直接 resolve 调用由宏收集，辅助函数和动态参数需要在这里补充。
+    /// 操作体通过 context.resolve 取值。临时模型按普通对象规则构造，不继承页面构造事务。
     @MainActor
     static var requiredServices: [Any.Type] {
         get

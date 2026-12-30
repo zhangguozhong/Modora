@@ -89,7 +89,12 @@ private struct ScopedRouteView: View {
 }
 
 public extension RouteContext {
-    /// 在类型擦除之前绑定具体 View。已经包入 AnyView 的内部结构不能再可靠地反射或注入。
+    /// 闭包内创建具体视图，完成自动绑定后再擦除类型，保留路由事务的回滚语义。
+    func view<Content: View>(_ build: () throws -> Content) throws -> AnyView {
+        AnyView(try make(build))
+    }
+
+    /// 在构造上下文内创建具体 View，再做类型擦除。不要传入其他窗口已经构造的值。
     func view<Content: View>(_ content: Content) throws -> AnyView {
         if let target = content as? any ServiceInjectable {
             _ = try bind(target)

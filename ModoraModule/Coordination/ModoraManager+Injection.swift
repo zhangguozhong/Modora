@@ -59,10 +59,11 @@ extension ModoraManager {
         }
         instanceOrigins[item.id] = OperationOrigin.Instance()
         return try withModuleCallback(item.id) {
-            let module = item.type.init()
+            let module = services.constructing { item.type.init() }
             modules.pendingInstances[item.id] = module
             do {
                 try transaction.validate(in: self)
+                if let failure = services.bindingFailure { throw failure }
                 services.recipient = module
                 try module.modoraInject(services)
                 try transaction.validate(in: self)

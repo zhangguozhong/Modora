@@ -102,8 +102,17 @@ enum DeferredServiceResolver {
                 }
                 let value = try lookup(type)
                 // 先验证声明的服务契约再提交，错误的 provides 不应把无效实例留在窗口中。
+                // 包装器在 init 阶段还拿不到所属对象。首次异步读取时根已发布，
+                // 必须在提交缓存之前按对象身份核对协议别名，避免根通过延迟属性持有自己。
+                // 显式绑定的子对象和页面根可能不同。两个身份都要检查，
+                // 否则子对象的缓存可能通过协议别名反向保活整页。
                 if let recipient = demand.recipient, value as AnyObject === recipient {
                     throw ModoraError.circularDependency([Swift.type(of: recipient), type])
+                }
+                let root: AnyObject? =
+                    page == nil ? owner.flatMap { manager.instances[$0.id] } : page?.externalRoot
+                if let root, value as AnyObject === root {
+                    throw ModoraError.circularDependency([Swift.type(of: root), type])
                 }
                 guard accepts(value) else {
                     throw ModoraError.invalidService(type)

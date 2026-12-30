@@ -34,13 +34,17 @@ private final class Wrapper {
         self.value = value
     }
 }
-@Injectable
 @MainActor
-private final class Model {
+private final class Model: ServiceInjectable {
     @Injected
     var original: Existing
     @LazyInjected(Wrapper.self)
     var api
+    // 旧式预建对象显式绑定测试。普通路由对象由构造事务直接注入。
+    func modoraInject(_ context: InjectionContext) throws {
+        try _original.bind(to: context)
+        try _api.bind(to: context)
+    }
 }
 private final class Short {}
 private final class Long {

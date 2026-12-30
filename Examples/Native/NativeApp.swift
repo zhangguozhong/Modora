@@ -101,7 +101,6 @@ struct MakeCard: TypedRoute {
 
 // UIKit 同时使用独立页面工厂、模块服务和路由。卡片退出后不再保留页面缓存。
 @Service(scope: .page)
-@Injectable
 final class WelcomeCard: UILabel, CardDisplaying {
     @Injected
     private var source: any TitleSource
@@ -143,7 +142,6 @@ enum WelcomeRoutes {
     }
 }
 
-@Injectable
 final class WelcomeController: UIViewController, WelcomeDisplaying {
     var greeting: String {
         source.title
@@ -164,6 +162,27 @@ final class WelcomeController: UIViewController, WelcomeDisplaying {
         // 容器交付后首次加载视图，此时异步 prepare 已经成功结束。
         label.text = source.title
         view = label
+    }
+}
+
+// 由宿主直接构造的普通 UIKit 类型。每次 make 只绑定返回对象自己的属性，
+// 子视图也通过自己的构造入口获取依赖。首次访问安排在构造成功之后。
+private final class TitleController: UIViewController {
+    @Injected
+    var source: any TitleSource
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = source.title
+    }
+}
+
+private final class TitleCard: UILabel {
+    @Injected
+    var source: any TitleSource
+
+    func refresh() {
+        text = source.title
     }
 }
 
@@ -374,6 +393,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             precondition((visiblePage()?.view as? UILabel)?.text == TitleProvider().title)
             // 外部可直接配置控制器、把业务卡片嵌入自己的布局。resolve 不接管宿主导航栈。
             do {
+                try await verifySceneConstruction(in: scene, from: navigation)
                 try await verifyComponents()
             } catch {
                 preconditionFailure(error.localizedDescription)
@@ -416,6 +436,44 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
         modora.unload(entry, policy: .releaseUnused)
+    }
+
+    private func verifySceneConstruction(
+        in scene: UIWindowScene,
+        from navigation: UINavigationController
+    ) async throws {
+        let detached = UIViewController()
+        do {
+            _ = try await ModoraSceneAdapter.make(from: detached) {
+                TitleCard()
+            }
+            preconditionFailure("未挂载的控制器不能构造组件")
+        } catch ModoraSceneError.unattached {
+            precondition(!detached.isViewLoaded)
+        }
+
+        let token = modora.presentationID
+        guard
+            let expected = modora.instances[ObjectIdentifier(TitleProvider.self)] as? TitleProvider
+        else { preconditionFailure("当前页缺少标题服务") }
+        let page = try await ModoraSceneAdapter.make(in: scene) { TitleController() }
+        let card = try await ModoraSceneAdapter.make(from: navigation) { TitleCard() }
+        page.value.view.addSubview(card.value)
+        card.value.refresh()
+        precondition(page.value.source === expected && card.value.source === expected)
+        precondition(page.value.title == card.value.text)
+
+        // 构造过程中视图被移除，旧请求不能把原窗口结果交给已离开的调用方。
+        let anchor = UIView()
+        navigation.view.addSubview(anchor)
+        do {
+            _ = try await ModoraSceneAdapter.make(from: anchor) {
+                anchor.removeFromSuperview()
+                return TitleCard()
+            }
+            preconditionFailure("不应交付已离开窗口的请求")
+        } catch ModoraSceneError.unattached {}
+        precondition(modora.presentationID == token)
     }
 
     private func verifyComponents() async throws {

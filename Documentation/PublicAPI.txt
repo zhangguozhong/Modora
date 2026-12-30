@@ -102,6 +102,8 @@ ModoraCore | InjectionContext.bind(_:) | @discardableResult @MainActor func bind
 ModoraCore | InjectionContext.onRelease(_:) | @MainActor func onRelease(_ action: @escaping @MainActor () -> Void) throws
 ModoraCore | InjectionContext.resolve(_:) | @MainActor func resolve<T>(_ type: T.Type) throws -> T
 ModoraCore | InjectionContext.track(_:) | @MainActor func track<Value, Failure>(_ task: Task<Value, Failure>) throws where Value : Sendable, Failure : Error
+ModoraCore | LegacyBindingError | enum LegacyBindingError
+ModoraCore | LegacyBindingError.requiresManualBinding | case requiresManualBinding
 ModoraCore | LifecycleSnapshot | struct LifecycleSnapshot
 ModoraCore | LifecycleSnapshot.connectionState | let connectionState: SceneConnectionState
 ModoraCore | LifecycleSnapshot.hasLaunched | let hasLaunched: Bool
@@ -174,6 +176,7 @@ ModoraCore | ModoraManager.canGoBack | @Published @MainActor var canGoBack: Bool
 ModoraCore | ModoraManager.configuration | @MainActor let configuration: ModoraConfiguration
 ModoraCore | ModoraManager.configurationIssues | @Published @MainActor var configurationIssues: [ModoraError] { get set }
 ModoraCore | ModoraManager.connect(_:) | @MainActor func connect(_ scene: SceneContext)
+ModoraCore | ModoraManager.contextGeneration | @MainActor var contextGeneration: UUID { get set }
 ModoraCore | ModoraManager.descriptor(for:) | @MainActor func descriptor(for type: any ApplicationModule.Type) -> ModuleDescriptor?
 ModoraCore | ModoraManager.destroyAllInstances() | @MainActor func destroyAllInstances()
 ModoraCore | ModoraManager.destroyInstance(_:) | @MainActor func destroyInstance(_ item: ModuleDescriptor)
@@ -323,6 +326,7 @@ ModoraCore | SceneContext.==(_:_:) | static func == (lhs: SceneContext, rhs: Sce
 ModoraCore | SceneContext.id | let id: String
 ModoraCore | SceneContext.init(id:) | init(id: String = UUID().uuidString)
 ModoraCore | ScopedValue | @MainActor struct ScopedValue<Value>
+ModoraCore | ScopedValue.isValid | @MainActor var isValid: Bool { get }
 ModoraCore | ScopedValue.value | @MainActor let value: Value
 ModoraCore | ServiceFactory | @MainActor struct ServiceFactory
 ModoraCore | ServiceInjectable | @MainActor protocol ServiceInjectable
@@ -566,6 +570,7 @@ ModoraRouter | RouteAccessError.timeout | case timeout
 ModoraRouter | RouteContext | @MainActor struct RouteContext
 ModoraRouter | RouteContext.application(_:) | @MainActor func application<A>(_ type: A.Type) throws -> A where A : ApplicationEntry
 ModoraRouter | RouteContext.bind(_:) | @MainActor func bind<T>(_ value: T) throws -> T where T : ServiceInjectable
+ModoraRouter | RouteContext.make(_:) | @MainActor func make<T>(_ build: () throws -> T) throws -> T
 ModoraRouter | RouteContext.onRelease(_:) | @MainActor func onRelease(_ action: @escaping @MainActor () -> Void) throws
 ModoraRouter | RouteContext.resolve(_:) | @MainActor func resolve<T>(_ type: T.Type) throws -> T
 ModoraRouter | RouteContext.router | @MainActor let router: ModuleRouter
@@ -659,22 +664,34 @@ ModoraService | Injected.init() | @MainActor init()
 ModoraService | Injected.projectedValue | @MainActor var projectedValue: Injected<Value> { get }
 ModoraService | Injected.value() | @MainActor func value() throws -> Value
 ModoraService | Injected.wrappedValue | @MainActor var wrappedValue: Value { get }
+ModoraService | InjectionError | enum InjectionError
+ModoraService | InjectionError.notReady(_:) | case notReady(any Any.Type)
 ModoraService | LazyInjected | @MainActor @propertyWrapper final class LazyInjected<Value>
 ModoraService | LazyInjected.bind(to:) | @MainActor func bind(to context: InjectionContext) throws
 ModoraService | LazyInjected.get() | @MainActor func get() async throws -> Value
 ModoraService | LazyInjected.init(_:) | @MainActor init(_ type: Value.Type)
+ModoraService | LazyInjected.value | @MainActor var value: Value { get async throws }
 ModoraService | LazyInjected.wrappedValue | @MainActor var wrappedValue: LazyInjected<Value> { get }
 ModoraService | ModoraManager.bind(_:) | @MainActor func bind<T>(_ value: T) async throws -> ScopedValue<T> where T : ServiceInjectable
+ModoraService | ModoraManager.installApplicationServices() | @MainActor func installApplicationServices() throws
+ModoraService | ModoraManager.make(_:) | @MainActor func make<T>(_ build: @escaping @MainActor () throws -> T) async throws -> ScopedValue<T>
+ModoraService | ModoraManager.removeApplicationServices() | @MainActor func removeApplicationServices()
 ModoraService | ModoraManager.service(_:) | @MainActor func service<T>(_ type: T.Type) async throws -> T
+ModoraService | ModoraManager.validateServiceGraph() | @MainActor func validateServiceGraph() throws
+ModoraService | ModoraManager.withReadyInjection(_:) | @MainActor func withReadyInjection<T>(_ build: () throws -> T) throws -> T
+ModoraService | ModoraManager.withServiceScope(_:) | @MainActor func withServiceScope<T>(_ body: () throws -> T) throws -> T
 ModoraService | OptionalInjected | @MainActor @propertyWrapper final class OptionalInjected<Value>
 ModoraService | OptionalInjected.bind(to:) | @MainActor func bind(to context: InjectionContext) throws
 ModoraService | OptionalInjected.init() | @MainActor init()
+ModoraService | OptionalInjected.projectedValue | @MainActor var projectedValue: OptionalInjected<Value> { get }
+ModoraService | OptionalInjected.value() | @MainActor func value() throws -> Value?
 ModoraService | OptionalInjected.wrappedValue | @MainActor var wrappedValue: Value? { get }
 ModoraService | Service(_:scope:) | @attached(peer, names: prefixed(__modoraEntry_)) @attached(extension, conformances: ServiceProviding, names: named(modoraFactory)) macro Service(_ contract: (any Any.Type)? = nil, scope: ServiceScope = .session)
 ModoraService | ServiceDependencies | @MainActor final class ServiceDependencies
 ModoraService | ServiceDependencies.resolve(_:) | @MainActor func resolve<T>(_ type: T.Type) throws -> T
 ModoraService | ServiceFactory.init(_:scope:build:) | @MainActor init<T>(_ type: T.Type, scope: ServiceScope, build: @escaping (ServiceDependencies) throws -> T)
 ModoraService | ServiceFactory.init(_:scope:make:) | @MainActor init<T>(_ type: T.Type, scope: ServiceScope, make: @escaping () throws -> T)
+ModoraService | ServiceFactory.typed(_:scope:constructor:) | @MainActor static func typed<T, each D>(_ type: T.Type, scope: ServiceScope, constructor: @escaping (repeat each D) throws -> T) -> ServiceFactory
 ModoraService | ServiceProviding | protocol ServiceProviding : AnyObject, ModoraRegistrationSource
 ModoraService | ServiceProviding.modoraFactory | @MainActor static var modoraFactory: ServiceFactory { get }
 ModoraService | ServiceProviding.modoraRegistration | @MainActor static var modoraRegistration: ModoraRegistration { get }
@@ -692,6 +709,12 @@ ModoraSwiftUI | @_exported import ModoraRouter
 ModoraSwiftUI | @_exported import ModoraService
 ModoraSwiftUI | AnyView.retainingRouteScope(_:router:) | @MainActor func retainingRouteScope(_ lifetime: AnyObject, router: ModuleRouter) -> AnyView
 ModoraSwiftUI | EnvironmentValues.modoraRouter | var modoraRouter: ModuleRouter? { get set }
+ModoraSwiftUI | ModoraInjectedView | @MainActor struct ModoraInjectedView<Content> where Content : View
+ModoraSwiftUI | ModoraInjectedView.InjectionError | enum InjectionError
+ModoraSwiftUI | ModoraInjectedView.InjectionError.missingManager | case missingManager
+ModoraSwiftUI | ModoraInjectedView.body | @MainActor var body: some View { get }
+ModoraSwiftUI | ModoraInjectedView.init(_:) | @MainActor init(_ build: @escaping @MainActor () throws -> Content)
+ModoraSwiftUI | ModoraInjectedView.init(loading:failure:content:) | @MainActor init<Loading, Failure>(@ViewBuilder loading: @escaping @MainActor () -> Loading, @ViewBuilder failure: @escaping @MainActor (any Error) -> Failure, content: @escaping @MainActor () throws -> Content) where Loading : View, Failure : View
 ModoraSwiftUI | ModoraManager.makeViewController() | @MainActor func makeViewController() -> UIViewController
 ModoraSwiftUI | ModuleControllerView | @MainActor struct ModuleControllerView
 ModoraSwiftUI | ModuleControllerView.init(make:update:) | @MainActor init(make: @escaping () -> UIViewController, update: @escaping (UIViewController) -> Void = { _ in })
@@ -700,7 +723,9 @@ ModoraSwiftUI | ModuleControllerView.updateUIViewController(_:context:) | @MainA
 ModoraSwiftUI | ModuleHostView | @MainActor struct ModuleHostView
 ModoraSwiftUI | ModuleHostView.body | @MainActor var body: some View { get }
 ModoraSwiftUI | ModuleHostView.init(_:) | @MainActor init(_ modora: ModoraManager)
+ModoraSwiftUI | RouteContext.view(_:) | @MainActor func view<Content>(_ build: () throws -> Content) throws -> AnyView where Content : View
 ModoraSwiftUI | RouteContext.view(_:) | @MainActor func view<Content>(_ content: Content) throws -> AnyView where Content : View
+ModoraSwiftUI | View.modoraInjection(_:) | @MainActor func modoraInjection(_ manager: ModoraManager) -> some View
 ModoraSwiftUI | View.modoraLifecycle(_:) | @MainActor func modoraLifecycle(_ modora: ModoraManager) -> some View
 ModoraTesting | @_exported import ModoraCore
 ModoraTesting | EventRecorder | @MainActor final class EventRecorder<Event> where Event : Sendable
@@ -708,6 +733,7 @@ ModoraTesting | EventRecorder.drain() | @MainActor func drain() -> [Event]
 ModoraTesting | EventRecorder.events | @MainActor var events: [Event] { get }
 ModoraTesting | EventRecorder.init() | @MainActor init()
 ModoraTesting | EventRecorder.record(_:) | @MainActor func record(_ event: Event)
+ModoraTesting | ModoraManager.outstandingScopesForTesting() | @MainActor func outstandingScopesForTesting() async -> Int
 ModoraTesting | ModoraManager.testing(types:navigator:configure:) | @MainActor static func testing(types: [any Any.Type]? = nil, navigator: (any ModuleNavigator)? = nil, configure: (inout TestEnvironment) -> Void = { _ in }) -> ModoraManager
 ModoraTesting | ModoraManager.withTestManager(types:configure:perform:) | @MainActor static func withTestManager<T>(types: [any Any.Type]? = nil, configure: (inout TestEnvironment) -> Void = { _ in }, perform: @MainActor (ModoraManager) async throws -> T) async rethrows -> T
 ModoraTesting | NavigationRecorder | @MainActor final class NavigationRecorder
@@ -769,12 +795,18 @@ ModoraUIKit | ModoraSceneAdapter.didBecomeActive() | @MainActor func didBecomeAc
 ModoraUIKit | ModoraSceneAdapter.didEnterBackground() | @MainActor func didEnterBackground()
 ModoraUIKit | ModoraSceneAdapter.disconnect() | @MainActor func disconnect()
 ModoraUIKit | ModoraSceneAdapter.init(_:) | @MainActor init(_ modora: ModoraManager)
+ModoraUIKit | ModoraSceneAdapter.make(from:_:) | @MainActor static func make<T>(from controller: UIViewController, _ build: @escaping @MainActor () throws -> T) async throws -> ScopedValue<T>
+ModoraUIKit | ModoraSceneAdapter.make(from:_:) | @MainActor static func make<T>(from view: UIView, _ build: @escaping @MainActor () throws -> T) async throws -> ScopedValue<T>
+ModoraUIKit | ModoraSceneAdapter.make(in:_:) | @MainActor static func make<T>(in scene: UIWindowScene, _ build: @escaping @MainActor () throws -> T) async throws -> ScopedValue<T>
 ModoraUIKit | ModoraSceneAdapter.modora | @MainActor let modora: ModoraManager
 ModoraUIKit | ModoraSceneAdapter.open(_:) | @MainActor func open(_ urls: Set<UIOpenURLContext>)
 ModoraUIKit | ModoraSceneAdapter.resume(_:) | @MainActor func resume(_ activity: NSUserActivity)
 ModoraUIKit | ModoraSceneAdapter.shortcut(_:completion:) | @MainActor func shortcut(_ item: UIApplicationShortcutItem, completion: @escaping (Bool) -> Void)
 ModoraUIKit | ModoraSceneAdapter.willEnterForeground() | @MainActor func willEnterForeground()
 ModoraUIKit | ModoraSceneAdapter.willResignActive() | @MainActor func willResignActive()
+ModoraUIKit | ModoraSceneError | enum ModoraSceneError
+ModoraUIKit | ModoraSceneError.disconnected | case disconnected
+ModoraUIKit | ModoraSceneError.unattached | case unattached
 ModoraUIKit | ModuleHostController | @MainActor final class ModuleHostController
 ModoraUIKit | ModuleHostController.init(_:) | @MainActor init(_ modora: ModoraManager)
 ModoraUIKit | ModuleHostController.modora | @MainActor let modora: ModoraManager

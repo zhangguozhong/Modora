@@ -86,6 +86,16 @@ public struct RouteContext {
         try services.bind(value)
     }
 
+    /// 在路由现有事务里构造嵌套模型。同步登记依赖，外层事务统一等待准备和回滚。
+    public func make<T>(_ build: () throws -> T) throws -> T {
+        guard services.lookup != nil, !services.executingAction else {
+            throw ModoraError.injectionEnded
+        }
+        let value = try services.checkedBuild(build)
+        try services.finishConstruction(value)
+        return value
+    }
+
     /// 页面切换、会话重置以及构建失败都会调用清理动作。
     public func onRelease(_ action: @escaping @MainActor () -> Void) throws {
         try services.onRelease(action)

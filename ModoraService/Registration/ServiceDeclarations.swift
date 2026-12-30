@@ -1,6 +1,6 @@
 @_exported import ModoraCore
 
-/// 为页面和 ViewModel 生成属性绑定代码，无需运行时遍历属性。
+/// 旧代码兼容标记。新代码无需该注解。
 @attached(member, names: named(modoraInject))
 @attached(extension, conformances: ServiceInjectable)
 public macro Injectable() = #externalMacro(module: "ModoraMacros", type: "InjectableMacro")

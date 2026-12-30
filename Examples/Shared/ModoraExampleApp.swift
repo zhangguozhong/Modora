@@ -17,7 +17,32 @@ protocol Greeting: AnyObject {
 /// 同一会话内多次获取同一对象，退出后下一次请求建立新会话缓存。
 @Service(scope: .session)
 @MainActor
-final class GreetingSession {}
+final class GreetingSession {
+    let title = "窗口会话已就绪"
+}
+
+/// 普通 SwiftUI 子视图无需 @Injectable。每个窗口首次挂载时由构建闭包创建全新的卡片，
+/// 直接存储的包装器会在首次求值 body 之前完成绑定。
+@MainActor
+private struct SessionCard: View {
+    let ready: (ObjectIdentifier) -> Void
+    @OptionalInjected
+    private var session: GreetingSession?
+    @LazyInjected(GreetingSession.self)
+    private var deferred
+
+    var body: some View {
+        if let current = session {
+            Text(current.title)
+                .task {
+                    // 异步读取与同步属性复用相同的会话实例。
+                    if let verified = try? await deferred.value, current === verified {
+                        ready(ObjectIdentifier(current))
+                    }
+                }
+        }
+    }
+}
 
 struct Welcome: ModuleRoute {}
 struct MakeGreeting: TypedRoute {
@@ -49,7 +74,7 @@ enum WelcomeRoutes {
     /// 先注入再擦除类型。AnyView 的最后一份副本释放时结束这次获取的作用域。
     @Route
     static func card(_ request: MakeGreeting, context: RouteContext) throws -> AnyView {
-        let model = try context.bind(GreetingModel())
+        let model = GreetingModel()
         let page = GreetingPage(model: model)
         let result = try context.view(page)
         assert(page.sharesService)
@@ -64,12 +89,11 @@ enum WelcomeRoutes {
 
     @Route
     static func welcome(_ request: Welcome, context: RouteContext) throws -> GreetingPage {
-        let model = try context.bind(GreetingModel())
+        let model = GreetingModel()
         return GreetingPage(model: model)
     }
 }
 
-@Injectable
 @MainActor
 final class GreetingModel {
     @Injected
@@ -80,7 +104,6 @@ final class GreetingModel {
     }
 }
 
-@Injectable
 @MainActor
 struct GreetingPage: View {
     let model: GreetingModel
@@ -138,6 +161,11 @@ private struct WindowPage: View {
 
 @MainActor
 private struct ExampleRoot: View {
+    private let verifying = ProcessInfo.processInfo.arguments.contains("--verify-modora")
+    // 集成检查只记录服务身份，不额外延长服务生命周期。
+    @State
+    private var cardSession: ObjectIdentifier?
+
     // 每个 WindowGroup 窗口各自创建并持有管理器。子视图只观察该窗口已注入的导航器。
     @StateObject
     private var modora: ModoraManager = {
@@ -156,6 +184,9 @@ private struct ExampleRoot: View {
                 .font(.largeTitle.bold())
             Text("已发现 \(modora.routeProviders.count) 个路由组 · \(modora.instances.count) 个模块实例")
                 .foregroundStyle(.secondary)
+            ModoraInjectedView {
+                SessionCard { cardSession = $0 }
+            }
             if modora.activeModuleID == nil {
                 Label("页面已卸载", systemImage: "pause.circle")
             } else {
@@ -187,8 +218,11 @@ private struct ExampleRoot: View {
             }
         }
         .padding()
+        .modoraInjection(modora)
         .modoraLifecycle(modora)
-        .task {
+        .task(id: verifying ? cardSession : nil) {
+            // 等到卡片实际展示后再校验，确保覆盖环境传递、异步构建和首次渲染。
+            guard !verifying || cardSession != nil else { return }
             // 每个窗口单独安装诊断回调。示例仅记录原因分类，不输出业务错误、路由参数或用户信息。
             // 仅在调试构建观察异常。不要在回调中强捕获管理器，也不要上报用户参数。
             #if DEBUG
@@ -209,16 +243,18 @@ private struct ExampleRoot: View {
                 }
                 #endif
             }
-            guard ProcessInfo.processInfo.arguments.contains("--verify-modora") else {
+            guard verifying, let cardSession else {
                 modora.open(Welcome())
                 return
             }
             do {
+                let localSession = try await modora.service(GreetingSession.self)
+                precondition(ObjectIdentifier(localSession) == cardSession)
                 // 使用独立窗口先执行冷操作，确保没有页面预先准备服务，操作本身不会发布导航。
                 let cold = ModoraManager()
                 let previous = try await cold.service(GreetingSession.self)
                 let cached = try await cold.service(GreetingSession.self)
-                precondition(previous === cached)
+                precondition(previous === cached && previous !== localSession)
                 // 重置由宿主提交。等待旧会话的处理者及清理动作退出后再验证新缓存。
                 cold.resetSession()
                 await cold.waitForCleanup()

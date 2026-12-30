@@ -92,11 +92,14 @@ private final class Dependent: BizModule {
     }
 }
 
-@Injectable
 @MainActor
-private final class Holder {
+private final class Holder: ServiceInjectable {
     @LazyInjected(Blocked.self)
     var deferred
+    // 旧式预建对象显式绑定测试。普通路由对象由构造事务直接注入。
+    func modoraInject(_ context: InjectionContext) throws {
+        try _deferred.bind(to: context)
+    }
 }
 private final class Receiver: BizModule, RemoteNotificationHandling {
     static weak var holder: Holder?
@@ -236,7 +239,7 @@ final class OperationIsolationTests: XCTestCase {
         let control = try await gate()
         // 第二个任务在主执行器中先登记等待再挂起。
         let second = Task { @MainActor in
-            try await bound.value.deferred.get()
+            try await bound.value.deferred.value
         }
         await Task { @MainActor in
         }.value

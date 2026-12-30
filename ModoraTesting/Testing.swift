@@ -109,3 +109,11 @@ public final class TestRecorder {
         manager.lifecycleObserver = { [weak self] state in self?.lifecycle.append(state) }
     }
 }
+
+public extension ModoraManager {
+    /// 先排空析构线程提交的批量回收，再检查外部作用域。只返回数量，不保留被测对象。
+    func outstandingScopesForTesting() async -> Int {
+        await waitUntilIdle()
+        return resourceScopes.count
+    }
+}

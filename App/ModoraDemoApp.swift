@@ -85,6 +85,9 @@ private struct DemoRoot: View {
                         modora.resetSession()
                         modora.startSession()
                     }
+                    NavigationLink("按需注入示例") {
+                        List { ServiceExample(manager: modora) }.navigationTitle("按需注入")
+                    }
                     Button("共享登录示例") { showSharedLogin = true }
                     Button("模拟内存警告") {
                         modora.applicationContext.memoryWarning()

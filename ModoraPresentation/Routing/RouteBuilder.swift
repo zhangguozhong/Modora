@@ -14,15 +14,4 @@ package enum RouteBuilder {
         try destination.render(module, route, router, services)
     }
 
-    /// 未使用服务的普通首页不需要分配页面作用域。
-    package static func bind(_ value: Any, services: @autoclosure () -> InjectionContext) throws {
-        if let target = value as? any ServiceInjectable {
-            let context = services()
-            context.recipient = Swift.type(of: value) is AnyClass ? value as AnyObject : nil
-            defer {
-                context.recipient = nil
-            }
-            try target.modoraInject(context)
-        }
-    }
 }

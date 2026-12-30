@@ -265,15 +265,26 @@ struct RouteCoordinator {
                         try transaction.validate(in: manager)
                         services.executingAction = true
                     }
-                    raw = try manager.withModuleCallback(item.id) {
-                        try RouteBuilder.render(
-                            destination,
-                            module: module,
-                            route: route,
-                            router: router
-                        ) {
-                            services
+                    @MainActor
+                    func render() throws -> Any {
+                        try manager.withModuleCallback(item.id) {
+                            try RouteBuilder.render(
+                                destination,
+                                module: module,
+                                route: route,
+                                router: router
+                            ) {
+                                services
+                            }
                         }
+                    }
+                    // 操作可能已经提交外部写入，不能像页面一样在闭包返回后补抛字段绑定错误。
+                    // 与 directAction 一致，操作内临时创建的对象遵循普通对象的解析规则。
+                    // 显式依赖由 prepareAction 提前准备，context.resolve 仍复用本次事务。
+                    if action {
+                        raw = try render()
+                    } else {
+                        raw = try services.checkedBuild(render)
                     }
                     if !services.sharedRoots.isEmpty, let object = raw as? any RouteScopeObject,
                         services.sharedRoots.contains(ObjectIdentifier(object))
@@ -284,7 +295,7 @@ struct RouteCoordinator {
                         )
                     }
                     try transaction.validate(in: manager)
-                    try RouteBuilder.bind(raw, services: services)
+                    if !action { try services.finishConstruction(raw) }
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch let error as ModoraError {

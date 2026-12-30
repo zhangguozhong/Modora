@@ -97,6 +97,8 @@ extension ModoraManager {
                 }
             }
             lifecycle.binding = .connected(scene)
+            // 重新连接不一定改变会话代次，仍要唤醒挂载中的注入视图。
+            notifyInjectionChange()
             moduleOperations?.broadcast(.connected(scene))
             await moduleOperations?.prewarmScene(.sceneConnection, generation: generation)
         case .phase(let next):
@@ -110,6 +112,7 @@ extension ModoraManager {
             lifecycle.phase = next
             if next == .unattached {
                 lifecycle.binding = .disconnected
+                notifyInjectionChange()
                 lifecycle.hasActivated = false
             }
             if old == .foregroundActive {

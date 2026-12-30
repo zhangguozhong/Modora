@@ -7,6 +7,9 @@ public struct ScopedValue<Value> {
         self.lease = lease
     }
 
+    /// 租约提交后生效。重置、断开或依赖卸载完成后，旧值不得继续用于展示。
+    public var isValid: Bool { lease.isValid }
+
     public let value: Value
     package let lease: ScopeLease
 }

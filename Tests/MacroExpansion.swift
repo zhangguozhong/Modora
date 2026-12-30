@@ -32,7 +32,24 @@ struct MacroExpansionChecks {
                 preconditionFailure("invalid mapping")
             } catch is RegistrationError {}
         }
-        let declaration: DeclSyntax = "final class Sample {}"
+        // 旧标记保留类型遵循。两个编译器入口都不能再为注入属性生成访问代码。
+        let injectionModel: DeclSyntax = "final class Model { @Injected var dependency: Sample }"
+        let injectionInput = injectionModel.as(ClassDeclSyntax.self)!
+        let marker: AttributeSyntax = "@Injectable"
+        let oldMembers = try InjectableMacro.expansion(
+            of: marker,
+            providingMembersOf: injectionInput,
+            in: BasicMacroExpansionContext()
+        )
+        let newMembers = try InjectableMacro.expansion(
+            of: marker,
+            providingMembersOf: injectionInput,
+            conformingTo: [],
+            in: BasicMacroExpansionContext()
+        )
+        precondition(oldMembers.isEmpty && newMembers.isEmpty)
+
+        let declaration: DeclSyntax = "final class Sample { @Injected var dependency: Model }"
         let type = declaration.as(ClassDeclSyntax.self)!
         let attribute: AttributeSyntax = "@Registered"
         let peers = try ModoraRegistrationMacro.expansion(

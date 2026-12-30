@@ -4,15 +4,22 @@ import Foundation
 /// 每个窗口只在首次访问服务后持有缓存。模块销毁回调结束前，调用方继续持有被移出的资源。
 @MainActor
 private final class WindowCache: ServiceCache {
-    var values = ServiceContainer()
+    var values: ServiceContainer
+
+    init(generation: UUID) {
+        values = ServiceContainer(generation: generation)
+    }
+
     var cachedCount: Int {
         values.application.count + values.scene.count + values.session.count
             + values.modules.values.reduce(0) {
                 $0 + $1.count
             }
     }
-    func resetSession() {
+    func resetSession(to generation: UUID) {
+        // 先移除旧会话对象，最后才允许新会话重用保留下来的窗口缓存。
         values.session.removeAll()
+        values.generation = generation
     }
     func detach(_ owner: ObjectIdentifier) -> [ObjectIdentifier: Any]? {
         values.modules.removeValue(forKey: owner)
@@ -36,7 +43,7 @@ extension ModoraManager {
         if let cache = serviceCache as? WindowCache {
             return cache
         }
-        let cache = WindowCache()
+        let cache = WindowCache(generation: contextGeneration)
         serviceCache = cache
         return cache
     }

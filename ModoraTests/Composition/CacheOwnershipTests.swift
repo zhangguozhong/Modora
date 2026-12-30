@@ -6,23 +6,32 @@ import ModoraService
 import XCTest
 
 private protocol Alias: AnyObject {}
-@Injectable
 @MainActor
-private final class LazyRoot: Alias {
+private final class LazyRoot: Alias, ServiceInjectable {
     @LazyInjected(Alias.self)
     var link
+    // 旧式预建对象显式绑定测试。普通路由对象由构造事务直接注入。
+    func modoraInject(_ context: InjectionContext) throws {
+        try _link.bind(to: context)
+    }
 }
-@Injectable
 @MainActor
-private final class RequiredRoot: Alias {
+private final class RequiredRoot: Alias, ServiceInjectable {
     @Injected
     var link: any Alias
+    // 旧式预建对象显式绑定测试。普通路由对象由构造事务直接注入。
+    func modoraInject(_ context: InjectionContext) throws {
+        try _link.bind(to: context)
+    }
 }
-@Injectable
 @MainActor
-private final class OptionalRoot: Alias {
+private final class OptionalRoot: Alias, ServiceInjectable {
     @OptionalInjected
     var link: (any Alias)?
+    // 旧式预建对象显式绑定测试。普通路由对象由构造事务直接注入。
+    func modoraInject(_ context: InjectionContext) throws {
+        try _link.bind(to: context)
+    }
 }
 private final class WeakReference {
     weak var value: (any Alias)?

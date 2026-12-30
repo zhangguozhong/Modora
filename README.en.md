@@ -273,13 +273,13 @@ let snapshot = modora.diagnosticSnapshot()
 
 ## Installation
 
-The examples use Modora 1.3.0. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 1.5.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.3.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.5.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -288,7 +288,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.3.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.5.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -305,25 +305,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '1.3.0'
+  pod 'Modora', '1.5.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.3.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.5.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '1.3.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '1.3.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.3.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '1.5.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '1.5.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.5.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '1.3.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '1.5.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '1.3.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.5.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.
@@ -375,7 +375,7 @@ For all three features without UI, add and import `ModoraModule` as well. The fu
 | --- | --- |
 | Modules | `@BizModule` or `@SubApp` |
 | Routes | `@RouteProvider` and `@Route` |
-| Services | `@Service` or `ServiceFactory`, with `@Injectable` and `@Injected` for property injection |
+| Services | `@Service` or `ServiceFactory`, with property wrappers |
 | Modules and routes | A sub-application’s route methods or a group bound to that sub-application |
 | Modules and services | Inject services into a module or provide services from it |
 | Routes and services | Return an injectable object or call `RouteContext.resolve` |
@@ -387,28 +387,25 @@ Declarations install the features they use. Manual types and macro discovery sha
 
 For selective imports, use lifecycle and event protocols from `ModoraModule`, `TypedRoute`, `ActionRoute` and `RouteContext` from `ModoraRouter`, and `ServiceScope` and injection wrappers from `ModoraService`. Update imports and explicit `ModoraCore.` qualifications for these types. The full entry point keeps its existing syntax.
 
-For a top-level final class with a no-argument initializer, use `@Service(UserProviding.self, scope: .session)`. To register the concrete class itself, omit the contract and write `@Service(scope: .scene)`. The default scope is `.session`. Constructing a standalone service does not trigger module lifecycle callbacks.
+For a top-level final class with a no-argument initializer, use `@Service(UserProviding.self, scope: .application)`. To register the concrete class itself, omit the contract and write `@Service(scope: .scene)`. The default scope is `.session`. Constructing a standalone service does not trigger module lifecycle callbacks.
 
 ```swift
 import ModoraService
 
 protocol UserProviding: AnyObject {}
 
-@Service(UserProviding.self, scope: .session)
+@Service(UserProviding.self, scope: .application)
 final class UserService: UserProviding {}
 
-@Injectable
 @MainActor
 final class ProfileModel {
     @Injected var user: any UserProviding
 }
 
 @MainActor
-func makeProfile(in modora: ModoraManager) async throws -> ScopedValue<ProfileModel> {
-    let user = try await modora.service(UserProviding.self)
-    let profile = try await modora.bind(ProfileModel())
-    assert(profile.value.user === user)
-    return profile
+func makeProfile(in modora: ModoraManager) throws -> ProfileModel {
+    try modora.installApplicationServices()
+    return ProfileModel()
 }
 ```
 
@@ -434,7 +431,7 @@ final class ProfileStore {
 
 - Call asynchronous APIs on the main actor. Avoid reading injected properties in `init` or waiting on the same manager’s queue inside `prepare`. Fetching a module instance through `service` retains it like an explicit start.
 - `.application` shares within one ApplicationContext. Reuse the same manual factory value to share it across windows. `.scene` ends on disconnection, `.session` on session reset, and `.transient` creates a new value each time. `.module` requires a real module. `.page` requires a page, binding or route result context. Use `.page` for per-request caching in standalone routes.
-- Use `bind` to associate host-created objects with their window. For plain values with cleanup actions, call `resolveScoped` and retain the returned `ScopedValue` during use. Existing `resolve`, `open` and `perform` calls stay unchanged.
+- Create window objects inside `withServiceScope`. Use `resolveScoped` and retain the returned `ScopedValue` when a value result needs cleanup.
 - When migrating from 0.6.x, `modules` still includes route group descriptors. `instances` contains only real module instances. Standalone services stay outside the module list. Avoid deriving instance counts from descriptor counts. Return Void from handwritten actions. Legacy Any-erased handlers validate results after execution. Modora never retries external actions automatically.
 
 ### Initialization, rollback and destruction
@@ -574,7 +571,6 @@ final class OrderService: BizModule, OrderReading {
     }
 }
 
-@Injectable
 @MainActor
 final class OrderModel {
     @Injected private var service: any OrderReading
@@ -584,7 +580,6 @@ final class OrderModel {
     }
 }
 
-@Injectable
 @MainActor
 struct OrderDetail: View {
     let orderID: String
@@ -603,7 +598,7 @@ struct OrderDetail: View {
 enum OrderRoutes {
     @Route
     static func detail(_ request: OrderDetailRoute, context: RouteContext) throws -> OrderDetail {
-        let model = try context.bind(OrderModel())
+        let model = OrderModel()
         return OrderDetail(orderID: request.orderID, model: model)
     }
 }
@@ -635,7 +630,6 @@ For UIKit, change the route method in the previous example to return a view cont
 import UIKit
 import Modora
 
-@Injectable
 final class OrderController: UIViewController {
     @Injected private var service: any OrderReading
     @Injected private var router: ModuleRouter
@@ -648,7 +642,7 @@ final class OrderController: UIViewController {
 }
 ```
 
-- Use the built-in container or your own `ModuleNavigator`. Modora automatically binds an `@Injectable` object returned directly by a route. For models you create, nested views, and objects you wrap in `AnyView`, call `try context.bind(value)` before wrapping them. Bind each object only once. Property wrappers do not search for a window or a global container.
+- Use the built-in container or a custom `ModuleNavigator`. Create the page and its model inside the route factory.
 - SwiftUI child views read the page router through `@Environment(\.modoraRouter)`. The built-in container passes it down automatically. Custom containers can use `.environment(\.modoraRouter, presentation.router)`. Once the page exits, its old router ignores navigation requests.
 - A sub-application can declare `@Route` methods directly. To attach a group of routes to a registered sub-application, use `@RouteProvider(OrderApplication.self)`. Access the owning instance with `try context.application(OrderApplication.self)`. Existing `destinations` remain supported. Modora rejects conflicts.
 - Prefer synchronous static methods marked `@Route` on an `enum` so you can skip constructing a provider. Modora also supports static methods on a `struct`, instance methods on structs with a no-argument initializer, and sub-application instance methods. The first parameter is a concrete request. Additional parameters can take `RouteContext` or `ModuleRouter`. Conditional compilation inside a provider follows the target platform.
@@ -730,7 +724,7 @@ try await router.perform(ClearOrderCache())
 
 For a controller, set `Output` to `UIViewController` or `any OrderDetailDisplaying`. A route can also return plain data. If `Output = Order?`, `nil` is a valid result. Use `ActionRoute` for operations with no result and await completion with `perform`. Synchronous factories can throw. Modora cannot roll back external side effects such as writes.
 
-**SwiftUI** contracts shared across modules can declare `Output = AnyView`. In a static factory, use `try context.view(OrderBadge())` to bind the concrete view before type erasure. Wrapping it directly in `AnyView(OrderBadge())` hides the injection points. If the factory creates a view model, call `try context.bind(model)` first. With SwiftPM, link and import `ModoraSwiftUI` or `Modora`. For UIKit, use `ModoraUIKit` or `Modora`.
+**SwiftUI** contracts can use `Output = AnyView`. Create the view inside the route factory with `try context.view(OrderBadge())`. Import `ModoraSwiftUI` or `Modora`.
 
 **Lifetime** belongs to the window that resolves the result. Each resolution gets a separate `.page` cache shared by the screen and its models. UIKit objects and SwiftUI wrapper views retain their own scope tokens. A component remains valid while an external reference exists, even if you remove it from its superview or switch screens. Dropping the last reference queues cleanup on the window. Avoid capturing the component strongly in `onRelease` and create a fresh UI instance on every factory call. Plain values do not automatically extend the scope. Custom value types can adopt `RouteScopeRetaining` and custom reference types can adopt `RouteScopeObject`.
 
@@ -757,15 +751,40 @@ Synchronous access fails if an undeclared indirect dependency is still unprepare
 
 See the runnable three-module example in [Contracts](Tests/RouteModules/Contracts.swift), [Caller](Tests/RouteModules/Caller.swift), and [Implementation](Tests/RouteModules/Feature.swift).
 
-### Accessing and releasing services
+### 1.5 Resolving services on demand
 
-| Declaration | Behavior |
+```swift
+@MainActor
+final class OrderViewModel {
+    @Injected var orders: any OrderReading
+    @OptionalInjected var preview: (any OrderReading)?
+    @LazyInjected(OrderReading.self) var deferred
+
+    func load() async throws -> any OrderReading {
+        try await deferred.value
+    }
+}
+```
+
+- Retain the manager in the host and call `try modora.installApplicationServices()` once at startup. Create an ordinary `OrderViewModel()`, controller or view. Only standalone `.application` services are visible by default. Calling `modora.removeApplicationServices()` revokes access for existing objects even after reinstallation.
+- For a specific window, use `let model = try modora.withServiceScope { OrderViewModel() }` at the host window boundary. This synchronous closure also permits standalone `.scene` and `.session` services. Creation fixes the source. Child tasks do not inherit the window. Recreate these objects after session reset or disconnection. SwiftUI hosts can pair `.modoraInjection(modora)` with `ModoraInjectedView { OrderCard() }`. UIKit hosts can create screens inside the scene adapter’s `make` closure.
+- For ordinary objects, `@Injected` resolves synchronously on first read. Reserve it for guaranteed services. Reading without a valid source or available service triggers a precondition failure. Use `@OptionalInjected` for fallible access. It returns nil on failure. For diagnostics use `try $orders.value()` or `try $preview.value()`.
+- `try await deferred.value` and the existing `try await deferred.get()` share one waiter queue. Concurrent reads of one property share work. The last waiter cancelling withdraws the request. Synchronous reads cannot wait for asynchronous preparation or take over an active transaction.
+- Declare constructor dependencies using `ServiceFactory.typed(ProfileStore.self, scope: .session, constructor: ProfileStore.init)`. Run `try modora.validateServiceGraph()` to check declared edges for missing services, cycles and invalid lifetimes. Application installation also runs this check. Dynamic dependencies inside ordinary factory closures are checked during resolution. Use constructor parameters or `ServiceDependencies` for shared services. Wrappers created inside shared factories do not inherit the requesting page’s source.
+- Modules, routes and `make` still prepare synchronous dependencies during construction and roll back on failure. Committing a route cannot guarantee future reads by new objects. Release any strong references you keep after a page closes.
+- **Migrating prebuilt objects**. Legacy `@Injectable` retains protocol conformance only. Injection uses no field inspection or generated property access. Prefer constructing the object inside its owning closure. For explicit `bind` on an object built outside a source, implement `ServiceInjectable.modoraInject(_:)` manually and call `try _orders.bind(to: context)` for each wrapper. The marker alone results in `LegacyBindingError.requiresManualBinding`.
+
+### Session changes, cancellation and migration
+
+| Scenario | Behavior and guidance for 1.5.0 |
 | --- | --- |
-| `@Injected private var service: any OrderReading` | Required. Activation fails if the service is missing. Once bound, the property reads directly from the cache. |
-| `@OptionalInjected private var service: (any OrderReading)?` | Returns nil if unregistered. Duplicate registrations, type mismatches, and preparation failures still produce errors. |
-| `@LazyInjected(OrderReading.self) private var service` | Call `try await service.get()` to resolve on first access. Concurrent requests for the same property share one preparation task. |
+| Account switch | `resetSession()` immediately hides the previous session cache from new models. Cleanup follows in queue order. Optional reads can return nil during this interval. If the next operation needs the new service, wait for `await modora.waitUntilIdle()` in the host before reading from the new model. |
+| Cancellation | Cleanup in a cancelled task can still synchronously read committed entries from a valid source. Creating a service or loading asynchronously requires an active task. Use optional properties or throwing projections across cancellation and sign-out boundaries. |
+| Multiple windows | Create and return a fresh object inside the owning window’s closure. Do not pass prebuilt objects through `make`. Modora checks direct reference roots. It cannot establish the origin of arbitrary value types, nested fields or externally constructed objects. Registered application services can still be shared across windows. |
+| Manual injection | Delivering the same reference more than once within a synchronous transaction runs its manual hook once. Nested binding errors roll back the transaction. Cyclic bindings are rejected. Keep an explicit `ServiceInjectable` implementation to bind prebuilt objects. |
+| Actions | Declare indirect required dependencies in `ActionRoute.requiredServices` or call `context.resolve` directly in the route method for macro discovery. Temporary objects inside actions use ordinary service sources. Do not rely on implicit page injection for undeclared window services. Keep external operations such as payments and network writes idempotent. |
 
-`@BizModule` and `@SubApp` generate property bindings automatically. Existing `inject(_:)` methods run after automatic binding. Use `@Injectable` on ordinary screens and models. Declare each injected instance property separately in the type body. Avoid reading a required service directly in an initializer, in a property’s default value, or after its scope ends. Direct access to an unbound service triggers a precondition failure. In asynchronous callbacks, check validity with `try $service.value()`.
+The host installs and removes the application service source. Ordinary tasks inherited from a rolled-back transaction, retired module or expired session cannot revoke the new source. Do not delegate removal to `Task.detached`, which does not inherit the framework’s task-local identity.
 
 Service preparation finishes after screen construction and before presentation. You can assemble dependencies during synchronous construction. Run operations that need asynchronous preparation results after presentation. If a module needs a lazy dependency in `prepare()`, declare it as required to avoid waiting on the same queue. The synchronous injection context is valid only during construction.
 
