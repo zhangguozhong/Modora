@@ -29,7 +29,7 @@ struct Client {
         }
         let key = ObjectIdentifier(Dependency.self)
         precondition(manager.instances[key] == nil)
-        let dependency = try await app.dependency.get()
+        let dependency = try await app.dependency.value
         precondition(manager.instances[key] === dependency)
     }
 }

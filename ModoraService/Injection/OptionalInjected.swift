@@ -7,37 +7,31 @@ import Foundation
 public final class OptionalInjected<Value> {
     private var storage: Value?
     public var wrappedValue: Value? {
-        if let ready {
-            return try? ready.resolve(Value.self, optional: true)
-        }
-        guard ReadyInjection.permitsRead(from: manager), lease?.permitsRead != false else {
-            return nil
-        }
-        return storage
+        try? value()
     }
     public var projectedValue: OptionalInjected<Value> { self }
 
     /// 区分未注册的可选服务和已经失效的绑定。
     public func value() throws -> Value? {
-        if let ready { return try ready.resolve(Value.self, optional: true) }
-        guard ReadyInjection.permitsRead(from: manager), state == .bound,
+        if let origin { return try origin.resolve(Value.self, optional: true) }
+        guard ServiceAccessContext.permitsRead(from: manager), state == .bound,
             lease?.permitsRead != false
         else { throw ModoraError.injectionEnded }
-        return wrappedValue
+        return storage
     }
 
-    // 同一上下文内，自动装配之后的旧钩子只确认一次绑定。弱引用不会延长事务寿命。
+    // 同一上下文内，自动装配之后的手写钩子只确认一次绑定。弱引用不会延长事务寿命。
     private weak var bindingContext: InjectionContext?
     private weak var manager: ModoraManager?
     private var state = BindingState.unbound
-    private var ready: ReadyInjection?
+    private var origin: ServiceAccessContext?
     public init() {
         if let context = InjectionContext.constructingContext {
             context.bindNow(bind)
             return
         }
-        ready = ReadyInjection.source
-        ready?.register(Value.self, optional: true)
+        origin = ServiceAccessContext.source
+        origin?.register(Value.self, optional: true)
     }
 
     private var lease: ScopeLease?
@@ -45,10 +39,10 @@ public final class OptionalInjected<Value> {
     public func bind(to context: InjectionContext) throws {
         // 已明确归属于同步窗口的对象不能被另一事务重新接管。
         if bindingContext === context, state == .bound, context.lookup != nil { return }
-        guard ready?.permitsExplicitBinding(to: context) != false else {
+        guard origin?.permitsExplicitBinding(to: context) != false else {
             throw ModoraError.alreadyBound(Value.self)
         }
-        ready = nil
+        origin = nil
         try state.begin(Value.self)
         defer {
             if state == .resolving { state = .invalidated }

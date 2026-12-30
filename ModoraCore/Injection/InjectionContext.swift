@@ -7,9 +7,6 @@ public final class InjectionContext {
     /// 不保存字段、对象列表或延后绑定动作。任务切换前必须恢复外层上下文。
     package static private(set) var constructingContext: InjectionContext?
     package var bindingFailure: Error?
-    /// 仅记录同步事务是否实际发生包装器初始化。旧标记不再通过吞掉业务异常来实现兼容。
-    private(set) var constructedBindings = false
-    var acceptsLegacyMarker = false
     /// 路由中 context.make 返回的对象可能再次成为外层交付根。按引用身份去重手写钩子，
     /// 不保存属性或属性访问闭包。事务关闭后丢弃弱表。
     // 引用递归检查与已完成记录分开。钩子失败不能被当成一次成功的绑定。
@@ -36,7 +33,6 @@ public final class InjectionContext {
         defer { Self.constructingContext = self }
         do {
             try body(self)
-            constructedBindings = true
         } catch {
             bindingFailure = error
         }

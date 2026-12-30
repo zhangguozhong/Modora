@@ -33,7 +33,6 @@ private struct Number: TypedRoute {
 private struct Screen: TypedRoute {
     typealias Output = Model
 }
-@Injectable
 @MainActor
 private final class Model {
     @Injected
@@ -201,7 +200,7 @@ final class CompositionTests: XCTestCase {
         let a = try await m.resolve(Screen())
         let b = try await m.resolve(Screen())
         XCTAssertTrue(a.reader === b.reader)
-        let av = try await a.token.get(), bv = try await b.token.get()
+        let av = try await a.token.value, bv = try await b.token.value
         XCTAssertFalse(av === bv)
         XCTAssertTrue(m.instances.isEmpty)
         m.disconnect()
@@ -216,7 +215,7 @@ final class CompositionTests: XCTestCase {
         }
         let m = ModoraManager(types: [Account.self, Routes.self, Reader.self], services: [factory])
         let page = try await m.resolve(Screen())
-        _ = try await page.token.get()
+        _ = try await page.token.value
         let provider = try XCTUnwrap(m.descriptor(for: Account.self))
         m.unload(provider)
         await m.waitUntilIdle()
@@ -250,7 +249,7 @@ final class CompositionTests: XCTestCase {
         )
         let holder = try await m.bind(ExternalModel())
         let model = holder.value
-        _ = try await model.token.get()
+        _ = try await model.token.value
         XCTAssertTrue(model.reader is Reader)
         m.resetSession()
         await m.waitUntilIdle()

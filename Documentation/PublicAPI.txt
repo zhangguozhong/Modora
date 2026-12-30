@@ -102,8 +102,6 @@ ModoraCore | InjectionContext.bind(_:) | @discardableResult @MainActor func bind
 ModoraCore | InjectionContext.onRelease(_:) | @MainActor func onRelease(_ action: @escaping @MainActor () -> Void) throws
 ModoraCore | InjectionContext.resolve(_:) | @MainActor func resolve<T>(_ type: T.Type) throws -> T
 ModoraCore | InjectionContext.track(_:) | @MainActor func track<Value, Failure>(_ task: Task<Value, Failure>) throws where Value : Sendable, Failure : Error
-ModoraCore | LegacyBindingError | enum LegacyBindingError
-ModoraCore | LegacyBindingError.requiresManualBinding | case requiresManualBinding
 ModoraCore | LifecycleSnapshot | struct LifecycleSnapshot
 ModoraCore | LifecycleSnapshot.connectionState | let connectionState: SceneConnectionState
 ModoraCore | LifecycleSnapshot.hasLaunched | let hasLaunched: Bool
@@ -657,7 +655,6 @@ ModoraRouter | TypedRoute.Output | associatedtype Output
 ModoraRouter | modoraRouteType(_:) | func modoraRouteType<P>(_ type: P.Type) -> AnyClass where P : RouteProviding
 ModoraService | @_exported import ModoraCore
 ModoraService | ApplicationContext.releaseUnusedServices() | @MainActor func releaseUnusedServices()
-ModoraService | Injectable() | @attached(member, names: named(modoraInject)) @attached(extension, conformances: ServiceInjectable) macro Injectable()
 ModoraService | Injected | @MainActor @propertyWrapper final class Injected<Value>
 ModoraService | Injected.bind(to:) | @MainActor func bind(to context: InjectionContext) throws
 ModoraService | Injected.init() | @MainActor init()
@@ -668,7 +665,6 @@ ModoraService | InjectionError | enum InjectionError
 ModoraService | InjectionError.notReady(_:) | case notReady(any Any.Type)
 ModoraService | LazyInjected | @MainActor @propertyWrapper final class LazyInjected<Value>
 ModoraService | LazyInjected.bind(to:) | @MainActor func bind(to context: InjectionContext) throws
-ModoraService | LazyInjected.get() | @MainActor func get() async throws -> Value
 ModoraService | LazyInjected.init(_:) | @MainActor init(_ type: Value.Type)
 ModoraService | LazyInjected.value | @MainActor var value: Value { get async throws }
 ModoraService | LazyInjected.wrappedValue | @MainActor var wrappedValue: LazyInjected<Value> { get }

@@ -1,0 +1,9 @@
+{
+  "ModoraCore": {
+    "removed": ["LegacyBindingError", "LegacyBindingError.requiresManualBinding"],
+    "removedDefaults": ["ServiceInjectable.modoraInject(_:)"]
+  },
+  "ModoraService": {
+    "removed": ["Injectable()", "LazyInjected.get()"]
+  }
+}

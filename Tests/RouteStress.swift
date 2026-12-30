@@ -26,7 +26,6 @@ private final class Provider: BizModule {
     }
 }
 
-@Injectable
 @MainActor
 private final class Screen {
     @Injected

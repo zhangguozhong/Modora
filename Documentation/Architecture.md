@@ -1,4 +1,4 @@
-# Modora 1.5.0 内部结构
+# Modora 2.0.0 内部结构
 
 每个窗口创建一个 `ModoraManager`。同一个宿主应用的窗口可以共享 `ApplicationContext`，窗口的实例表、命令队列、导航历史和作用域索引分别创建。同一个窗口的模块、路由和服务使用同一份管理器状态。
 
@@ -11,7 +11,7 @@
 | [ModoraPresentation](../ModoraPresentation) | ModoraCore | 子应用首页和参数路由共用的展示逻辑 |
 | [ModoraModule](../ModoraModule) | ModoraCore、ModoraPresentation | 模块创建、生命周期、事件分发、实例回收，声明 `@BizModule`、`@SubApp` |
 | [ModoraRouter](../ModoraRouter) | ModoraCore、ModoraPresentation | 目的地索引、类型校验、独立解析与操作，声明 `@RouteProvider`、`@Route` |
-| [ModoraService](../ModoraService) | ModoraCore | 工厂、窗口缓存、共享租约与延迟解析，声明 `@Service`、`@Injectable` 和注入属性包装器 |
+| [ModoraService](../ModoraService) | ModoraCore | 工厂、窗口缓存、共享租约与延迟解析，声明 `@Service` 和注入属性包装器 |
 | [ModoraTesting](../ModoraTesting) | ModoraCore | 可选。隔离测试上下文与工厂替换，提供记录器和替身时钟 |
 | [ModoraDeepLink](../ModoraDeepLink) | ModoraRouter | 可选。将允许的外部链接转换成窗口内的类型路由 |
 
@@ -145,13 +145,13 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 - 运行 `bash Tests/linkage.sh`，对开启和关闭全模块优化的静态归档分别编译最小客户端，检查未导入的功能 API 不可见，并开启无用代码剔除执行测试。预热和内联目的地用例直接传入类型，其余客户端通过宏注册。外部业务静态库中的匿名注册记录仍需按接入说明保留。
 - `verify.sh` 同时运行 [Core 契约可见性检查](../Tests/core-contracts.sh)，验证只导入 Core 时共享类型可见，功能专属契约不可见。
 
-## 1.0.0 兼容性与取消边界
+## 兼容性与取消边界
 
 - [超时与隔离回归](../ModoraTests/Lifecycle/TimeoutIsolationTests.swift) 通过可控续体分别检查逻辑完成与实际释放。普通 Task 继承凭据，迟到的写请求在其他窗口也会被拒绝。主动脱离任务上下文的外部代码需自行检查会话身份。
-- [API 检查](../Tools/check-api.sh) 从本地 Git 读取上一发布版本。可用 `bash Tools/check-api.sh 0.8.0` 指定基线。在同一模拟器 SDK 上检查各模块的公开 Swift 声明，结合组合客户端覆盖转导出和宏调用。该检查不保证二进制 ABI 兼容。
+- [API 检查](../Tools/check-api.sh) 从本地 Git 读取上一发布版本。可用 `bash Tools/check-api.sh 1.5.0` 指定基线。在同一模拟器 SDK 上检查各模块的公开 Swift 声明，结合组合客户端覆盖转导出和宏调用。该检查不保证二进制 ABI 兼容。
 - `python3 Tools/check-pods.py --isolated` 同时核对统一入口、组合 subspec 和直接引用实现 Pod 时的链接集合。
 
-## 1.0 事务、来源及回收
+## 事务、来源及回收
 
 - [事务执行入口](../ModoraCore/Infrastructure/Transactions/TransactionExecutor.swift) 由展示、路由、直接服务及延迟服务共用。提交前验证来源、代次和总预算。业务参与者管理自己的补偿数据。终态只允许一次，退出时兜底回滚并移除监听器，再交付诊断。
 - [命令调度](../ModoraCore/Infrastructure/Scheduling/CommandScheduler.swift) 在排队和前台恢复时保留来源。目标开始准备后向来源事务、实例和会话登记弱取消回调。只要目标已提交就解除关联。多方共享的延迟服务以有效等待者集合决定是否继续，通知接管以各自窗口的身份结算。
@@ -192,7 +192,13 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 - [排序逻辑](../ModoraRouter/Interception/ReviewScheduling.swift) 排除暂停和等待激活的请求。进入事务前仍经过原有调度器，事务失败只回滚该命令创建的资源。共享处理不持有跨请求事务。
 - [测试工具](../ModoraTesting/RequirementTestGate.swift) 通过可取消的等待和启动通知控制时序，独立于 Router。共享诊断事件使用分组 ID，路由事件使用请求 ID，二者都不携带原始业务参数。
 
-## 1.5 服务来源与事务边界
+## 服务来源与事务边界
+
+[ServiceAccessContext](../ModoraService/Injection/ServiceAccessContext.swift) 保存来源、代次和弱管理器。[窗口入口](../ModoraService/Injection/ServiceAccess.swift) 共用同步上下文恢复和失败撤销。只读入口还要求窗口空闲，拒绝延迟属性，核对缓存工厂身份和可选缺失快照。应用来源由宿主独立安装。
+
+[手写协议](../ModoraCore/Injection/ServiceInjectable.swift) 没有默认实现。每个显式绑定的实例自行调用包装器的绑定方法，失败向外传播。临时对象成功初始化不会授予预建对象任何权限。作用域有效与属性可读是两项独立条件。
+
+[外部构造事务](../ModoraService/Services/ModoraManager+Service.swift) 在同步钩子结束后统一启用租约保护。异步准备成功并提交前禁止读取，重置会话时以代次立即撤销权限。共享服务工厂屏蔽窗口上下文，内部延迟属性不能使用外层窗口，也不能向外层写入缓存未就绪的错误。
 
 - [服务来源](../ModoraService/Injection/ServiceAccess.swift) 在主执行器上区分显式安装的应用根和同步窗口入口。凭据弱持有管理器。应用根按安装身份撤销，窗口凭据另检查会话代次。窗口来源随同步闭包退出恢复。
 - 普通对象先读已提交缓存。若须同步创建，使用独立事务。提交前检查取消、授权和预算。异步访问走已有服务队列，多个等待者共享请求。构造工厂应通过解析器显式请求依赖，避免隐式跨作用域读取。
@@ -203,6 +209,6 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 
 1. 会话切换先更新管理器代次。窗口的服务容器和事务快照均携带创建时的代次。清空旧会话实例后再更新缓存代次。新凭据无法在清理期间命中旧缓存。
 2. 同步读取先检查来源和已提交缓存。创建新服务前检查任务取消，提交前再次验证操作、预算、授权与取消状态。应用根的移除入口会拒绝失效的回调来源。
-3. 构造事务以弱引用记录已经完成手写钩子的对象，并单独记录正在执行的引用路径。错误沿调用栈直接传播，释放阶段执行补偿。旧协议和包装器同时使用时，只允许同一注入上下文的重复绑定。
+3. 构造事务以弱引用记录已经完成手写钩子的对象，并单独记录正在执行的引用路径。错误沿调用栈直接传播，释放阶段执行补偿。手写协议和包装器同时使用时，只允许同一注入上下文的重复绑定。
 4. 窗口根仅关联弱管理器、代次及必要的租约身份。独立页面的延迟服务交付前核对根对象身份，拒绝协议别名指回根对象。业务不得把外部旧对象混在新构造闭包中返回，框架不检查任意对象树。
 5. 动作依赖在执行前准备。执行期间不建立页面的同步绑定上下文，从而避免可选字段的初始化错误在副作用执行后才传递给路由。动作主动抛出的错误和外部副作用仍按业务契约处理。

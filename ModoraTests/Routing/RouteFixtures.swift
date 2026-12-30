@@ -44,7 +44,6 @@ final class RouteSource: BizModule, SourceAPI {
     }
 }
 
-@Injectable
 @MainActor
 final class DetailModel {
     @Injected
@@ -55,7 +54,6 @@ final class DetailModel {
     var later
 }
 
-@Injectable
 @MainActor
 struct DetailPage {
     let model: DetailModel
@@ -71,7 +69,7 @@ struct DetailPage {
 struct DetailRoutes {
     @Route
     private func detail(_ request: DetailRequest, context: RouteContext) throws -> DetailPage {
-        let model = try context.bind(DetailModel())
+        let model = DetailModel()
         return DetailPage(model: model, number: request.number, router: context.router)
     }
 

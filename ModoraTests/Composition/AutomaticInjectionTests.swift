@@ -44,7 +44,7 @@ final class AutomaticInjectionTests: XCTestCase {
         let token = try first.value.$token.value()
         XCTAssertTrue(try first.value.$other.value() === token)
         XCTAssertNil(try first.value.$missing.value())
-        let later = try await first.value.later.get()
+        let later = try await first.value.later.value
         XCTAssertTrue(later === token)
         XCTAssertFalse(try second.value.$token.value() === token)
         a.resetSession()
@@ -237,9 +237,8 @@ extension AutomaticInjectionTests {
     }
 }
 
-@Injectable
 @MainActor
-private struct LegacyCard {
+private struct ConstructedCard {
     @Injected
     var token: AutoToken
 }
@@ -247,45 +246,157 @@ private struct CardRequest: ModuleRoute {}
 @RouteProvider
 private enum CardRoutes {
     @Route
-    static func card(_ request: CardRequest, context: RouteContext) throws -> LegacyCard {
-        try context.make { LegacyCard() }
+    static func card(_ request: CardRequest, context: RouteContext) throws -> ConstructedCard {
+        try context.make { ConstructedCard() }
     }
 }
 
-@Injectable
 @MainActor
-private final class LegacyWaitingModel {
+private final class ManualRecipient<T>: ServiceInjectable {
     @Injected
-    var provider: PreparingProvider
+    var service: T
+
+    func modoraInject(_ context: InjectionContext) throws {
+        try _service.bind(to: context)
+    }
 }
 
 extension AutomaticInjectionTests {
-    func testMacroValueReturnedFromContextMakeBindsOnlyOnce() async throws {
+    func testValueReturnedFromContextMakeBindsOnlyOnce() async throws {
         let manager = ModoraManager(types: [AutoToken.self, CardRoutes.self])
         _ = try await manager.openAndWait(CardRequest())
-        let card = try XCTUnwrap(manager.currentPage as? LegacyCard)
+        let card = try XCTUnwrap(manager.currentPage as? ConstructedCard)
         XCTAssertNoThrow(try card.$token.value())
     }
 
-    func testLegacyMakeAlsoWaitsForCommit() async {
+    /// 预建对象在调用方手中一直可见。即使同步钩子已经写完属性，异步准备
+    /// 仍可能失败。在此期间不能通过属性投影取得尚未提交的模块实例。
+    func testManualBindingWaitsForCommit() async {
         let manager = ModoraManager(types: [PreparingProvider.self])
-        var escaped: LegacyWaitingModel?
+        let model = ManualRecipient<PreparingProvider>()
         var checked = false
         PreparingProvider.inspect = {
             checked = true
-            XCTAssertNotNil(escaped)
-            XCTAssertNil(try? escaped?.$provider.value())
+            XCTAssertNil(try? model.$service.value())
         }
         defer { PreparingProvider.inspect = nil }
         do {
-            _ = try await manager.make {
-                let value = LegacyWaitingModel()
-                escaped = value
-                return value
-            }
-            XCTFail()
+            _ = try await manager.bind(model)
+            XCTFail("准备失败时不能交付预建对象")
         } catch {}
         XCTAssertTrue(checked)
-        XCTAssertThrowsError(try escaped?.$provider.value())
+        XCTAssertThrowsError(try model.$service.value())
+        let scopes = await manager.outstandingScopesForTesting()
+        XCTAssertEqual(scopes, 0)
+    }
+
+    func testManualBindingRevokedBeforeResetQueueDrains() async throws {
+        let manager = ModoraManager(types: [SessionToken.self])
+        let model = ManualRecipient<SessionToken>()
+        let scope = try await manager.bind(model)
+        XCTAssertNoThrow(try model.$service.value())
+        manager.resetSession()
+        XCTAssertThrowsError(try model.$service.value())
+        XCTAssertFalse(scope.isValid)
+        await manager.waitUntilIdle()
+        XCTAssertThrowsError(try model.$service.value())
+    }
+}
+
+@MainActor
+private final class OptionalSession {
+    @OptionalInjected
+    var token: SessionToken?
+}
+
+@MainActor
+private final class DeferredSession {
+    @LazyInjected(SessionToken.self)
+    var token
+}
+
+extension AutomaticInjectionTests {
+    /// 严格缓存入口不能因复用窗口上下文而退化为按需创建。已注册但尚未预热
+    /// 与未注册是两种情况，前者即使是可选属性也必须拒绝整个构造。
+    func testReadyModeNeverStartsFactoriesOrAcceptsDeferredProperties() async throws {
+        var calls = 0
+        let manager = ModoraManager(
+            types: [],
+            services: [
+                ServiceFactory(SessionToken.self, scope: .session) {
+                    calls += 1
+                    return SessionToken()
+                }
+            ]
+        )
+        XCTAssertThrowsError(try manager.withReadyInjection { OptionalSession() }) { error in
+            guard case InjectionError.notReady = error else { return XCTFail("冷缓存需要预热") }
+        }
+        XCTAssertEqual(calls, 0)
+        let first = try manager.withServiceScope { ReadyModel() }
+        XCTAssertEqual(calls, 0)
+        let token = try first.$token.value()
+        XCTAssertEqual(calls, 1)
+        XCTAssertThrowsError(try manager.withReadyInjection { DeferredSession() }) { error in
+            guard case InjectionError.notReady = error else { return XCTFail("不能隐式启动异步事务") }
+        }
+        let warm = try manager.withReadyInjection { OptionalSession() }
+        XCTAssertTrue(try warm.$token.value() === token)
+        XCTAssertEqual(calls, 1)
+    }
+
+    /// 模拟目录刷新。只替换注册目录，故意留下同类型缓存，验证读取使用的工厂
+    /// 身份来自构造时的快照。首次构造时缺失的可选属性也不能拾取后来的服务。
+    func testReadySnapshotRejectsReplacementAndIgnoresLateRegistration() async throws {
+        let manager = ModoraManager(types: [])
+        let absent = try manager.withReadyInjection { OptionalSession() }
+        let first = ModoraManager(
+            types: [],
+            services: [
+                ServiceFactory(SessionToken.self, scope: .session) { SessionToken() }
+            ]
+        )
+        manager.catalog = first.catalog
+        _ = try await manager.service(SessionToken.self)
+        XCTAssertNil(try absent.$token.value())
+        let hot = try manager.withReadyInjection { ReadyModel() }
+        let replacement = ModoraManager(
+            types: [],
+            services: [
+                ServiceFactory(SessionToken.self, scope: .session) { SessionToken() }
+            ]
+        )
+        manager.catalog = replacement.catalog
+        XCTAssertThrowsError(try hot.$token.value()) { error in
+            guard case ModoraError.injectionEnded = error else { return XCTFail("不能采用新工厂") }
+        }
+    }
+
+    /// 内层只读构造失败时必须恢复外层的窗口来源，不能把错误扩散到另一会话。
+    func testNestedReadyFailureRestoresOnDemandWindow() async throws {
+        let outer = ModoraManager(types: [SessionToken.self])
+        let inner = ModoraManager(types: [SessionToken.self])
+        let expected = try await outer.service(SessionToken.self)
+        let model = try outer.withServiceScope {
+            XCTAssertThrowsError(try inner.withReadyInjection { ReadyModel() })
+            return ReadyModel()
+        }
+        XCTAssertTrue(try model.$token.value() === expected)
+    }
+}
+
+extension AutomaticInjectionTests {
+    /// 共享工厂中的包装器不继承调用页面的来源，也不能向外层登记只读模式的错误。
+    /// 首次创建和再次命中缓存应有相同的交付结果。
+    func testSharedFactoryCannotPoisonWindowWithDeferredField() throws {
+        let manager = ModoraManager(
+            types: [],
+            services: [
+                ServiceFactory(DeferredSession.self, scope: .session) { DeferredSession() }
+            ]
+        )
+        let first = try manager.withServiceScope { try Injected<DeferredSession>().value() }
+        let second = try manager.withServiceScope { try Injected<DeferredSession>().value() }
+        XCTAssertTrue(first === second)
     }
 }

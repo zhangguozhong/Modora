@@ -58,7 +58,6 @@ private final class SlowProvider: BizModule, Ready {
     }
 }
 
-@Injectable
 @MainActor
 private struct SlowPage {
     @Injected
@@ -84,8 +83,8 @@ final class RouteInjectionTests: XCTestCase {
         )
         XCTAssertTrue(consumer.sawInjectedService)
         XCTAssertNil(consumer.absent)
-        let deferred = try await consumer.later.get()
-        let same = try await consumer.later.get()
+        let deferred = try await consumer.later.value
+        let same = try await consumer.later.value
         XCTAssertTrue(deferred === same)
         manager.destroyAllInstances()
         await manager.waitForCleanup()

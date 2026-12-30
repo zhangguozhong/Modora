@@ -106,7 +106,7 @@ package final class ScopeLease {
         root = nil
     }
 
-    // 只有新建外部对象使用交付保护。旧 bind 与模块销毁回调仍沿用原有读取时序。
+    // 外部作用域在同步绑定完成后统一启用交付保护。普通模块销毁回调沿用自身生命周期。
     @MainActor
     private weak var window: ModoraManager?
     @MainActor

@@ -37,6 +37,17 @@ build() (
 echo "API baseline $base ($commit)"
 build "$tmp/base" "$tmp/old"
 build "$PWD" "$tmp/new"
+# 仅跨主版本时读取经过审核的迁移清单。同一主版本始终完整比较，包括协议默认实现。
+major() {
+    sed -nE "s/^[[:space:]]*s\.version[[:space:]]*=[[:space:]]*['\"]([0-9]+)\..*/\1/p" "$1/Modora.podspec"
+}
+previous=$(major "$tmp/base")
+current=$(major "$PWD")
+test -n "$previous" && test -n "$current"
+migration=()
+if [[ "$previous" != "$current" ]]; then
+    migration=(--migration "Documentation/API-$previous-to-$current.json")
+fi
 # 分别检查每个模块，防止把一个声明移动到另一个模块后，完整入口仍可见而单独导入失效。
 for module in "${modules[@]}"; do
     for variant in old new; do
@@ -48,11 +59,11 @@ for module in "${modules[@]}"; do
             -minimum-access-level public -output-dir "$dir"
     done
     if [[ ! -d "$tmp/old/$module" ]]; then continue; fi
-    python3 Tools/compare-api.py "$tmp/old/$module" "$tmp/new/$module"
+    python3 Tools/compare-api.py "$tmp/old/$module" "$tmp/new/$module" ${migration[@]+"${migration[@]}"}
 done
 
 # 二进制符号图不表示转导出。先对照同工具链下的旧版源码，再校验冻结清单。
-python3 Tools/public-api.py "$tmp/old" "$tmp/base" "$tmp/previous.txt" --write
+python3 Tools/public-api.py "$tmp/old" "$tmp/base" "$tmp/previous.txt" --write ${migration[@]+"${migration[@]}"}
 python3 Tools/public-api.py "$tmp/new" "$PWD" "$tmp/previous.txt"
 baseline=Documentation/PublicAPI.txt
 if [[ "${MODORA_WRITE_API:-0}" == 1 ]]; then

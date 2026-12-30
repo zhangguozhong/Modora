@@ -122,10 +122,10 @@ final class TransactionBoundaryTests: XCTestCase {
         let model = try await m.bind(Model())
         let original = model.value.original
         do {
-            _ = try await model.value.api.get()
+            _ = try await model.value.api.value
             XCTFail()
         } catch ModoraError.initializationFailed {}
-        let retry = try await model.value.api.get()
+        let retry = try await model.value.api.value
         XCTAssertTrue(original === model.value.original)
         XCTAssertFalse(retry.value.destroyed)
         XCTAssertEqual(Backend.starts, 2)

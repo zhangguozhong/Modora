@@ -12,7 +12,7 @@ public extension ServiceFactory {
         repeat dependencies.append((each D).self)
         return Self(
             type: type,
-            engine: ServiceEngine(dependencies: dependencies, scope: scope, contextual: true) {
+            engine: ServiceEngine(dependencies: dependencies, scope: scope) {
                 resolver in try constructor(repeat resolver.resolve((each D).self))
             }
         )

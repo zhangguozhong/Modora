@@ -4,9 +4,8 @@ import ModoraCore
 @MainActor
 struct ServiceEngine: FactoryEngine {
     /// 仅类型化工厂提供完整的构造参数。动态闭包在真正执行时继续校验。
-    var dependencies: [Any.Type]? = nil
+    let dependencies: [Any.Type]?
     let scope: ServiceScope
-    let contextual: Bool
     let make: (ServiceDependencies) throws -> Any
 
     func resolve(
@@ -18,7 +17,12 @@ struct ServiceEngine: FactoryEngine {
         if let parent, !(parent is ServiceScope) {
             throw request.mismatch(descriptor.factory.type)
         }
-        return try request.resolveFactory(descriptor, key: key, parent: parent as? ServiceScope)
+        return try request.resolveFactory(
+            descriptor,
+            definition: self,
+            key: key,
+            parent: parent as? ServiceScope
+        )
     }
     /// 仅撤销本窗口的强引用。其他窗口仍在使用的对象由既有租约保护。
     func evict(_ key: ObjectIdentifier, owner: ObjectIdentifier, in manager: ModoraManager) {

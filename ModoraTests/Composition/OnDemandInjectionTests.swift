@@ -26,7 +26,6 @@ private final class GenericModel<T> {
     var deferred
 }
 
-@Injectable
 @MainActor
 private final class Prebuilt {
     @Injected
@@ -54,8 +53,8 @@ final class OnDemandInjectionTests: XCTestCase {
         let first = try XCTUnwrap(model.optional)
         XCTAssertTrue(first === model.required)
         let lazy = try await model.deferred.value
-        let legacy = try await model.deferred.get()
-        XCTAssertTrue(first === lazy && first === legacy)
+        let cached = try await model.deferred.value
+        XCTAssertTrue(first === lazy && first === cached)
         XCTAssertEqual(count, 1)
         let missing = GenericModel<Missing>()
         XCTAssertNil(missing.optional)
@@ -110,7 +109,7 @@ final class OnDemandInjectionTests: XCTestCase {
         XCTAssertNil(weakToken)
         XCTAssertNotNil(second.optional)
         do {
-            _ = try await first.deferred.get()
+            _ = try await first.deferred.value
             XCTFail()
         } catch ModoraError.injectionEnded {}
     }
@@ -257,19 +256,28 @@ final class OnDemandInjectionTests: XCTestCase {
         cancel = nil
         await manager.waitUntilIdle()
         XCTAssertNil(temporary)
-        _ = try await model.deferred.get()
+        _ = try await model.deferred.value
         XCTAssertEqual(count, 2)
     }
 
-    func testPrebuiltMarkerCannotPretendToBind() async throws {
+    /// 构造事务只接管本次初始化的包装器。即使临时对象成功解析过同类型服务，
+    /// 外部对象也没有获得绑定。作用域存活不代表返回值的每个属性均已准备。
+    func testTemporaryBindingCannotGrantAccessToPrebuiltRoot() async throws {
         let manager = ModoraManager(
             types: [],
             services: [ServiceFactory(Token.self, scope: .page) { Token() }]
         )
-        do {
-            _ = try await manager.bind(Prebuilt())
-            XCTFail()
-        } catch LegacyBindingError.requiresManualBinding {}
+        let old = Prebuilt()
+        let mixed = try await manager.make {
+            _ = Prebuilt()
+            return old
+        }
+        XCTAssertTrue(mixed.value === old)
+        XCTAssertThrowsError(try mixed.value.$token.value()) { error in
+            guard case ModoraError.injectionEnded = error else {
+                return XCTFail("外部属性应保持未绑定")
+            }
+        }
         let created = try await manager.make { Prebuilt() }
         XCTAssertNoThrow(try created.value.$token.value())
     }

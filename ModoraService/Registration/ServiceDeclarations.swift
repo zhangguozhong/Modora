@@ -1,10 +1,5 @@
 @_exported import ModoraCore
 
-/// 旧代码兼容标记。新代码无需该注解。
-@attached(member, names: named(modoraInject))
-@attached(extension, conformances: ServiceInjectable)
-public macro Injectable() = #externalMacro(module: "ModoraMacros", type: "InjectableMacro")
-
 /// 自动注册无参 final class。需要自定义构造器或依赖参数时使用 ServiceFactory。
 @attached(peer, names: prefixed(__modoraEntry_))
 @attached(extension, conformances: ServiceProviding, names: named(modoraFactory))
@@ -12,21 +7,9 @@ public macro Service(_ contract: Any.Type? = nil, scope: ServiceScope = .session
     #externalMacro(module: "ModoraMacros", type: "ServiceMacro")
 
 extension ServiceFactory {
-    private init(
-        type: Any.Type,
-        scope: ServiceScope,
-        contextual: Bool,
-        factory: @escaping (ServiceDependencies) throws -> Any
-    ) {
-        self.init(
-            type: type,
-            engine: ServiceEngine(scope: scope, contextual: contextual, make: factory)
-        )
-    }
-
     /// 兼容已有无参闭包。闭包从外部直接捕获的引用无法参与依赖检查。
     public init<T>(_ type: T.Type, scope: ServiceScope, make: @escaping () throws -> T) {
-        self.init(type: type, scope: scope, contextual: false) { _ in
+        self.init(type, scope: scope) { _ in
             try make()
         }
     }
@@ -37,7 +20,7 @@ extension ServiceFactory {
         scope: ServiceScope,
         build: @escaping (ServiceDependencies) throws -> T
     ) {
-        self.init(type: type, scope: scope, contextual: true, factory: build)
+        self.init(type: type, engine: ServiceEngine(dependencies: nil, scope: scope, make: build))
     }
 }
 

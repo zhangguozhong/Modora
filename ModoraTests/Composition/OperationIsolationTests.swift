@@ -107,7 +107,7 @@ private final class Receiver: BizModule, RemoteNotificationHandling {
         true
     }
     func handleSystemEvent(_ event: SystemEvent) async throws -> EventResult {
-        _ = try await Self.holder?.deferred.get()
+        _ = try await Self.holder?.deferred.value
         return .handled
     }
 }
@@ -225,7 +225,7 @@ final class OperationIsolationTests: XCTestCase {
         XCTAssertEqual(results, [.cancelled])
         XCTAssertEqual(Blocked.creations, 0)
         XCTAssertNil(m.instances[ObjectIdentifier(Blocked.self)])
-        _ = try await bound.value.deferred.get()
+        _ = try await bound.value.deferred.value
         XCTAssertEqual(Blocked.attempts, 2)
         XCTAssertEqual(Blocked.creations, 1)
     }
@@ -234,7 +234,7 @@ final class OperationIsolationTests: XCTestCase {
         let m = ModoraManager(types: [Blocked.self])
         let bound = try await m.bind(Holder())
         let first = Task { @MainActor in
-            try await bound.value.deferred.get()
+            try await bound.value.deferred.value
         }
         let control = try await gate()
         // 第二个任务在主执行器中先登记等待再挂起。

@@ -54,17 +54,22 @@ private final class ManualModel: ServiceInjectable {
     }
 }
 
-@Injectable
 @MainActor
-private final class LegacyChild {
+private final class RejectingChild: ServiceInjectable {
+    enum Failure: Error { case rejected }
     @Injected
     var token: Token
+
+    func modoraInject(_ context: InjectionContext) throws {
+        try _token.bind(to: context)
+        throw Failure.rejected
+    }
 }
 @MainActor
 private final class Parent: ServiceInjectable {
-    let child: LegacyChild
+    let child: RejectingChild
     let release: @MainActor @Sendable () -> Void
-    init(_ child: LegacyChild, release: @escaping @MainActor @Sendable () -> Void) {
+    init(_ child: RejectingChild, release: @escaping @MainActor @Sendable () -> Void) {
         self.child = child
         self.release = release
     }
@@ -148,24 +153,23 @@ final class InjectionBoundaryTests: XCTestCase {
         )
     }
 
-    /// 子对象在事务外创建，旧标记无法自动补绑。错误必须穿透父对象并立即执行补偿。
-    func testNestedLegacyFailureRollsBack() async throws {
+    /// 子对象绑定一部分属性后主动拒绝交付。错误必须穿透父对象并立即执行补偿。
+    func testNestedManualFailureRollsBack() async throws {
         let m = manager()
-        let child = LegacyChild()
+        let child = RejectingChild()
         var releases = 0
         do {
-            _ = try await m.make { Parent(child) { releases += 1 } }
+            _ = try await m.make {
+                // 同一事务的其他对象已成功绑定，也不能跳过预建子对象的显式检查。
+                _ = ManualModel()
+                return Parent(child) { releases += 1 }
+            }
             XCTFail("嵌套失败不能交付租约")
-        } catch LegacyBindingError.requiresManualBinding {}
+        } catch RejectingChild.Failure.rejected {}
         XCTAssertEqual(releases, 1)
         let pending = await m.outstandingScopesForTesting()
         XCTAssertEqual(pending, 0)
-        do {
-            _ = try await m.make { child }
-            XCTFail("外部预建对象没有可复用的构造事务")
-        } catch LegacyBindingError.requiresManualBinding {}
-        let valid = try await m.make { LegacyChild() }
-        XCTAssertNotNil(try valid.value.$token.value())
+        XCTAssertThrowsError(try child.$token.value())
     }
 
     /// 包装器先于对象构造完成，随后旧钩子会再请求同一绑定。不能重复建服务或重复执行钩子。
@@ -181,7 +185,7 @@ final class InjectionBoundaryTests: XCTestCase {
             ]
         )
         let model = try await host.service(LegacyProvider.self)
-        let old = try await model.deferred.get()
+        let old = try await model.deferred.value
         let current = try await model.deferred.value
         XCTAssertTrue(model.required === old && model.optional === current && old === current)
         XCTAssertEqual(creations, 1)
@@ -205,7 +209,7 @@ final class InjectionBoundaryTests: XCTestCase {
         try m.installApplicationServices()
         defer { m.removeApplicationServices() }
         let scope = try await m.bind(ManualModel())
-        let deferred = try await scope.value.deferred.get()
+        let deferred = try await scope.value.deferred.value
         XCTAssertTrue(
             try scope.value.$token.value() === deferred && scope.value.optional === deferred
         )
@@ -312,7 +316,7 @@ final class InjectionBoundaryTests: XCTestCase {
             let scope = try await m.bind(ManualParent())
             root = scope.value
             do {
-                _ = try await scope.value.child.link.get()
+                _ = try await scope.value.child.link.value
                 XCTFail("子模型的延迟缓存不得反向持有页面根")
             } catch ModoraError.circularDependency {}
         }

@@ -60,7 +60,6 @@ private struct Routes {
 }
 
 #endif
-@Injectable
 @MainActor
 private final class Page {
     @Injected

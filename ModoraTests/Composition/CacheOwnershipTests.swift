@@ -85,7 +85,7 @@ final class CacheOwnershipTests: XCTestCase {
             let bound = try await m.bind(LazyRoot())
             ref.value = bound.value
             do {
-                _ = try await bound.value.link.get()
+                _ = try await bound.value.link.value
                 XCTFail()
             } catch ModoraError.circularDependency {}
         }

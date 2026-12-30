@@ -8,18 +8,18 @@ import Foundation
 public final class Injected<Value> {
     private var storage: Value?
 
-    // 同一上下文内，自动装配之后的旧钩子只确认一次绑定。弱引用不会延长事务寿命。
+    // 同一上下文内，自动装配之后的手写钩子只确认一次绑定。弱引用不会延长事务寿命。
     private weak var bindingContext: InjectionContext?
     private weak var manager: ModoraManager?
     private var state = BindingState.unbound
-    private var ready: ReadyInjection?
+    private var origin: ServiceAccessContext?
     public init() {
         if let context = InjectionContext.constructingContext {
             context.bindNow(bind)
             return
         }
-        ready = ReadyInjection.source
-        ready?.register(Value.self)
+        origin = ServiceAccessContext.source
+        origin?.register(Value.self)
     }
 
     @inline(__always)
@@ -35,8 +35,9 @@ public final class Injected<Value> {
     }
 
     public func value() throws -> Value {
-        if let ready, let value = try ready.resolve(Value.self) { return value }
-        guard ReadyInjection.permitsRead(from: manager), lease?.permitsRead != false, let storage
+        if let origin, let value = try origin.resolve(Value.self) { return value }
+        guard ServiceAccessContext.permitsRead(from: manager), lease?.permitsRead != false,
+            let storage
         else {
             throw ModoraError.injectionEnded
         }
@@ -49,10 +50,10 @@ public final class Injected<Value> {
     public func bind(to context: InjectionContext) throws {
         // 已明确归属于同步窗口的对象不能被另一事务重新接管。
         if bindingContext === context, state == .bound, context.lookup != nil { return }
-        guard ready?.permitsExplicitBinding(to: context) != false else {
+        guard origin?.permitsExplicitBinding(to: context) != false else {
             throw ModoraError.alreadyBound(Value.self)
         }
-        ready = nil
+        origin = nil
         try state.begin(Value.self)
         defer {
             if state == .resolving { state = .invalidated }

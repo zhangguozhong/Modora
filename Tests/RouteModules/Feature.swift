@@ -24,7 +24,6 @@ private final class Source: BizModule {
     }
 }
 
-@Injectable
 private final class Card: UIView, CardDisplaying {
     @Injected
     var stamp: Stamp
@@ -33,7 +32,6 @@ private final class Card: UIView, CardDisplaying {
     }
 }
 
-@Injectable
 private final class Page: UIViewController, PageDisplaying {
     @Injected
     var stamp: Stamp
@@ -42,7 +40,6 @@ private final class Page: UIViewController, PageDisplaying {
     }
 }
 
-@Injectable
 @MainActor
 private struct Badge: View {
     @Injected

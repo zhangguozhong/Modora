@@ -2,7 +2,7 @@
 """检查公开符号及跨模块扩展。允许增量 API，禁止静默移除、改变签名或收紧协议要求。"""
 import json
 from pathlib import Path
-import sys
+import argparse
 
 
 def load(folder):
@@ -57,8 +57,32 @@ def changes(before, after):
 
 
 if __name__ == "__main__":
-    base, candidate = map(Path, sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base", type=Path)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("--migration", type=Path)
+    args = parser.parse_args()
+    base, candidate = args.base, args.candidate
     old, new = load(base), load(candidate)
+    if args.migration:
+        # 仅过滤旧图中已批准移除的节点。默认实现和协议要求同名，必须以关系区分，
+        # 避免把仍需保留的协议要求也排除掉。合成成员随所属类型一并移除。
+        rules = json.loads(args.migration.read_text()).get(base.name, {})
+        defaults = {src for kind, src, _ in old[1] if kind == "defaultImplementationOf"}
+        retired = set()
+        for graph in base.glob("*.symbols.json"):
+            for symbol in json.loads(graph.read_text())["symbols"]:
+                name = ".".join(symbol["pathComponents"])
+                key = symbol["identifier"]["precise"]
+                if name in rules.get("removed", []) or (
+                    key in defaults and name in rules.get("removedDefaults", [])
+                ):
+                    retired.add(key)
+        retired.update(key for key in old[0] if key.partition("::SYNTHESIZED::")[2] in retired)
+        if retired.intersection(new[0]):
+            raise SystemExit(f"{base.name} 仍包含已退役的公开声明")
+        old = ({k: v for k, v in old[0].items() if k not in retired},
+               {edge for edge in old[1] if edge[1] not in retired})
     errors = sorted(changes(old, new))
     if errors:
         raise SystemExit("\n".join(errors))

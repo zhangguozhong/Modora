@@ -4,14 +4,13 @@ import Foundation
 extension ServiceResolutionCoordinator {
     func resolveFactory(
         _ descriptor: ServiceDescriptor,
+        definition: ServiceEngine,
         key: ObjectIdentifier,
         parent: ServiceScope?
     ) throws -> Any {
         let start = transaction.factoryPath.isEmpty ? transaction.timingStart : nil
         defer { transaction.record(\.services, since: start) }
         let type = descriptor.factory.type
-        let factory = descriptor.factory
-        let definition = try factory.definition()
         if let parent {
             // 长期缓存不允许隐式捕获其他可卸载模块的工厂，否则卸载后缓存仍可绕过目录。
             if descriptor.module != nil
@@ -33,7 +32,7 @@ extension ServiceResolutionCoordinator {
         if let value = directArgument(key, parent: parent) {
             return value
         }
-        let value = try cachedValue(descriptor, key: key, parent: parent)
+        let value = try cachedValue(descriptor, definition: definition, key: key, parent: parent)
         if services.lease != nil, Swift.type(of: value) is AnyClass {
             let id = ObjectIdentifier(value as AnyObject)
             switch definition.scope {
@@ -48,28 +47,25 @@ extension ServiceResolutionCoordinator {
     }
 
     /// 只在缓存未命中时进入构造栈。瞬时对象可能被父对象持有，必须继承父对象的寿命限制。
-    private func build(_ factory: ServiceFactory, parent: ServiceScope?) throws -> Any {
-        let definition = try factory.definition()
+    private func build(
+        _ type: Any.Type,
+        definition: ServiceEngine,
+        parent: ServiceScope?
+    ) throws -> Any {
         let context = ServiceDependencies()
-        guard
-            !transaction.factoryPath.contains(where: {
-                $0 == factory.type
-            })
-        else {
-            throw ModoraError.circularDependency(transaction.factoryPath + [factory.type])
+        guard !transaction.factoryPath.contains(where: { $0 == type }) else {
+            throw ModoraError.circularDependency(transaction.factoryPath + [type])
         }
-        transaction.factoryPath.append(factory.type)
-        context.lookup = {
-            try resolve($0, parent: definition.scope == .transient ? parent : definition.scope)
-        }
+        transaction.factoryPath.append(type)
+        // 瞬时依赖沿用实际持有方的边界，避免借瞬时对象把页面凭据带入共享缓存。
+        let lifetime = definition.scope == .transient ? parent : definition.scope
+        context.lookup = { try resolve($0, parent: lifetime) }
         defer {
             context.lookup = nil
             transaction.factoryPath.removeLast()
         }
-        // 瞬时依赖沿用实际持有方的边界，避免借瞬时对象把页面凭据带入共享缓存。
-        let lifetime = definition.scope == .transient ? parent : definition.scope
         if let lifetime, lifetime != .page {
-            return try ReadyInjection.buildShared { try definition.make(context) }
+            return try ServiceAccessContext.buildShared { try definition.make(context) }
         }
         // 属性初始化期间会暂时退出外层构造上下文。页面工厂必须显式恢复同一事务，
         // 否则子模型的包装器会误用默认应用根。缓存子模型仍不持有父级租约。
@@ -81,11 +77,11 @@ extension ServiceResolutionCoordinator {
 
     private func cachedValue(
         _ descriptor: ServiceDescriptor,
+        definition: ServiceEngine,
         key: ObjectIdentifier,
         parent: ServiceScope?
     ) throws -> Any {
         let factory = descriptor.factory
-        let definition = try factory.definition()
         let changes = transaction.snapshot(in: manager)
         switch definition.scope {
         case .application:
@@ -103,7 +99,7 @@ extension ServiceResolutionCoordinator {
                     defer {
                         changes.sharedDependencies = parentTrace
                     }
-                    let value = try build(factory, parent: parent)
+                    let value = try build(factory.type, definition: definition, parent: parent)
                     return (value, changes.sharedDependencies ?? SharedDependencies())
                 }
                 try entry.dependencies.validate(manager.catalog.services, service: factory.type)
@@ -118,7 +114,7 @@ extension ServiceResolutionCoordinator {
             if let value = manager.serviceContainer.scene[key] {
                 return value
             }
-            let value = try build(factory, parent: parent)
+            let value = try build(factory.type, definition: definition, parent: parent)
             manager.serviceContainer.scene[key] = value
             return value
         case .session:
@@ -128,7 +124,7 @@ extension ServiceResolutionCoordinator {
             if let value = manager.serviceContainer.session[key] {
                 return value
             }
-            let value = try build(factory, parent: parent)
+            let value = try build(factory.type, definition: definition, parent: parent)
             manager.serviceContainer.session[key] = value
             return value
         case .module:
@@ -138,7 +134,7 @@ extension ServiceResolutionCoordinator {
             if let value = manager.serviceContainer.modules[owner.id]?[key] {
                 return value
             }
-            let value = try build(factory, parent: parent)
+            let value = try build(factory.type, definition: definition, parent: parent)
             manager.serviceContainer.modules[owner.id, default: [:]][key] = value
             return value
         case .page:
@@ -159,7 +155,7 @@ extension ServiceResolutionCoordinator {
             let previousLease = services.lease
             services.lease = nil
             defer { services.lease = previousLease }
-            let value = try build(factory, parent: parent)
+            let value = try build(factory.type, definition: definition, parent: parent)
             if transaction.candidatePage === page {
                 page.values[key] = value
             } else {
@@ -167,7 +163,7 @@ extension ServiceResolutionCoordinator {
             }
             return value
         case .transient:
-            let value = try build(factory, parent: parent)
+            let value = try build(factory.type, definition: definition, parent: parent)
             try changes.sharedDependencies?.append(descriptor)
             return value
         }

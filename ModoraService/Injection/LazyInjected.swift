@@ -1,12 +1,12 @@
 import ModoraCore
 import Foundation
 
-/// 首次读取 value 或调用 get() 才向原窗口提交服务解析。多个调用者共用一次加载，失败后允许重试。
+/// 首次读取 value 才向原窗口提交服务解析。多个调用者共用一次加载，失败后允许重试。
 @propertyWrapper
 @MainActor
 public final class LazyInjected<Value> {
     private weak var bindingContext: InjectionContext?
-    private var origin: ReadyInjection?
+    private var origin: ServiceAccessContext?
     private var cached: Value?
     // 加载与缓存均在主执行器完成，避免旧编译器要求业务服务跨隔离域传递。
     private var load: (@MainActor (LazyDemand) async throws -> Value)?
@@ -22,15 +22,16 @@ public final class LazyInjected<Value> {
             context.bindNow(bind)
             return
         }
-        if let source = ReadyInjection.source, source.onDemand {
-            origin = source
-            manager = source.manager
-            load = { demand in try await source.load(type, demand: demand) }
+        // 共享工厂会屏蔽访问来源。不能再回查外层窗口，否则一个工厂内的
+        // 延迟属性会污染发起解析的页面，导致首次创建抛错、再次读取却成功。
+        guard let source = ServiceAccessContext.source else { return }
+        guard source.onDemand else {
+            if source.failure == nil { source.failure = InjectionError.notReady(type) }
             return
         }
-        if let current = ReadyInjection.current, current.failure == nil {
-            current.failure = InjectionError.notReady(Value.self)
-        }
+        origin = source
+        manager = source.manager
+        load = { demand in try await source.load(type, demand: demand) }
     }
 
     public var wrappedValue: LazyInjected<Value> {
@@ -39,7 +40,7 @@ public final class LazyInjected<Value> {
 
     public func bind(to context: InjectionContext) throws {
         if bindingContext === context, load != nil, context.lookup != nil { return }
-        // 允许旧式宿主显式绑定尚未开始请求的应用默认属性。不能搬迁正在等待的请求。
+        // 允许宿主显式绑定尚未开始请求的应用默认属性。不能搬迁正在等待的请求。
         if let origin, origin.permitsExplicitBinding(to: context), pending == nil {
             self.origin = nil
             load = nil
@@ -114,13 +115,13 @@ public final class LazyInjected<Value> {
         continuation.resume(throwing: CancellationError())
     }
 
-    /// 与旧 get() 共享加载任务、取消、失败重试及缓存。属性访问不会隐式创建额外任务。
+    /// 同一属性的并发读取共用一次加载。单个等待者取消只撤销自身，
+    /// 最后一个等待者离开才取消事务。失败不写入缓存，后续读取可以重试。
     public var value: Value {
-        get async throws { try await resolve() }
+        get async throws {
+            try await resolve()
+        }
     }
-
-    /// 保留现有调用方式。不要将当前请求的取消传播给仍有其他等待者的共享加载。
-    public func get() async throws -> Value { try await value }
 
     private func resolve() async throws -> Value {
         try origin?.authorize(Value.self)

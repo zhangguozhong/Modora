@@ -18,7 +18,6 @@ private struct ExecuteRequest: ActionRoute {
     let receiver: @MainActor () -> Void
 }
 
-@Injectable
 @MainActor
 private final class CardResult: NSObject {
     @Injected
@@ -100,7 +99,7 @@ final class RouteResolutionTests: XCTestCase {
         router.open(EmptyRequest())
         await m.waitUntilIdle()
         XCTAssertEqual(m.currentPage as? String, "empty")
-        _ = try await second.later.get()
+        _ = try await second.later.value
         first = nil
         for _ in 0..<20 where old != nil {
             await Task.yield()

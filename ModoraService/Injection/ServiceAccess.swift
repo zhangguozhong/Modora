@@ -8,35 +8,55 @@ extension ModoraManager {
         try Task.checkCancellation()
         try validateServiceGraph()
         guard acceptsInput, !isDisconnected,
-            ReadyInjection.application?.manager == nil
-                || ReadyInjection.application?.manager === self
+            ServiceAccessContext.application?.manager == nil
+                || ServiceAccessContext.application?.manager === self
         else { throw ModoraError.injectionEnded }
-        if ReadyInjection.application?.manager === self { return }
-        ReadyInjection.application = ReadyInjection(self, access: .application)
+        if ServiceAccessContext.application?.manager === self { return }
+        ServiceAccessContext.application = ServiceAccessContext(self, access: .application)
     }
 
     /// 只撤销本管理器签发的读取权限。旧属性不会自动跟随新安装的应用根。
     public func removeApplicationServices() {
         // 失败事务、旧会话和已卸载模块派生的任务不能撤销后来安装的根。
         // 不检查当前窗口的连接状态，保留宿主在断开后主动清理的能力。
-        guard acceptsInput, !Task.isCancelled, ReadyInjection.application?.manager === self else {
+        guard acceptsInput, !Task.isCancelled, ServiceAccessContext.application?.manager === self
+        else {
             return
         }
-        ReadyInjection.application = nil
+        ServiceAccessContext.application = nil
     }
 
     /// 宿主在真实窗口的同步事件或根视图构造时调用。业务对象仍然使用普通初始化器。
     /// 仅保存弱管理器和当前会话代次，不继承到派生任务，退出闭包即恢复外层来源。
     public func withServiceScope<T>(_ body: () throws -> T) throws -> T {
+        try withWindowContext(.window, body)
+    }
+
+    /// 仅允许使用已经提交的独立服务缓存。入口要求窗口空闲，闭包返回前统一检查
+    /// 包装器登记的错误。未预热的服务或延迟属性会拒绝本次交付，不隐式创建服务。
+    public func withReadyInjection<T>(_ build: () throws -> T) throws -> T {
+        guard scheduler.permitsCacheRead, currentOperation == nil else {
+            throw ModoraError.injectionEnded
+        }
+        return try withWindowContext(.ready, build)
+    }
+
+    /// 同步嵌套时恢复外层窗口。即使构造闭包先保存对象再抛错，失效的凭据也不能
+    /// 再读取缓存。应用级来源单独安装，不进入这条临时窗口路径。
+    private func withWindowContext<T>(
+        _ access: ServiceAccessContext.Access,
+        _ body: () throws -> T
+    ) throws -> T {
         guard acceptsInput, !isDisconnected, InjectionContext.constructingContext == nil else {
             throw ModoraError.injectionEnded
         }
-        let previous = ReadyInjection.current
-        let source = ReadyInjection(self, access: .window)
-        ReadyInjection.current = source
-        defer { ReadyInjection.current = previous }
+        let previous = ServiceAccessContext.current
+        let source = ServiceAccessContext(self, access: access)
+        ServiceAccessContext.current = source
+        defer { ServiceAccessContext.current = previous }
         do {
             let result = try body()
+            if let failure = source.failure { throw failure }
             guard source.generation == contextGeneration, acceptsInput, !isDisconnected else {
                 throw ModoraError.injectionEnded
             }
@@ -103,9 +123,10 @@ extension ModoraManager {
     }
 }
 
-extension ReadyInjection {
+extension ServiceAccessContext {
     /// 来源在构造时固定，工厂在首次读取时执行。访问前后都核对有效性，防止失效后交付。
-    func authorize<T>(_ type: T.Type) throws {
+    @discardableResult
+    func authorize<T>(_ type: T.Type) throws -> ModoraManager {
         if let failure { throw failure }
         guard let manager, manager.acceptsInput, !manager.isDisconnected else {
             throw ModoraError.injectionEnded
@@ -117,11 +138,13 @@ extension ReadyInjection {
                 Self.permitsRead(from: manager)
             else { throw ModoraError.injectionEnded }
         }
+        // 预热模式由 resolve 校验登记时的工厂身份，不允许在这里创建服务。
+        guard onDemand else { return manager }
         let key = ObjectIdentifier(type)
         guard !manager.catalog.services.conflicts.contains(key) else {
             throw ModoraError.duplicateService(type)
         }
-        guard let entry = manager.catalog.services.entries[key] else { return }
+        guard let entry = manager.catalog.services.entries[key] else { return manager }
         guard case .factory(let descriptor) = entry, descriptor.module == nil else {
             throw InjectionError.notReady(type)
         }
@@ -130,12 +153,12 @@ extension ReadyInjection {
         else {
             throw InjectionError.notReady(type)
         }
+        return manager
     }
 
     func load<T>(_ type: T.Type, demand: LazyDemand) async throws -> T {
         try Task.checkCancellation()
-        try authorize(type)
-        guard let manager else { throw ModoraError.injectionEnded }
+        let manager = try authorize(type)
         let value = try await manager.serviceRequest(
             type,
             page: nil,

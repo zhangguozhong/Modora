@@ -57,7 +57,6 @@ private enum ClockRoutes {
     }
 }
 
-@Injectable
 @MainActor
 private struct ClockOutput {
     @Injected

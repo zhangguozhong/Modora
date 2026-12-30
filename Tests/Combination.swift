@@ -166,8 +166,8 @@ struct Client {
         precondition(original === same)
         let direct = try manager.withServiceScope { ClientModel() }
         let loaded = try await direct.deferred.value
-        let legacy = try await direct.deferred.get()
-        precondition(direct.service === original && loaded === original && legacy === original)
+        let cached = try await direct.deferred.value
+        precondition(direct.service === original && loaded === original && cached === original)
         let scoped = try await manager.make { ClientModel() }
         precondition(scoped.isValid && scoped.value.service === original)
         #endif

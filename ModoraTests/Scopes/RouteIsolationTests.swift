@@ -9,11 +9,15 @@ import Combine
 private final class Token: NSObject, RouteScopeObject {}
 private final class SceneValue {}
 private final class SharedRoot: NSObject, RouteScopeObject {}
-@Injectable
 @MainActor
-private final class CachedChild {
+private final class CachedChild: ServiceInjectable {
     @Injected
     var value: SceneValue
+
+    // 已缓存的子对象由页面持有。手写钩子不得让包装器反向持有页面租约。
+    func modoraInject(_ context: InjectionContext) throws {
+        try _value.bind(to: context)
+    }
 }
 private struct NestedRequest: TypedRoute {
     typealias Output = Token
@@ -71,7 +75,6 @@ private final class Backend: BizModule, Client {
     }
 }
 
-@Injectable
 @MainActor
 private final class Component: NSObject, RouteScopeObject {
     @Injected
@@ -146,7 +149,7 @@ final class RouteIsolationTests: XCTestCase {
             m.connect(SceneContext())
             let cold = try await m.resolve(GetCard())
             let warm = try await m.resolve(GetCard())
-            let previous = try await warm.later.get()
+            let previous = try await warm.later.value
             if !direct {
                 m.disconnect()
                 await m.waitUntilIdle()
@@ -154,12 +157,12 @@ final class RouteIsolationTests: XCTestCase {
             }
             m.connect(SceneContext())
             let fresh = try await m.resolve(GetCard())
-            let value = try await fresh.later.get()
+            let value = try await fresh.later.value
             XCTAssertFalse(value === previous)
             for old in [cold, warm] {
                 XCTAssertThrowsError(try old.$api.value())
                 do {
-                    _ = try await old.later.get()
+                    _ = try await old.later.value
                     XCTFail("旧窗口依赖必须失效")
                 } catch ModoraError.injectionEnded {}
             }

@@ -19,6 +19,32 @@ modora_build_modules "$tmp" static "${flags[@]}"
     -load-plugin-library "$tmp/libModoraMacros.dylib" -module-name ModoraDeepLink \
     -emit-module -emit-module-path "$tmp/ModoraDeepLink.swiftmodule" -emit-library -static \
     ModoraDeepLink/*.swift -o "$tmp/libModoraDeepLink.a"
+# 使用外部模块验证迁移边界。每项单独编译并核对对应诊断，避免插件加载或导入失败造成误通过。
+reject_client() {
+    local pattern=$1
+    cat > "$tmp/Retired.swift"
+    if "$compiler" "${flags[@]}" -I "$tmp" -parse-as-library -typecheck \
+        -load-plugin-library "$tmp/libModoraMacros.dylib" "$tmp/Retired.swift" > "$tmp/retired.log" 2>&1; then
+        echo "旧入口仍可编译：$pattern" >&2
+        exit 1
+    fi
+    grep -E "error: .*$pattern" "$tmp/retired.log" || { cat "$tmp/retired.log"; exit 1; }
+}
+reject_client 'Injectable' <<'SWIFT'
+import ModoraService
+@Injectable @MainActor final class Model {}
+SWIFT
+reject_client 'get' <<'SWIFT'
+import ModoraService
+@MainActor func read(_ property: LazyInjected<Int>) async throws -> Int {
+    try await property.get()
+}
+SWIFT
+reject_client 'ServiceInjectable' <<'SWIFT'
+import ModoraService
+@MainActor final class EmptyHook: ServiceInjectable {}
+SWIFT
+
 modes=(5)
 if (( ${v%%.*} >= 6 )); then modes+=(6); fi
 for mode in "${modes[@]}"; do

@@ -1,44 +1,25 @@
 import Foundation
 
-/// 旧手写注入入口。新对象直接使用三个属性包装器。
-/// 由宿主自行构造的对象也可以在模块的 inject 或路由方法中调用 context.bind。
+/// 仅用于需要显式绑定的预建对象或自定义注入钩子。普通对象由包装器在初始化时自行接入。
+/// 每个实现必须明确绑定自己负责的属性。一次事务可能构造多个对象，其他对象成功解析
+/// 服务不能证明当前实例已绑定。钩子应传播绑定错误，让外层事务撤销已完成的工作。
 @MainActor
 public protocol ServiceInjectable {
     func modoraInject(_ context: InjectionContext) throws
 }
 
-/// 旧标记没有可用的成员绑定实现时，显式绑定必须立即报告，不能假装成功。
-public enum LegacyBindingError: Error {
-    case requiresManualBinding
-}
-public extension ServiceInjectable {
-    func modoraInject(_ context: InjectionContext) throws {
-        // context.bind(Model()) 的构造发生在路由闭包中，包装器已经接入当前事务。
-        guard context.acceptsLegacyMarker else { throw LegacyBindingError.requiresManualBinding }
-        if Swift.type(of: self as Any) is AnyClass {
-            guard context.recipient === self as AnyObject else {
-                throw LegacyBindingError.requiresManualBinding
-            }
-        } else if context.recipient != nil {
-            throw LegacyBindingError.requiresManualBinding
-        }
-    }
-}
-
 public extension InjectionContext {
     @discardableResult
     func bind<T: ServiceInjectable>(_ value: T) throws -> T {
-        // 手写钩子中的嵌套 bind 必须独立验证，不能借用父对象的自动绑定许可。
-        let inline = Self.constructingContext === self && recipient == nil && !acceptsLegacyMarker
-        try invokeHook(value, constructed: inline)
+        try invokeHook(value)
         return value
     }
 }
 
 extension InjectionContext {
-    /// 只有当前构造事务确实绑定过包装器，默认的兼容实现才能直接返回。
-    /// 业务钩子抛出的错误一律交由事务回滚，包括它内部调用旧接口时抛出的错误。
-    private func invokeHook<T: ServiceInjectable>(_ object: T, constructed: Bool) throws {
+    /// 按实例去重，不能用事务级状态推断任意返回对象已经绑定。
+    /// 业务钩子抛出的错误一律交由事务回滚，包括嵌套绑定子对象时抛出的错误。
+    private func invokeHook<T: ServiceInjectable>(_ object: T) throws {
         guard lookup != nil else { throw ModoraError.injectionEnded }
         let reference = Swift.type(of: object as Any) is AnyClass ? object as AnyObject : nil
         if let reference {
@@ -50,9 +31,6 @@ extension InjectionContext {
         defer {
             if let reference { bindingPath.remove(ObjectIdentifier(reference)) }
         }
-        let previous = acceptsLegacyMarker
-        acceptsLegacyMarker = constructed && constructedBindings
-        defer { acceptsLegacyMarker = previous }
         try withRecipient(object) { try object.modoraInject(self) }
         if let reference {
             if boundRecipients == nil {
@@ -69,7 +47,7 @@ extension InjectionContext {
             try ScopeLease.checkOwner(root, lease: lease, manager: manager)
         }
         if let object = value as? any ServiceInjectable {
-            try invokeHook(object, constructed: true)
+            try invokeHook(object)
         }
     }
 

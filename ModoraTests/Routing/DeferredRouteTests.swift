@@ -15,7 +15,6 @@ private struct LazyRoutes {
     }
 }
 
-@Injectable
 @MainActor
 private final class LazyPage {
     @LazyInjected(SourceAPI.self)
@@ -41,7 +40,7 @@ final class DeferredRouteTests: XCTestCase {
         await manager.waitUntilIdle()
         let page = try XCTUnwrap(manager.currentPage as? LazyPage)
         XCTAssertNil(manager.instances[source.id])
-        let service = try await page.api.get()
+        let service = try await page.api.value
         XCTAssertTrue(service.prepared)
         manager.unload(source)
         await manager.waitUntilIdle()
@@ -62,7 +61,7 @@ final class DeferredRouteTests: XCTestCase {
         let page = try XCTUnwrap(manager.currentPage as? LazyPage)
         for _ in 0..<2 {
             do {
-                _ = try await page.api.get()
+                _ = try await page.api.value
                 XCTFail("错误实现不应通过协议校验")
             } catch ModoraError.invalidService {}
             XCTAssertNil(manager.instances[ObjectIdentifier(IncorrectProvider.self)])

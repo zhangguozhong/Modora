@@ -33,8 +33,16 @@ parser.add_argument("root", type=Path)
 parser.add_argument("source", type=Path)
 parser.add_argument("baseline", type=Path)
 parser.add_argument("--write", action="store_true")
+parser.add_argument("--migration", type=Path)
 args = parser.parse_args()
 items = inventory(args.root, args.source)
+if args.migration:
+    # 只对旧版临时清单应用迁移规则，当前版本的冻结清单不能跳过检查。
+    if not args.write:
+        parser.error("迁移仅用于生成上一版本的对照清单")
+    rules = json.loads(args.migration.read_text())
+    items = {line for line in items if line.split(" | ")[1] not in
+             rules.get(line.split(" | ")[0], {}).get("removed", [])}
 if args.write:
     args.baseline.write_text("".join(line + "\n" for line in sorted(items)))
 else:

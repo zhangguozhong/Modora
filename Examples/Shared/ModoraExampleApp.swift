@@ -21,7 +21,7 @@ final class GreetingSession {
     let title = "窗口会话已就绪"
 }
 
-/// 普通 SwiftUI 子视图无需 @Injectable。每个窗口首次挂载时由构建闭包创建全新的卡片，
+/// 普通 SwiftUI 子视图直接使用注入属性。每个窗口首次挂载时由构建闭包创建全新的卡片，
 /// 直接存储的包装器会在首次求值 body 之前完成绑定。
 @MainActor
 private struct SessionCard: View {

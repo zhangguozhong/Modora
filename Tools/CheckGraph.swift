@@ -145,7 +145,7 @@ var links = [String: String]()
 for file in CommandLine.arguments.dropFirst() {
     let tree = try activeSource(String(contentsOfFile: file, encoding: .utf8))
     for statement in tree.statements {
-        // 路由提供者可以是结构体或枚举，每组只有一个注册锚点。普通页面的 @Injectable 不生成锚点。
+        // 路由提供者可以是结构体或枚举，每组只有一个注册锚点。普通页面无需注册锚点。
         let record = statement.item.as(ClassDeclSyntax.self)
         let group = statement.item.as(StructDeclSyntax.self)
         let enumeration = statement.item.as(EnumDeclSyntax.self)

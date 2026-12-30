@@ -4,18 +4,18 @@ import ModoraCore
 /// 普通对象的服务来源。在主执行器同步构造时固定管理器，不向派生任务转发窗口身份。
 /// 属性保存弱窗口凭据，不保存服务、事务、页面或整个管理器。
 @MainActor
-final class ReadyInjection {
-    static var current: ReadyInjection?
+final class ServiceAccessContext {
+    static var current: ServiceAccessContext?
     weak var manager: ModoraManager?
     let generation: UUID
 
     enum Access { case ready, application, window }
-    static var application: ReadyInjection?
+    static var application: ServiceAccessContext?
     private static var insideSharedFactory = false
     private var initializedWrapper = false
     // 只在同步窗口闭包中记录本次读取过的应用服务身份，避免每次交付都扫描全部缓存。
     private var sharedResults = Set<ObjectIdentifier>()
-    static var source: ReadyInjection? {
+    static var source: ServiceAccessContext? {
         guard !insideSharedFactory else { return nil }
         current?.initializedWrapper = true
         return current ?? application
@@ -46,7 +46,7 @@ final class ReadyInjection {
     let access: Access
     var onDemand: Bool { access != .ready }
 
-    init(_ manager: ModoraManager, access: Access = .ready) {
+    init(_ manager: ModoraManager, access: Access) {
         self.access = access
         self.manager = manager
         generation = manager.contextGeneration
@@ -85,17 +85,10 @@ final class ReadyInjection {
     }
 
     func resolve<T>(_ type: T.Type, optional: Bool = false) throws -> T? {
-        guard let manager,
-            access == .application
-                || (manager.contextGeneration == generation && Self.permitsRead(from: manager)),
-            manager.acceptsInput,
-            !manager.isDisconnected
-        else { throw ModoraError.injectionEnded }
-        if let failure { throw failure }
+        let manager = try authorize(type)
         let key = ObjectIdentifier(type)
         let value: T?
         if onDemand {
-            try authorize(type)
             value = try manager.resolveOnDemand(type, optional: optional) {
                 try self.authorize(type)
             }
@@ -113,36 +106,6 @@ final class ReadyInjection {
         {
             sharedResults.insert(ObjectIdentifier(value as AnyObject))
         }
-        return value
-    }
-}
-
-public extension ModoraManager {
-    /// 显式指定本次构造使用的默认窗口。不会替换进程级容器，也不会传播到派生任务。
-    /// 仅支持已经通过 service 或其他事务准备好的独立缓存。页面作用域、延迟服务、
-    /// 模块提供者和需要等待的依赖请使用 make，让它们参与完整的事务。
-    func withReadyInjection<T>(_ build: () throws -> T) throws -> T {
-        guard InjectionContext.constructingContext == nil, acceptsInput, !isDisconnected,
-            scheduler.permitsCacheRead, currentOperation == nil
-        else {
-            throw ModoraError.injectionEnded
-        }
-        let environment = ReadyInjection(self)
-        let previous = ReadyInjection.current
-        ReadyInjection.current = environment
-        defer { ReadyInjection.current = previous }
-        var delivered = false
-        defer {
-            // 构造抛错时，即便调用方提前保存了某个对象，也不能继续使用这批凭据。
-            if !delivered { environment.failure = ModoraError.injectionEnded }
-        }
-        let value = try build()
-        if let failure = environment.failure { throw failure }
-        guard contextGeneration == environment.generation, acceptsInput else {
-            throw ModoraError.injectionEnded
-        }
-        try environment.recordRoot(value, in: self)
-        delivered = true
         return value
     }
 }

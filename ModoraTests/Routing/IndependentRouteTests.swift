@@ -76,15 +76,15 @@ final class IndependentRouteTests: XCTestCase {
         await manager.waitUntilIdle()
         let page = try XCTUnwrap(manager.currentPage as? DetailPage)
         let task = Task { @MainActor in
-            try await page.model.later.get()
+            try await page.model.later.value
         }
-        let value = try await page.model.later.get()
+        let value = try await page.model.later.value
         let other = try await task.value
         XCTAssertTrue(value === other)
         manager.resetSession()
         await manager.waitUntilIdle()
         do {
-            _ = try await page.model.later.get()
+            _ = try await page.model.later.value
             XCTFail("失效页面不能再读取服务")
         } catch ModoraError.injectionEnded {}
     }
