@@ -147,3 +147,18 @@ extension Navigation {
         }
     }
 }
+
+extension Navigation {
+    @MainActor
+    func testSharedLogin() {
+        let app = XCUIApplication()
+        app.launch()
+        let example = app.buttons["共享登录示例"]
+        XCTAssertTrue(example.waitForExistence(timeout: 8))
+        example.tap()
+        let login = app.buttons["模拟登录成功"]
+        XCTAssertTrue(login.waitForExistence(timeout: 6))
+        login.tap()
+        XCTAssertTrue(app.staticTexts["登录 1 次，成功 2 项"].waitForExistence(timeout: 6))
+    }
+}

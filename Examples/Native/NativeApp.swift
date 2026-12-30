@@ -48,6 +48,53 @@ protocol CardDisplaying: UIViewContract {
 struct ShowWelcome: TypedRoute {
     typealias Output = any WelcomeDisplaying
 }
+/// 仅会员入口需要登录。独立获取卡片、普通欢迎页和操作不受影响。
+struct ShowMember: ModuleRoute { let title: String }
+
+@MainActor
+private final class MemberAccess: RouteInterceptor {
+    let login = RouteRequirement("member")
+    var authenticated = false
+    var attempts = 0
+    func intercept(_ context: RouteInterceptionContext) async throws -> RouteDecision {
+        guard context.route is ShowMember, !authenticated else { return .allow }
+        return .suspend(login)
+    }
+
+    /// 当前窗口负责展示。任务取消时 AsyncStream 结束迭代，只关闭本次创建的弹窗。
+    func signIn(from navigation: UINavigationController) async throws -> Bool {
+        guard navigation.presentedViewController == nil else { return false }
+        attempts += 1
+        let alert = UIAlertController(
+            title: "共享登录",
+            message: "登录后依次打开两个会员页面",
+            preferredStyle: .alert
+        )
+        let answers = AsyncStream<Bool> { response in
+            alert.addAction(
+                UIAlertAction(title: "登录", style: .default) { _ in
+                    response.yield(true)
+                    response.finish()
+                }
+            )
+            alert.addAction(
+                UIAlertAction(title: "取消", style: .cancel) { _ in
+                    response.yield(false)
+                    response.finish()
+                }
+            )
+        }
+        navigation.present(alert, animated: true)
+        defer { if alert.presentingViewController != nil { alert.dismiss(animated: false) } }
+        for await approved in answers {
+            try Task.checkCancellation()
+            if approved { authenticated = true }
+            return approved
+        }
+        throw CancellationError()
+    }
+}
+
 struct MakeCard: TypedRoute {
     typealias Output = any CardDisplaying
 }
@@ -81,6 +128,13 @@ enum WelcomeRoutes {
     @Route
     static func card(_ request: MakeCard, context: RouteContext) throws -> WelcomeCard {
         try context.resolve(WelcomeCard.self)
+    }
+
+    @Route
+    static func member(_ request: ShowMember) -> WelcomeController {
+        let page = WelcomeController()
+        page.title = request.title
+        return page
     }
 
     @Route
@@ -178,9 +232,11 @@ private final class WindowNavigator: ModuleNavigator {
         }
         // 示例中打开、卸载按钮属于宿主，业务页面不需要依赖窗口或管理器。
         previous.navigationItem.leftBarButtonItem = nil
-        previous.navigationItem.rightBarButtonItem = nil
+        previous.navigationItem.rightBarButtonItems = nil
         replacement.navigationItem.leftBarButtonItem = unloadButton
-        replacement.navigationItem.rightBarButtonItem = openButton
+        replacement.navigationItem.rightBarButtonItems = [openButton, memberButton].compactMap {
+            $0
+        }
         stack[index] = replacement
         navigation.setViewControllers(stack, animated: false)
         displayed = next
@@ -188,6 +244,7 @@ private final class WindowNavigator: ModuleNavigator {
 
     var unloadButton: UIBarButtonItem?
     var openButton: UIBarButtonItem?
+    var memberButton: UIBarButtonItem?
 }
 
 @MainActor
@@ -265,6 +322,25 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         navigator?.navigation = navigation
         navigator?.unloadButton = host.navigationItem.leftBarButtonItem
         navigator?.openButton = host.navigationItem.rightBarButtonItem
+        let memberButton = UIBarButtonItem(
+            title: "会员",
+            style: .plain,
+            target: self,
+            action: #selector(openMembers)
+        )
+        navigator?.memberButton = memberButton
+        host.navigationItem.rightBarButtonItems = [
+            host.navigationItem.rightBarButtonItem, memberButton
+        ].compactMap { $0 }
+        let access = MemberAccess()
+        var options = RouteReviewOptions()
+        options.order = .submissionOrder
+        options.requirementRecovery = .waitUntilActive
+        options.coordinate(access.login) { [weak navigation] in
+            guard let navigation else { throw CancellationError() }
+            return try await access.signIn(from: navigation)
+        }
+        modora.setRouteInterceptors([access], options: options)
         window.rootViewController = navigation
         self.window = window
         window.makeKeyAndVisible()
@@ -324,6 +400,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             )
             FileHandle.standardOutput.write(Data("PASS: Modora Swift 5 UIKit\n".utf8))
         }
+    }
+
+    /// 两个独立导航共享本窗口的登录界面。再次进入时审核器直接读取最新会话。
+    @objc
+    private func openMembers() {
+        modora.open(ShowMember(title: "会员资料"))
+        modora.open(ShowMember(title: "会员权益"))
     }
 
     @objc

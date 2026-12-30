@@ -1,4 +1,4 @@
-# Modora 1.2.1 内部结构
+# Modora 1.3.0 内部结构
 
 每个窗口创建一个 `ModoraManager`。同一个宿主应用的窗口可以共享 `ApplicationContext`，窗口的实例表、命令队列、导航历史和作用域索引分别创建。同一个窗口的模块、路由和服务使用同一份管理器状态。
 
@@ -165,7 +165,7 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 1. [链接宏](../ModoraMacros/Implementation/DeepLink/DeepLinkMacro.swift) 在编译时生成带类型的直接调用。函数标记不生成注册项，提供者或独立结构体各占一个注册项。静态工具可以检查跨文件的字面量模板冲突。手写映射、跨二进制组合和来源过滤后的最终冲突由解析器检查。
 2. [解析器](../ModoraDeepLink/DeepLinkResolver.swift) 保留旧白名单语义。先检查来源和输入预算，再按固定路径索引或段数选择候选，最后对原始分隔符切分、解码、去重和类型转换。解析器标识随请求传递，不保存原始 URL。宿主按权限域复用解析器。
 3. [命令调度器](../ModoraCore/Infrastructure/Scheduling/CommandScheduler.swift) 在 start 之前调用可选的审核契约。队列、审核与激活等待复用同一个 ScheduledRequest。暂停和审核不持有事务，不预建页面。取消先移除队列或审核记录，再唤醒原始等待者。单调总截止时间不因恢复而变化。
-4. [Router 审核器](../ModoraRouter/Routing/RouteInterception.swift) 保留来源、窗口代次和涉及的模块标识。批准后回到窗口队列，再检查有效性。注销、策略更换和相关卸载撤销旧请求。恢复凭证只弱引用审核器。任务取消为协作式，不能强行停止已经脱离任务上下文的业务代码。
+4. [Router 审核器](../ModoraRouter/Interception/RoutePolicy.swift) 保留来源、窗口代次和涉及的模块标识。批准后回到窗口队列，再检查有效性。注销、策略更换和相关卸载撤销旧请求。恢复凭证只弱引用审核器。任务取消为协作式，不能强行停止已经脱离任务上下文的业务代码。
 5. [永久回归](../ModoraTests/Routing/LinkFlowTests.swift) 覆盖旧接口共存、权限、超时和取消。[压力探针](../Tests/ReviewStress.swift) 轮换窗口，对撤销、重置、恢复后的载荷做弱引用检查。公开的审核事件仅包含请求标识、来源种类和状态。
 
 ## 并发审核与可观测性
@@ -173,3 +173,21 @@ SwiftPM 使用可执行宏插件，Pod 与独立 Demo 使用宿主动态库。�
 - 调度器在首次提交分配窗口内序号。审核器只为尚未进入事务的普通展示排序。默认按审核完成顺序回队。按提交顺序时，取消、拒绝、暂停或放行队首都会推进后继，独立取值和操作仍可执行。仅最新模式不会撤销已进入事务的请求。
 - 审核计时从进入审核开始，在转为暂停或回队时累加。恢复、重定向和前后台切换共享同一时钟。排队、审核、暂停、激活及交付等待、执行五段不重叠。错误类别不包含原始错误描述。
 - CI 沿用两套 macOS 运行环境。在每套已安装的适用 Xcode 上用其自带编译器实际编译并运行链接及审核客户端。没有安装的编译器版本不纳入通过统计。独立 UIKit 测试宿主与 SwiftUI Demo 均通过系统 URL 接口验证冷启动与热启动。
+
+## 可选的共享条件处理
+
+[RequirementCoordinator](../ModoraRouter/Requirements/RequirementCoordinator.swift) 由每个路由审核器按需持有。业务通过 `RouteReviewOptions.coordinate(_:perform:)` 注册需要共享的条件，未配置时继续走原有单凭证路径。窗口内按条件、外部解析器身份和来源页面令牌分组。清理会话时原有请求全部撤销，旧任务即使忽略取消，也不能凭相同的分组键唤醒新请求。
+
+组内只存放请求 ID 和任务。等待期间不创建导航事务，也不占用命令队列。单项取消、超时和卸载都从原结算回调移除对应 ID。最后一项退出时先解除分组，再发出协作取消。宿主不能依赖任务被强行终止，必须验证会话归属后再更新权限。处理任务数使用窗口配置作为独立上限。
+
+正常完成时先移除分组，再按提交顺序逐项检查期限并唤醒。成功意味着可以再次审核，只有审核通过的请求才能进入事务。重复条件在同一次请求内拒绝。已有 latestOnly 策略仍优先处理过时的普通导航。共享条件不会改变 resolve 和 perform 的返回类型或允许它们暂停。
+
+[共享条件测试](../ModoraTests/Routing/SharedRequirementTests.swift) 覆盖独立取消、重试、授权复核、窗口隔离、来源隔离和迟到结果。[压力探针](../Tests/ReviewStress.swift) 按批次检查任务次数、每个请求的终态和载荷释放。
+
+### 窗口与审核策略的生命周期
+
+- [窗口状态](../ModoraRouter/Interception/WindowRoutingState.swift) 随管理器存在，普通导航合并池、审核额度和共享任务额度相互独立。旧任务只保留额度对象，退出时归还。替换策略不会复用旧的等待成员或重置额度。
+- [决策处理](../ModoraRouter/Interception/ReviewDecision.swift) 在同源共享任务成功时接收本轮审核的条件变化标记。标记仅作用于尚在执行的检查，下一轮清空，无需保存长期账户信息。旧结果再次要求该条件时重新检查，重复要求已完成条件时优先返回拒绝。
+- [恢复逻辑](../ModoraRouter/Requirements/RequirementRecovery.swift) 在处理成功和回队消费时分别检查窗口。可选的独立等待使用原请求记录激活耗时和预算，不占用普通导航等待位。Core 在窗口激活后通知审核器，Router 负责复审、顺序与错误交付。窗口从未绑定场景时沿用普通 Swift 调用方式。
+- [排序逻辑](../ModoraRouter/Interception/ReviewScheduling.swift) 排除暂停和等待激活的请求。进入事务前仍经过原有调度器，事务失败只回滚该命令创建的资源。共享处理不持有跨请求事务。
+- [测试工具](../ModoraTesting/RequirementTestGate.swift) 通过可取消的等待和启动通知控制时序，独立于 Router。共享诊断事件使用分组 ID，路由事件使用请求 ID，二者都不携带原始业务参数。

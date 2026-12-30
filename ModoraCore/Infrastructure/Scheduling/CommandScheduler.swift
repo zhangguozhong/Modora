@@ -8,6 +8,10 @@ package protocol CommandReview: AnyObject {
         command: OperationCommand,
         resume: @escaping @MainActor (OperationCommand) -> Void
     ) -> Bool
+    /// 窗口完成激活后，通知可选审核器继续尚未进入事务的命令。
+    func didActivate()
+    /// 失活意图立即生效，即使队列正在等待上一条异步命令。
+    func willDeactivate()
     func waitForChecks() async -> Bool
     func invalidate(_ victims: Set<ModuleDescriptor.ID>?)
 }

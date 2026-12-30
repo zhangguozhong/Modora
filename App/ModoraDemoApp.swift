@@ -48,6 +48,8 @@ private struct DemoRoot: View {
     private var modora = ModoraManager(configuration: .init(navigationTiming: .whenActive))
     @State
     private var waitingForCleanup = false
+    @State
+    private var showSharedLogin = false
     // SwiftUI 每次计算 body 都可能重建视图值，解析表只在本窗口收到第一个链接时创建。
     @State
     private var linkResolver: DeepLinkResolver?
@@ -83,6 +85,7 @@ private struct DemoRoot: View {
                         modora.resetSession()
                         modora.startSession()
                     }
+                    Button("共享登录示例") { showSharedLogin = true }
                     Button("模拟内存警告") {
                         modora.applicationContext.memoryWarning()
                     }
@@ -115,6 +118,7 @@ private struct DemoRoot: View {
             }
         }.navigationViewStyle(.stack)
             .modoraLifecycle(modora)
+            .sheet(isPresented: $showSharedLogin) { SharedLoginExample() }
             .onOpenURL { url in
                 // 每个窗口独立接收系统交给它的链接，允许来源由宿主 Info.plist 注入。
                 guard

@@ -37,20 +37,20 @@ public protocol CoalescingRoute: ModuleRoute {
 }
 
 @MainActor
-private final class NavigationPool {
+final class NavigationPool {
     struct Key: Hashable {
         let generation: UUID
         let type: ObjectIdentifier
         let value: AnyHashable
     }
-    final class Group {
+    private final class Group {
         var replies: [UUID: Reply<UUID>] = [:]
         var stop: (@MainActor () -> Void)?
     }
-    var groups: [Key: Group] = [:]
+    private var groups: [Key: Group] = [:]
 
     /// 合并窗口止于执行前。一个订阅者取消只移除自己的等待，最后一个取消才撤销底层请求。
-    func join(
+    fileprivate func join(
         _ route: any CoalescingRoute,
         _ manager: ModoraManager,
         _ reply: Reply<UUID>
@@ -110,8 +110,7 @@ public final class NavigationRequest {
             !(route is any ResultRoute), !(route is any ActionRoute),
             let item = route as? any CoalescingRoute
         {
-            let pool = manager.sharedNavigation as? NavigationPool ?? NavigationPool()
-            manager.sharedNavigation = pool
+            let pool = WindowRoutingState.shared(in: manager).navigation
             stop = pool.join(item, manager, reply)
             return
         }

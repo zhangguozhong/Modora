@@ -38,6 +38,7 @@ extension ModoraManager {
             return
         }
         lifecycle.requestedPhase = state
+        if !state.isActive && state != .unattached { commandReview?.willDeactivate() }
         // 异步准备会让出主执行器。先撤销尚未提交的展示，不能等待排在其后的阶段命令。
         if !permitsNavigation(lifecycle.requested, state), let transaction = currentOperation,
             case .present = transaction.intent, !transaction.hasCommittedPresentation
@@ -156,6 +157,7 @@ extension ModoraManager {
                         scheduler.resumeNavigation(pending, source: pendingSource, request: request)
                         pendingNavigation = nil
                     }
+                    if canNavigate { commandReview?.didActivate() }
                 }
             }
         }

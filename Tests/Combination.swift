@@ -133,8 +133,17 @@ struct Client {
         }
         _ = try await manager.open(URL(string: "https://example.org/external/7")!, using: links)
         precondition(access.ready)
+        access.ready = false
+        options.coordinate(RouteRequirement("login")) {
+            await Task.yield()
+            access.ready = true
+            return true
+        }
+        manager.setRouteInterceptors([access], options: options)
+        _ = try await manager.open(URL(string: "https://example.org/external?id=7")!, using: links)
+        precondition(access.ready)
         manager.setRouteInterceptors([])
-        print("PASS: DeepLink + async review")
+        print("PASS: DeepLink + async review + coordinated login")
         precondition(manager.currentPage as? Int == 7)
         for path in ["/external?id=8", "/external-direct?value=8"] {
             _ = try await manager.open(URL(string: "https://example.org" + path)!, using: links)

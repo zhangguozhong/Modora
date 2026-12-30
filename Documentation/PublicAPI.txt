@@ -535,6 +535,24 @@ ModoraRouter | NavigationRequest | @MainActor final class NavigationRequest
 ModoraRouter | NavigationRequest.cancel() | @MainActor func cancel()
 ModoraRouter | NavigationRequest.isFinished | @MainActor var isFinished: Bool { get }
 ModoraRouter | NavigationRequest.value() | @MainActor func value() async throws -> UUID
+ModoraRouter | RequirementEvent | struct RequirementEvent
+ModoraRouter | RequirementEvent.State | enum State
+ModoraRouter | RequirementEvent.State.cancelled | case cancelled
+ModoraRouter | RequirementEvent.State.completed | case completed
+ModoraRouter | RequirementEvent.State.denied | case denied
+ModoraRouter | RequirementEvent.State.failed | case failed
+ModoraRouter | RequirementEvent.State.joined | case joined
+ModoraRouter | RequirementEvent.State.left | case left
+ModoraRouter | RequirementEvent.State.started | case started
+ModoraRouter | RequirementEvent.count | let count: Int
+ModoraRouter | RequirementEvent.duration | let duration: TimeInterval
+ModoraRouter | RequirementEvent.failure | let failure: RouteReviewFailure?
+ModoraRouter | RequirementEvent.id | let id: UUID
+ModoraRouter | RequirementEvent.state | let state: RequirementEvent.State
+ModoraRouter | RequirementRecovery | enum RequirementRecovery
+ModoraRouter | RequirementRecovery.cancel | case cancel
+ModoraRouter | RequirementRecovery.followNavigation | case followNavigation
+ModoraRouter | RequirementRecovery.waitUntilActive | case waitUntilActive
 ModoraRouter | ResultRoute | protocol ResultRoute : ModuleRoute
 ModoraRouter | ResultRoute.Result | associatedtype Result
 ModoraRouter | Route() | @attached(peer) macro Route()
@@ -609,10 +627,13 @@ ModoraRouter | RouteReviewFailure.scheduling(_:) | case scheduling(RequestFailur
 ModoraRouter | RouteReviewFailure.suspensionTimeout | case suspensionTimeout
 ModoraRouter | RouteReviewOptions | struct RouteReviewOptions
 ModoraRouter | RouteReviewOptions.checkTimeout | var checkTimeout: TimeInterval
+ModoraRouter | RouteReviewOptions.coordinate(_:perform:) | mutating func coordinate(_ requirement: RouteRequirement, perform: @escaping @MainActor () async throws -> Bool)
 ModoraRouter | RouteReviewOptions.init() | init()
 ModoraRouter | RouteReviewOptions.observe | var observe: (@MainActor (RouteReviewEvent) -> Void)?
+ModoraRouter | RouteReviewOptions.observeRequirement | var observeRequirement: (@MainActor (RequirementEvent) -> Void)?
 ModoraRouter | RouteReviewOptions.order | var order: RouteReviewOrder
 ModoraRouter | RouteReviewOptions.permitsExternalRedirect | var permitsExternalRedirect: (@MainActor (RouteInterceptionContext, any ModuleRoute) -> Bool)?
+ModoraRouter | RouteReviewOptions.requirementRecovery | var requirementRecovery: RequirementRecovery
 ModoraRouter | RouteReviewOptions.suspensionTimeout | var suspensionTimeout: TimeInterval
 ModoraRouter | RouteReviewOrder | enum RouteReviewOrder
 ModoraRouter | RouteReviewOrder.completionOrder | case completionOrder
@@ -694,6 +715,16 @@ ModoraTesting | NavigationRecorder.cleared | @MainActor var cleared: [UUID] { ge
 ModoraTesting | NavigationRecorder.init() | @MainActor init()
 ModoraTesting | NavigationRecorder.navigate(_:) | @MainActor func navigate(_ change: ModuleNavigation)
 ModoraTesting | NavigationRecorder.tokens | @MainActor var tokens: [UUID] { get }
+ModoraTesting | RequirementTestGate | @MainActor final class RequirementTestGate
+ModoraTesting | RequirementTestGate.attempts | @MainActor var attempts: Int { get }
+ModoraTesting | RequirementTestGate.cancel() | @MainActor func cancel()
+ModoraTesting | RequirementTestGate.deny() | @MainActor func deny()
+ModoraTesting | RequirementTestGate.fail(_:) | @MainActor func fail(_ error: any Error)
+ModoraTesting | RequirementTestGate.init() | @MainActor init()
+ModoraTesting | RequirementTestGate.pendingCount | @MainActor var pendingCount: Int { get }
+ModoraTesting | RequirementTestGate.succeed() | @MainActor func succeed()
+ModoraTesting | RequirementTestGate.wait() | @MainActor func wait() async throws -> Bool
+ModoraTesting | RequirementTestGate.waitUntilStarted(_:) | @MainActor func waitUntilStarted(_ count: Int = 1) async throws
 ModoraTesting | TestClock | @MainActor final class TestClock
 ModoraTesting | TestClock.advance(by:) | @MainActor func advance(by seconds: TimeInterval)
 ModoraTesting | TestClock.init() | @MainActor init()

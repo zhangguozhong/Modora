@@ -114,7 +114,7 @@ final class Access: RouteInterceptor {
 let access = Access()
 modora.setRouteInterceptors([access]) { ticket in
     showLogin { success in
-        access.authenticated = success
+        if success { access.authenticated = true }
         if success { ticket.resume() } else { ticket.cancel() }
     }
 }
@@ -122,9 +122,68 @@ modora.setRouteInterceptors([access]) { ticket in
 
 - 审核在事务之前运行。等待不会占用窗口队列。拦截器只返回决策，不能递归提交导航。原有同步校验仍执行。`canOpen` 仅查询可达性。
 - 普通页面支持 `.redirect(route)` 和暂停。重定向重新检查，拒绝重复类型和超出跳数预算的链。外部重定向默认拒绝，由 `RouteReviewOptions.permitsExternalRedirect` 逐跳授权。`present` 可暂停，不能重定向。返回、子应用主页、`resolve` 和 `perform` 只接受允许或拒绝。
-- 同窗口、同来源页面、同解析器、同条件的暂停请求只保留最新一项。凭证只能使用一次，恢复后从头审核。会话重置、断窗、相关模块卸载或替换策略会撤销等待。默认审核 15 秒，暂停 120 秒，可配置。原总截止时间不延长。业务异步任务须响应取消。
+- 默认情况下，同窗口、同来源页面、同解析器、同条件的暂停请求只保留最新一项。凭证只能使用一次，恢复后从头审核。会话重置、断窗、相关模块卸载或替换策略会撤销等待。默认审核 15 秒，暂停 120 秒，可配置。原总截止时间不延长。业务异步任务须响应取消。
 - `waitUntilIdle()` 等待正在审核的命令，跳过暂停项。需要最终结果时等待请求本身。`RouteReviewOptions.observe` 提供不含参数的审核事件，测试可用 `ModoraTesting.EventRecorder<RouteReviewEvent>`。
 - 可选 `CoalescingRoute` 仅合并同窗口、同会话、执行前的内部普通页面请求。业务定义的 `coalescingKey` 应覆盖全部展示和授权字段。单个订阅者取消不影响其他订阅者。外部链接、页面路由器、交互结果和操作不合并。
+
+### 多个请求共享登录
+
+使用 Router 即可。沿用上面的 `Access`，将安装代码换成下面的写法。宿主提供主执行器上的 `signIn() async throws -> Bool`，负责展示界面、认证和更新会话。示例中的 `login` 为业务自定义条件。
+
+```swift
+let access = Access()
+var options = RouteReviewOptions()
+options.order = .submissionOrder
+options.requirementRecovery = .waitUntilActive
+options.coordinate(RouteRequirement("login")) { [weak access] in
+    let success = try await signIn()
+    try Task.checkCancellation()
+    if success { access?.authenticated = true }
+    return success
+}
+modora.setRouteInterceptors([access], options: options)
+```
+
+- 同一管理器、会话、来源页面、解析器和条件下，重叠的暂停请求只执行一次处理。内部导航与外部链接分开。不同权限域应配置不同的条件或解析器。
+- 返回 `true` 时，各请求重新执行完整审核。同一请求再次要求相同条件会收到 `RouteAccessError.denied`，避免循环登录。返回 `false` 时拒绝所有仍在等待的请求，抛错时分别传递原错误。
+- 每个请求独立计时、取消和结算。最后一个等待者退出时框架请求取消宿主任务。宿主应响应取消、关闭界面，并在写入认证状态前核对会话。不要在处理闭包里向管理器发起导航，避免强引用宿主或管理器。
+- 使用 `.submissionOrder` 按提交顺序放行，或使用 `.completionOrder` 按审核完成顺序放行。暂停项暂时让出位置。`.latestOnly` 继续替换旧的普通导航。未配置的条件仍交给 `onSuspend`。每条获准的路由独享事务，某个页面构建失败时仅回滚该次操作。
+- 若审核开始后同来源登录已经成功，迟到的相同登录要求会触发复审。框架不缓存凭据。登录、实名验证等步骤分别注册条件，按拦截器顺序依次检查。同一请求不能再次发起已完成的步骤。
+- 宿主的会话服务统一维护认证状态。仅在当前会话有效且认证成功时更新，某个弹窗取消不能让已登录用户退出。每个窗口的审核和条件处理独立计数，各自使用 `taskLimits.perWindow` 上限。替换策略会撤销等待请求，未退出的任务继续占用额度，额度耗尽时返回 `RequestFailure.capacity`。
+- SwiftUI Demo 选择「共享登录示例」，UIKit Demo 选择「会员」，均使用两条独立路由和模拟登录。
+
+#### 共享请求的恢复时机
+
+`RouteReviewOptions.requirementRecovery` 在共享条件成功后生效，普通导航和手动凭证沿用既有行为。
+
+| 策略 | 恢复时窗口未激活 |
+|---|---|
+| `.followNavigation`（默认） | 沿用原有导航策略。`.whenActive` 仅保留最后一条等待展示的导航。 |
+| `.waitUntilActive` | 各请求独立等待窗口激活，随后校验来源并完整复审。受原始总截止时间和激活等待预算约束。 |
+| `.cancel` | 以 `CancellationError` 结束请求。 |
+
+未绑定窗口的普通 Swift 项目无需发送激活通知。断窗、会话重置、替换策略或卸载相关模块会撤销等待。条件成功后仍须审核通过才能展示。
+
+#### 诊断与测试
+
+通过 `options.observeRequirement` 观察分组创建、加入、退出和完成。`RequirementEvent` 携带随机分组 ID、成员数、耗时秒数和可选的失败分类，不含 URL、凭据、条件名或原始错误。单个请求的结果继续通过 `options.observe` 观察。
+
+测试中可导入可选的 `ModoraTesting` 产品，用 `RequirementTestGate` 控制登录时机。先安装处理器再提交受保护的路由。下例沿用前面的 `Access` 和业务提供的受保护路由 `order`。
+
+```swift
+let gate = RequirementTestGate()
+let access = Access()
+var options = RouteReviewOptions()
+options.coordinate(RouteRequirement("login")) {
+    try await gate.wait()
+}
+modora.setRouteInterceptors([access], options: options)
+let request = modora.submit(order)
+try await gate.waitUntilStarted()
+access.authenticated = true
+gate.succeed()
+_ = try await request.value()
+```
 
 ### 审核顺序与耗时
 
@@ -135,7 +194,7 @@ var options = RouteReviewOptions()
 options.order = .latestOnly
 modora.setRouteInterceptors([access], options: options) { ticket in
     showLogin { success in
-        access.authenticated = success
+        if success { access.authenticated = true }
         if success { ticket.resume() } else { ticket.cancel() }
     }
 }
@@ -214,13 +273,13 @@ let snapshot = modora.diagnosticSnapshot()
 
 ## 安装
 
-以下示例使用 Modora 1.2.1。SwiftPM 和 CocoaPods 均支持按需导入。
+以下示例使用 Modora 1.3.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `1.2.1`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `1.3.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -229,7 +288,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.2.1")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.3.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -246,25 +305,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '1.2.1'
+  pod 'Modora', '1.3.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '1.2.1'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '1.3.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '1.2.1'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '1.2.1'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 1.2.1'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '1.3.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '1.3.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 1.3.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '1.2.1'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '1.3.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '1.2.1', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.3.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。

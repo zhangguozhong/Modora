@@ -114,7 +114,7 @@ final class Access: RouteInterceptor {
 let access = Access()
 modora.setRouteInterceptors([access]) { ticket in
     showLogin { success in
-        access.authenticated = success
+        if success { access.authenticated = true }
         if success { ticket.resume() } else { ticket.cancel() }
     }
 }
@@ -122,9 +122,68 @@ modora.setRouteInterceptors([access]) { ticket in
 
 - Checks run before transactions and release the window queue while waiting. Return a decision without submitting nested navigation. Existing synchronous checks still run. `canOpen` only reports reachability.
 - Normal pages support `.redirect(route)` and suspension. Redirects restart checks and reject repeated types and excessive hops. External redirects require explicit approval at each hop via `RouteReviewOptions.permitsExternalRedirect`. `present` can suspend but cannot redirect. Back, sub-application home, `resolve` and `perform` accept allow or reject only.
-- The latest suspended request wins for the same window, source page, resolver and requirement. Tickets are single-use. Resume restarts all checks. Reset, disconnection, affected module unload and policy replacement revoke pending checks. Configurable defaults are 15 seconds for review and 120 seconds for suspension. The original total deadline still applies. Business tasks must cooperate with cancellation.
+- By default, the latest suspended request wins for the same window, source page, resolver and requirement. Tickets are single-use. Resume restarts all checks. Reset, disconnection, affected module unload and policy replacement revoke pending checks. Configurable defaults are 15 seconds for review and 120 seconds for suspension. The original total deadline still applies. Business tasks must cooperate with cancellation.
 - `waitUntilIdle()` waits for active checks and skips suspensions. Await the request for its final outcome. `RouteReviewOptions.observe` emits parameter-free events. Tests can use `ModoraTesting.EventRecorder<RouteReviewEvent>`.
 - Opt into `CoalescingRoute` to share pending internal page navigation within one window and session before execution. Include all presentation and authorization fields in `coalescingKey`. Cancelling one subscriber leaves the others intact. External URLs, page routers, interactions and actions never coalesce.
+
+### Share sign-in across requests
+
+Only Router is required. Reuse `Access` above and replace its installation with the following code. The host provides a main-actor `signIn() async throws -> Bool` function to present the UI, authenticate and update its session. The host defines the requirement name, here `login`.
+
+```swift
+let access = Access()
+var options = RouteReviewOptions()
+options.order = .submissionOrder
+options.requirementRecovery = .waitUntilActive
+options.coordinate(RouteRequirement("login")) { [weak access] in
+    let success = try await signIn()
+    try Task.checkCancellation()
+    if success { access?.authenticated = true }
+    return success
+}
+modora.setRouteInterceptors([access], options: options)
+```
+
+- Overlapping suspensions share one handler within the same manager, session, source page, resolver and requirement. Internal navigation and external links stay separate. Use distinct requirements or resolvers for different permission domains.
+- Returning `true` restarts all checks for each request. Repeating the same requirement on that request fails with `RouteAccessError.denied` to avoid a sign-in loop. Returning `false` denies all remaining requests. Thrown errors propagate to each waiter.
+- Each request keeps its own deadline, cancellation and result. When the final waiter leaves, the framework requests cancellation of the host task. Respond to cancellation, dismiss the UI and check the session before updating authentication state. Avoid navigation from the handler and strong captures of the host or manager.
+- Use `.submissionOrder` for ordered admission or `.completionOrder` for independent admission. Suspended requests yield their position. `.latestOnly` replaces older ordinary navigation. Unconfigured requirements still use `onSuspend`. Each admitted route gets its own transaction. If one page fails to build, it rolls back independently.
+- If a check started before a matching sign-in completed and later requests that same sign-in, Router runs the checks again. It does not cache credentials. Register distinct conditions for sequential steps such as sign-in and identity verification. The same request cannot initiate a completed step again.
+- Keep authentication state in the host's session service. Only commit success for the current session. A cancelled prompt must not sign out an already authenticated user. A window has separate limits for checks and shared handlers, each using `taskLimits.perWindow`. Replacing a policy cancels pending requests. A handler continues to occupy its slot until it exits. A full budget fails with `RequestFailure.capacity`.
+- Select “共享登录示例” in the SwiftUI demo or “会员” in the UIKit demo. Each uses two independent routes and simulated sign-in.
+
+#### Restoring a shared request
+
+`RouteReviewOptions.requirementRecovery` applies after a coordinated requirement succeeds. Ordinary navigation and manual tickets retain their existing behavior.
+
+| Policy | Window inactive at recovery |
+|---|---|
+| `.followNavigation` (default) | Use the existing navigation policy. Under `.whenActive`, only the last deferred navigation survives. |
+| `.waitUntilActive` | Keep each request separately until activation, then validate the source and rerun all checks. The original total deadline and the activation wait budget apply. |
+| `.cancel` | End the request with `CancellationError`. |
+
+Plain Swift without an attached scene needs no activation notification. Disconnecting, resetting the session, replacing the policy or unloading an affected module revokes pending requests. A handler completing successfully does not guarantee presentation.
+
+#### Diagnostics and testing
+
+Use `options.observeRequirement` to observe group creation, joins, departures and completion. Each `RequirementEvent` carries a random group ID, member count, elapsed seconds and optional failure category. No URL, credential, condition name or raw error is included. Use `options.observe` for individual request outcomes.
+
+Tests can import the optional `ModoraTesting` product and use `RequirementTestGate` without a login screen. Install the handler before submitting a protected route. The following test uses the same `Access` and an existing protected `order` route.
+
+```swift
+let gate = RequirementTestGate()
+let access = Access()
+var options = RouteReviewOptions()
+options.coordinate(RouteRequirement("login")) {
+    try await gate.wait()
+}
+modora.setRouteInterceptors([access], options: options)
+let request = modora.submit(order)
+try await gate.waitUntilStarted()
+access.authenticated = true
+gate.succeed()
+_ = try await request.value()
+```
 
 ### Review order and timing
 
@@ -135,7 +194,7 @@ var options = RouteReviewOptions()
 options.order = .latestOnly
 modora.setRouteInterceptors([access], options: options) { ticket in
     showLogin { success in
-        access.authenticated = success
+        if success { access.authenticated = true }
         if success { ticket.resume() } else { ticket.cancel() }
     }
 }
@@ -214,13 +273,13 @@ let snapshot = modora.diagnosticSnapshot()
 
 ## Installation
 
-The examples use Modora 1.2.1. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 1.3.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.2.1`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `1.3.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -229,7 +288,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.2.1")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "1.3.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -246,25 +305,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '1.2.1'
+  pod 'Modora', '1.3.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.2.1'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '1.3.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '1.2.1'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '1.2.1'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.2.1'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '1.3.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '1.3.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 1.3.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '1.2.1'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '1.3.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '1.2.1', :subspecs => %w[Module Router Service]
+pod 'Modora', '1.3.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.

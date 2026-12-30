@@ -76,6 +76,14 @@ public final class ModoraManager: ObservableObject {
     public var sceneActivationState: SceneActivationState {
         lifecycle.phase
     }
+    /// 同时检查已消费和待消费的场景状态，避免失活通知尚在队列时提前恢复。
+    /// 无窗口项目维持普通 Swift 的直接调用语义。
+    package var navigationIsActive: Bool {
+        canNavigate
+            && (lifecycle.binding.state == .unconnected
+                || (lifecycle.phase.isActive && lifecycle.requestedPhase.isActive))
+    }
+
     package var canNavigate: Bool {
         guard !isPaused else {
             return false
