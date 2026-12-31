@@ -282,3 +282,42 @@ final class OnDemandInjectionTests: XCTestCase {
         XCTAssertNoThrow(try created.value.$token.value())
     }
 }
+
+extension OnDemandInjectionTests {
+    /// 与 RegistrationIdentity.sh 的静态用例共享相同的依赖形状。瞬时节点必须继承外层寿命，
+    /// 即使先从允许持有页面对象的路径访问过，也不能跳过应用缓存的独立检查。
+    func testTransientGraphIsValidatedWithoutConstructingServices() throws {
+        struct Leaf {}
+        struct Middle { let leaf: Leaf }
+        struct Outer { let middle: Middle }
+        struct Shared { let middle: Middle }
+        var created = 0
+        let factories: [ServiceFactory] = [
+            .typed(Outer.self, scope: .page, constructor: Outer.init),
+            .typed(Middle.self, scope: .transient, constructor: Middle.init),
+            .typed(
+                Leaf.self,
+                scope: .page,
+                constructor: {
+                    created += 1
+                    return Leaf()
+                }
+            )
+        ]
+        try ModoraManager(types: [], services: factories).validateServiceGraph()
+        let shared = ServiceFactory.typed(
+            Shared.self,
+            scope: .application,
+            constructor: Shared.init
+        )
+        XCTAssertThrowsError(
+            try ModoraManager(types: [], services: factories + [shared]).validateServiceGraph()
+        ) {
+            guard case ModoraError.lifetimeMismatch = $0 else { return XCTFail("应拒绝间接持有页面服务") }
+        }
+        XCTAssertThrowsError(
+            try ModoraManager(types: [], services: factories + factories).validateServiceGraph()
+        )
+        XCTAssertEqual(created, 0)
+    }
+}

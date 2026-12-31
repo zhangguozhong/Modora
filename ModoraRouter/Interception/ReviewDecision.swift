@@ -28,7 +28,8 @@ extension RoutePolicy {
             enqueue(flow)
         case .reject: request.reject(RouteAccessError.denied)
         case .redirect(let next):
-            guard case .route(let old, let source) = flow.command, !(old is any ResultRoute),
+            guard !request.hasEvents, case .route(let old, let source) = flow.command,
+                !(old is any ResultRoute),
                 !(next is any ResultRoute)
             else {
                 request.reject(RouteAccessError.incompatibleDecision)

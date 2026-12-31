@@ -103,6 +103,8 @@ public final class ModoraManager: ObservableObject {
     }
 
     package var eventState: (any EventState)?
+    /// 窗口意图先于串行命令生效。同一轮重连后允许新请求入队，无窗口项目仍可直接调用。
+    package var disconnectRequested: Bool { lifecycle.requested.state == .disconnected }
     package var isDisconnected: Bool {
         sceneConnectionState == .disconnected
     }
@@ -125,8 +127,9 @@ public final class ModoraManager: ObservableObject {
             if oldValue?.token != presentation?.token {
                 commandReview?.invalidate([])
                 awaitingDelivery?.reject(RequestFailure.replaced)
-                pageCompletion?.cancel()
+                let previous = pageCompletion
                 pageCompletion = nil
+                previous?.cancel()
                 if let presentation {
                     scheduler.running?.didPublish(presentation.token, in: self)
                 }

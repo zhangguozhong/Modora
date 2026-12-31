@@ -14,12 +14,14 @@ A modular framework for SwiftUI, UIKit and plain Swift. Build and use modules, r
 | Capability | SwiftPM product | CocoaPods subspec |
 | --- | --- | --- |
 | Business modules, sub-application lifecycles and dependencies | `ModoraModule` | `Modora/Module` |
-| Typed routes, asynchronous interception and request resumption | `ModoraRouter` | `Modora/Router` |
+| Typed routes, page callbacks, asynchronous interception and request resumption | `ModoraRouter` | `Modora/Router` |
 | On-demand injection, scopes and resource cleanup | `ModoraService` | `Modora/Service` |
 | Map external URLs to typed routes | `ModoraDeepLink` | `Modora/DeepLink` |
 | Isolated tests and previews | `ModoraTesting` | `Modora/Testing` |
 
 `Modora` includes the first three products and UI adapters. Add DeepLink and Testing separately.
+
+[Page callbacks](Documentation/Guide.en.md#page-callbacks) in 2.1 support a single closure, named handlers or enum events through `CallbackRoute`.
 
 Before upgrading, read [Migrating to 2.0](Documentation/Guide.en.md#migrating-to-20) for changes to prebuilt objects and asynchronous access.
 
@@ -30,7 +32,7 @@ Before upgrading, read [Migrating to 2.0](Documentation/Guide.en.md#migrating-to
 Add the repository in Xcode and select the products you need, or declare the dependency in `Package.swift`.
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.0.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.1.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraService", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -45,7 +47,7 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.0.0'
+  pod 'Modora', '2.1.0'
 end
 ```
 
@@ -54,7 +56,7 @@ Prefer the umbrella pod for apps. A routing-only SDK can depend directly on `Mod
 For all three features without UI adapters, replace the pod declaration with
 
 ```ruby
-pod 'Modora', '2.0.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '2.1.0', :subspecs => %w[Module Router Service]
 ```
 
 ## On-demand service injection

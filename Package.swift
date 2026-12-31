@@ -53,7 +53,7 @@ let package = Package(
                 .product(name: "SwiftSyntaxBuilder", package: "swift-syntax")
             ],
             path: "ModoraMacros",
-            // SwiftPM 递归编译 Implementation 中的注册、路由及旧注入标记宏。仅动态库接入需要下列构建脚本。
+            // SwiftPM 递归编译 Implementation 中的注册、路由及深链宏。仅动态库接入需要下列构建脚本。
             exclude: ["build.sh", "build_plugin.py"]
         ),
         .target(name: "ModoraRegistry", dependencies: ["ModoraMacros"], path: "ModoraRegistry"),

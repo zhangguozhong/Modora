@@ -36,6 +36,18 @@ public struct RequestEvent: Sendable {
 @MainActor
 package protocol PageCompletion: AnyObject {
     func cancel()
+    var isSubscription: Bool { get }
+}
+package extension PageCompletion {
+    var isSubscription: Bool { false }
+}
+extension ModoraManager {
+    /// 先摘除再清理，防止释放捕获对象时同步重入。结果等待仍遵循原有的页面切换顺序。
+    package func invalidatePageSubscription() {
+        guard let item = pageCompletion, item.isSubscription else { return }
+        pageCompletion = nil
+        item.cancel()
+    }
 }
 
 @MainActor
@@ -100,6 +112,9 @@ package final class ScheduledRequest {
     private var cancellation: OperationCancellation?
     private var completion: ((Result<UUID, Error>) -> Void)?
     private var page: (any PageCompletion)?
+    package var hasEvents: Bool { page?.isSubscription == true }
+    /// 发布后交互状态已移交窗口。等待导航器期间失败时，只撤销本次移交的对象。
+    private weak var published: (any PageCompletion)?
     private var token: UUID?
     var detach: (() -> Void)?
     var pending: Bool { !done && deferredAt != nil }
@@ -156,7 +171,7 @@ package final class ScheduledRequest {
     func start() -> Bool {
         expireIfNeeded()
         guard !done else { return false }
-        if source?.revoked == true {
+        if manager?.contextGeneration != generation || source?.revoked == true {
             reject(CancellationError())
             return false
         }
@@ -188,6 +203,7 @@ package final class ScheduledRequest {
     func didPublish(_ token: UUID, in manager: ModoraManager) {
         guard !done, !pending else { return }
         self.token = token
+        published = page
         manager.pageCompletion = page
         page = nil
     }
@@ -244,6 +260,10 @@ package final class ScheduledRequest {
         let end = ProcessInfo.processInfo.systemUptime
         transition(.execution, at: end)
         done = true
+        if case .failure = result, let published, manager?.pageCompletion === published {
+            manager?.pageCompletion = nil
+            published.cancel()
+        }
         settled?(result)
         settled = nil
         target = nil

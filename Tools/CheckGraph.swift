@@ -8,6 +8,44 @@ private let registrationMarkers: Set<String> = [
     "SubApp", "BizModule", "Registered", "RouteProvider", "Service", "DeepLink", "DeepLinkProvider"
 ]
 
+// 语法工具没有链接器的类型信息，只认当前输入中唯一、显式的构造签名。
+// 不能证明的边进入报告；不要调用工厂，也不要把空依赖表当作验证成功。
+var constructors = [String: [[String]]]()
+var aliases = [String: [String]]()
+var unverified = Set<String>()
+
+func contractName(_ spelling: String) -> String {
+    var name = spelling.trimmingCharacters(in: .whitespacesAndNewlines)
+    var seen = Set<String>()
+    while seen.insert(name).inserted {
+        if name.hasPrefix("(any "), name.hasSuffix(")") {
+            name = String(name.dropFirst().dropLast())
+        }
+        if name.hasPrefix("any ") { name.removeFirst(4) }
+        if let module = environment["MODORA_GRAPH_MODULE"], name.hasPrefix(module + ".") {
+            name.removeFirst(module.count + 1)
+        }
+        guard let choices = aliases[name], choices.count == 1 else { break }
+        name = choices[0]
+    }
+    return name
+}
+
+func explicitParameters(_ expression: ExprSyntax) -> [String]? {
+    if let closure = expression.as(ClosureExprSyntax.self) {
+        guard let signature = closure.signature,
+            case .parameterClause(let clause) = signature.parameterClause
+        else { return nil }
+        let names = clause.parameters.compactMap { $0.type?.trimmedDescription }
+        return names.count == clause.parameters.count ? names : nil
+    }
+    guard let base = expression.as(MemberAccessExprSyntax.self)?.base,
+        expression.trimmedDescription.hasSuffix(".init"),
+        let choices = constructors[contractName(base.trimmedDescription)], choices.count == 1
+    else { return nil }
+    return choices[0]
+}
+
 final class Uses: SyntaxVisitor {
     var services: [String] = []
     var routes: [String] = []
@@ -23,7 +61,7 @@ final class Uses: SyntaxVisitor {
         let member = expr.declName.baseName.text
         #endif
         if section == "provides", member == "self", let base = expr.base {
-            services.append(base.trimmedDescription)
+            services.append(contractName(base.trimmedDescription))
         }
         return .visitChildren
     }
@@ -36,13 +74,23 @@ final class Uses: SyntaxVisitor {
         let argument = call.arguments.first?.expression.as(MemberAccessExprSyntax.self)
         let member = argument?.declName.baseName.text
         #endif
-        guard member == "self", let key = argument?.base?.trimmedDescription else {
+        guard member == "self", let rawKey = argument?.base?.trimmedDescription else {
+            if section == "factories" { unverified.insert("dynamic factory list") }
             return .visitChildren
         }
+        let key = contractName(rawKey)
         let name = call.calledExpression.trimmedDescription.split(separator: ".").last
         switch (section, name) {
         case ("inject", "resolve"), ("build", "resolve"): dependencies.append(key)
-        case ("factories", "init"), ("factories", "ServiceFactory"):
+        case ("factories", "init"), ("factories", "ServiceFactory"), ("factories", "typed"):
+            if name == "typed",
+                ![".typed", "ServiceFactory.typed", "ModoraService.ServiceFactory.typed"].contains(
+                    call.calledExpression.trimmedDescription
+                )
+            {
+                unverified.insert("factory: " + key)
+                return .skipChildren
+            }
             factories.append(key)
             #if compiler(>=5.10)
             let arguments = call.arguments
@@ -54,6 +102,18 @@ final class Uses: SyntaxVisitor {
             ) {
                 scopes[key] = String(scope.trimmedDescription.split(separator: ".").last ?? "")
             }
+            if name == "typed" {
+                let constructor =
+                    arguments.first(where: { $0.label?.text == "constructor" })?.expression
+                    ?? call.trailingClosure.map { ExprSyntax($0) }
+                if let constructor, let parameters = explicitParameters(constructor) {
+                    factoryRequests[key] = parameters.map(contractName)
+                } else {
+                    unverified.insert("constructor: " + key)
+                }
+                return .skipChildren
+            }
+            unverified.insert("dynamic factory: " + key)
             // 解析直接写出的构造依赖，不对不透明辅助函数或捕获的外部对象作推断。
             let nested = Uses(viewMode: .sourceAccurate)
             nested.section = "build"
@@ -138,12 +198,47 @@ var count = 0
 var providers = [String: String]()
 var routes = [String: String]()
 var scopes = [String: String]()
+var moduleProviders = Set<String>()
 var factoryEdges = [String: [String]]()
 var requests = [String: [String]]()
 var errors = [String]()
 var links = [String: String]()
-for file in CommandLine.arguments.dropFirst() {
-    let tree = try activeSource(String(contentsOfFile: file, encoding: .utf8))
+let inputs = try CommandLine.arguments.dropFirst().map { file in
+    (file, try activeSource(String(contentsOfFile: file, encoding: .utf8)))
+}
+// 先收集类型，再读取工厂，结果不依赖文件的传入顺序。扩展中的重载不能静默覆盖原签名。
+for (_, tree) in inputs where mode != "manifest" {
+    for statement in tree.statements {
+        if let alias = statement.item.as(TypeAliasDeclSyntax.self),
+            alias.genericParameterClause == nil
+        {
+            aliases[alias.name.text, default: []].append(alias.initializer.value.trimmedDescription)
+        }
+        let cls = statement.item.as(ClassDeclSyntax.self)
+        let value = statement.item.as(StructDeclSyntax.self)
+        let ext = statement.item.as(ExtensionDeclSyntax.self)
+        guard let name = cls?.name.text ?? value?.name.text ?? ext?.extendedType.trimmedDescription,
+            let members = cls?.memberBlock.members ?? value?.memberBlock.members
+                ?? ext?.memberBlock.members
+        else { continue }
+        for member in members {
+            guard let initializer = member.decl.as(InitializerDeclSyntax.self) else { continue }
+            let types = initializer.signature.parameterClause.parameters.map {
+                $0.type.trimmedDescription
+            }
+            constructors[name, default: []].append(types)
+        }
+    }
+}
+let ranks = ["application": 0, "scene": 1, "session": 2, "module": 3, "page": 4]
+let knownScopes = Set(ranks.keys).union(["transient"])
+var reportPaths = [String: String]()
+if environment["MODORA_GRAPH_REPORT"] != nil {
+    for (index, path) in Set(inputs.map { $0.0 }).sorted().enumerated() {
+        reportPaths[path] = String(index) + "/" + URL(fileURLWithPath: path).lastPathComponent
+    }
+}
+for (file, tree) in inputs {
     for statement in tree.statements {
         // 路由提供者可以是结构体或枚举，每组只有一个注册锚点。普通页面无需注册锚点。
         let record = statement.item.as(ClassDeclSyntax.self)
@@ -209,7 +304,8 @@ for file in CommandLine.arguments.dropFirst() {
                 }
             }
         }
-        let owner = file + "/" + name
+        // 同一构建可能含有多个同名文件。脱敏后仍按完整输入路径的稳定顺序区分它们。
+        let owner = (reportPaths[file] ?? file) + "/" + name
         let uses = Uses(viewMode: .sourceAccurate)
         // 独立服务与模块工厂共享协议命名空间。只识别语法中明确声明的元类型。
         for attribute in attributes {
@@ -220,7 +316,7 @@ for file in CommandLine.arguments.dropFirst() {
                 first.label == nil,
                 let contract = first.expression.as(MemberAccessExprSyntax.self)?.base
             {
-                uses.factories.append(contract.trimmedDescription)
+                uses.factories.append(contractName(contract.trimmedDescription))
             } else {
                 uses.factories.append(name)
             }
@@ -242,7 +338,6 @@ for file in CommandLine.arguments.dropFirst() {
             #else
             let function = decl.as(FunctionDeclSyntax.self)?.name.text
             #endif
-            #if compiler(>=5.10)
             if let method = decl.as(FunctionDeclSyntax.self),
                 method.attributes.contains(where: {
                     $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(
@@ -262,15 +357,27 @@ for file in CommandLine.arguments.dropFirst() {
                 if contract.hasPrefix("any ") {
                     contract.removeFirst(4)
                 }
-                uses.dependencies.append(contract)
+                uses.dependencies.append(contractName(contract))
             }
-            #endif
             uses.section =
                 decl.as(VariableDeclSyntax.self)?.bindings.first?.pattern.trimmedDescription
                 ?? function ?? ""
+            let previousCount = uses.factories.count
             uses.walk(decl)
+            // 计算属性可直接返回外部列表，语法树中没有任何调用节点可供访问器识别。
+            if uses.section == "factories", uses.factories.count == previousCount {
+                unverified.insert("factory list: " + owner)
+            }
         }
         for key in uses.services { scopes[key] = "module" }
+        moduleProviders.formUnion(uses.services)
+        if markers.contains("BizModule") || markers.contains("SubApp") {
+            moduleProviders.formUnion(uses.factories)
+        }
+        for key in uses.factories {
+            if let scope = uses.scopes[key], knownScopes.contains(scope) { continue }
+            unverified.insert("scope: " + key)
+        }
         scopes.merge(uses.scopes) { _, value in value }
         factoryEdges.merge(uses.factoryRequests) { _, value in value }
         for key in uses.services + uses.factories {
@@ -306,6 +413,12 @@ func visit(_ current: String, _ path: [String]) {
     }
     for key in requests[current] ?? [] {
         guard let provider = providers[key] else {
+            if environment["MODORA_GRAPH_PARTIAL"] == "1" || key.contains(".") || key.contains("<")
+                || aliases[key] != nil
+            {
+                unverified.insert("external dependency: " + key)
+                continue
+            }
             errors.append("missing service \(key) for \(current)")
             continue
         }
@@ -316,14 +429,16 @@ for name in requests.keys.sorted() {
     visit(name, [])
 }
 // 与 ServiceScope.permits 对齐。transient 继承上层约束，避免借临时工厂绕过作用域检查。
-let ranks = ["application": 0, "scene": 1, "session": 2, "module": 3, "page": 4]
 for (key, scope) in scopes.sorted(by: { $0.key < $1.key }) {
     guard let parent = ranks[scope] else { continue }
     var stack = factoryEdges[key] ?? []
     var seen = Set<String>()
     while let child = stack.popLast() {
         guard seen.insert(child).inserted, let target = scopes[child] else { continue }
-        if target == "transient" {
+        // 模块可独立卸载。共享缓存即使通过同寿命的模块工厂取得服务，也必须拒绝。
+        if ["application", "scene", "session"].contains(scope), moduleProviders.contains(child) {
+            errors.append("lifetime: \(key) (\(scope)) -> module provider \(child)")
+        } else if target == "transient" {
             stack += factoryEdges[child] ?? []
         } else if let rank = ranks[target], rank > parent {
             errors.append("lifetime: \(key) (\(scope)) -> \(child) (\(target))")
@@ -333,9 +448,18 @@ for (key, scope) in scopes.sorted(by: { $0.key < $1.key }) {
 for error in errors {
     FileHandle.standardError.write(Data("error: \(error)\n".utf8))
 }
-if !errors.isEmpty {
-    exit(1)
+// 诊断与正常输出使用独立通道。即使校验失败，CI 也能读取结构化结果。
+if let destination = environment["MODORA_GRAPH_REPORT"] {
+    let data = try JSONSerialization.data(
+        withJSONObject: [
+            "registrations": identities.sorted(), "dependencies": requests, "scopes": scopes,
+            "unverified": unverified.sorted(), "errors": errors.sorted()
+        ] as [String: Any],
+        options: [.sortedKeys]
+    )
+    try data.write(to: URL(fileURLWithPath: destination), options: .atomic)
 }
+if !errors.isEmpty { exit(1) }
 switch mode {
 case "manifest": print(identities.sorted().joined(separator: "\n"))
 case "graph":

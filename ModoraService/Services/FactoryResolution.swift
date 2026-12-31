@@ -11,16 +11,8 @@ extension ServiceResolutionCoordinator {
         let start = transaction.factoryPath.isEmpty ? transaction.timingStart : nil
         defer { transaction.record(\.services, since: start) }
         let type = descriptor.factory.type
-        if let parent {
-            // 长期缓存不允许隐式捕获其他可卸载模块的工厂，否则卸载后缓存仍可绕过目录。
-            if descriptor.module != nil
-                && (parent == .application || parent == .scene || parent == .session)
-            {
-                throw mismatch(type)
-            }
-            guard parent.permits(definition.scope) else {
-                throw mismatch(type)
-            }
+        if let parent, !parent.permits(definition.scope, moduleProvider: descriptor.module != nil) {
+            throw mismatch(type)
         }
         if let provider = descriptor.module, provider.id != owner?.id {
             services.dependencies.insert(provider.id)
@@ -58,7 +50,7 @@ extension ServiceResolutionCoordinator {
         }
         transaction.factoryPath.append(type)
         // 瞬时依赖沿用实际持有方的边界，避免借瞬时对象把页面凭据带入共享缓存。
-        let lifetime = definition.scope == .transient ? parent : definition.scope
+        let lifetime = definition.scope.effectiveLifetime(parent: parent)
         context.lookup = { try resolve($0, parent: lifetime) }
         defer {
             context.lookup = nil
@@ -171,8 +163,15 @@ extension ServiceResolutionCoordinator {
 }
 
 extension ServiceScope {
+    /// 瞬时工厂不建立缓存，继承实际持有者的限制。根节点没有持有者时保留 nil。
+    func effectiveLifetime(parent: ServiceScope?) -> ServiceScope? {
+        self == .transient ? parent : self
+    }
+
     /// 作用域是偏序关系。会话和模块是否可组合还取决于实际模块能否跨登录存活。
-    func permits(_ child: ServiceScope) -> Bool {
+    func permits(_ child: ServiceScope, moduleProvider: Bool = false) -> Bool {
+        // 预检和运行时共用同一判定。长期缓存不能通过瞬时工厂间接持有可卸载模块。
+        if moduleProvider && !allowsModule { return false }
         if child == .transient || child == .application {
             return true
         }

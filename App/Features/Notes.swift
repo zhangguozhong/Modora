@@ -47,6 +47,11 @@ final class Notes: SubApplication, SubApplicationEntryValidating, ObservableObje
             VStack(alignment: .leading, spacing: 10) {
                 Text("收听笔记 · \(title)").font(.headline)
                 VisitLabel(notes: self)
+                Button("保存并返回") {
+                    // 直接打开或从历史返回时没有订阅，此时仍可以正常返回电台。
+                    router.emit(NoteDraft.self, value: title)
+                    router.open(Station(name: title))
+                }
                 Button("返回电台") {
                     router.open(Station(name: title))
                 }

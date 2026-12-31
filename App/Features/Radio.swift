@@ -16,6 +16,7 @@ final class Radio: SubApplication, NowPlaying {
         ]
     }
 
+    private var savedNote: String?
     private var selected = false
     private var membership: Membership?
     private(set) var title = "清晨电台"
@@ -34,8 +35,12 @@ final class Radio: SubApplication, NowPlaying {
             VStack(alignment: .leading, spacing: 10) {
                 Text(title).font(.headline)
                 Text("会员积分 · \(membership?.points ?? 0)").font(.subheadline)
-                Button("写一条收听笔记") {
-                    router.open(NoteDraft(title: self.title))
+                if let savedNote { Text("最近保存 · \(savedNote)").font(.caption) }
+                Button("写一条收听笔记") { [weak self] in
+                    guard let title = self?.title else { return }
+                    router.open(NoteDraft(title: title)) { title in
+                        self?.savedNote = title
+                    }
                 }
             }
         )

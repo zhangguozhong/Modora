@@ -89,3 +89,25 @@ extension OptionalProductsTests {
         XCTAssertNil(released)
     }
 }
+
+extension OptionalProductsTests {
+    /// Preview 与并发测试使用独立应用域，销毁一个宿主不应影响另一个相同契约。
+    func testApplicationOverridesAreIndependent() async throws {
+        let a = Original()
+        let b = Original()
+        func preview(_ mock: Original) -> ModoraManager {
+            ModoraManager.testing(types: [Original.self]) {
+                $0.override(ServiceFactory(Original.self, scope: .application, make: { mock }))
+            }
+        }
+        let first = preview(a)
+        let second = preview(b)
+        let one = try await first.service(Original.self)
+        let two = try await second.service(Original.self)
+        XCTAssertTrue(one === a && two === b)
+        first.destroyAllInstances()
+        await first.waitUntilIdle()
+        let next = try await second.service(Original.self)
+        XCTAssertTrue(next === b)
+    }
+}

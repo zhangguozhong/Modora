@@ -45,7 +45,10 @@ protocol WelcomeDisplaying: UIViewControllerContract {
 protocol CardDisplaying: UIViewContract {
     func refresh()
 }
-struct ShowWelcome: TypedRoute {
+struct ShowWelcome: TypedRoute, CallbackRoute {
+    struct Callbacks {
+        var onTap: ((String) -> Void)?
+    }
     typealias Output = any WelcomeDisplaying
 }
 /// 仅会员入口需要登录。独立获取卡片、普通欢迎页和操作不受影响。
@@ -153,6 +156,15 @@ final class WelcomeController: UIViewController, WelcomeDisplaying {
     @Injected
     private var modoraRouter: ModuleRouter
 
+    /// resolve 创建的独立组件没有页面订阅。离场后延迟到达的手势也不能向新页面发消息。
+    @objc
+    private func notifyHost() {
+        guard let router = try? $modoraRouter.value(), let source = try? $source.value() else {
+            return
+        }
+        router.emit(ShowWelcome.self, callback: \.onTap, value: source.title)
+    }
+
     override func loadView() {
         let label = UILabel()
         label.textAlignment = .center
@@ -160,6 +172,10 @@ final class WelcomeController: UIViewController, WelcomeDisplaying {
         label.adjustsFontForContentSizeCategory = true
         label.backgroundColor = .systemBackground
         // 容器交付后首次加载视图，此时异步 prepare 已经成功结束。
+        label.isUserInteractionEnabled = true
+        label.addGestureRecognizer(
+            UITapGestureRecognizer(target: self, action: #selector(notifyHost))
+        )
         label.text = source.title
         view = label
     }
@@ -533,7 +549,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if modora.disabledModuleIDs.contains(entry.id) {
             modora.enable(entry)
         }
-        modora.open(ShowWelcome())
+        modora.open(
+            ShowWelcome(),
+            callbacks: .init(onTap: { [weak self] title in
+                self?.window?.rootViewController?.title = title
+            })
+        )
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {

@@ -498,11 +498,14 @@ ModoraRouter | @_exported import ModoraCore
 ModoraRouter | @_exported import ModoraPresentation
 ModoraRouter | ActionRoute | protocol ActionRoute : ModuleRoute
 ModoraRouter | ActionRoute.requiredServices | @MainActor static var requiredServices: [any Any.Type] { get }
+ModoraRouter | CallbackRoute | protocol CallbackRoute : ModuleRoute
+ModoraRouter | CallbackRoute.Callbacks | associatedtype Callbacks
 ModoraRouter | CoalescingRoute | protocol CoalescingRoute : ModuleRoute
 ModoraRouter | CoalescingRoute.coalescingKey | var coalescingKey: AnyHashable { get }
 ModoraRouter | ModoraManager.canOpen(_:) | @MainActor func canOpen(_ route: any ModuleRoute) -> Bool
 ModoraRouter | ModoraManager.descriptor(for:) | @MainActor func descriptor<P>(for provider: P.Type) -> ModuleDescriptor? where P : RouteProviding
 ModoraRouter | ModoraManager.open(_:) | @MainActor func open(_ route: any ModuleRoute)
+ModoraRouter | ModoraManager.open(_:callbacks:) | @discardableResult @MainActor func open<R>(_ route: R, callbacks: R.Callbacks) -> NavigationRequest where R : CallbackRoute
 ModoraRouter | ModoraManager.openAndWait(_:) | @MainActor func openAndWait(_ route: any ModuleRoute) async throws -> UUID
 ModoraRouter | ModoraManager.perform(_:) | @MainActor func perform<R>(_ route: R) async throws where R : ActionRoute
 ModoraRouter | ModoraManager.present(_:) | @MainActor func present<R>(_ route: R) async throws -> R.Result where R : ResultRoute
@@ -528,8 +531,13 @@ ModoraRouter | ModuleDestination.resultCheck(for:) | @MainActor static func resu
 ModoraRouter | ModuleDestination.resultCheck(for:) | @MainActor static func resultCheck<R>(for type: R.Type) -> ModuleDestination.UnconstrainedResult where R : ModuleRoute
 ModoraRouter | ModuleRouter.canOpen(_:) | @MainActor func canOpen(_ route: any ModuleRoute) -> Bool
 ModoraRouter | ModuleRouter.cancelResult() | @MainActor func cancelResult()
+ModoraRouter | ModuleRouter.emit(_:) | @discardableResult @MainActor func emit<R>(_ route: R.Type) -> Bool where R : CallbackRoute, R.Callbacks == () -> ()
+ModoraRouter | ModuleRouter.emit(_:callback:) | @discardableResult @MainActor func emit<R>(_ route: R.Type, callback: KeyPath<R.Callbacks, (() -> Void)?>) -> Bool where R : CallbackRoute
+ModoraRouter | ModuleRouter.emit(_:callback:value:) | @discardableResult @MainActor func emit<R, Value>(_ route: R.Type, callback: KeyPath<R.Callbacks, ((Value) -> Void)?>, value: Value) -> Bool where R : CallbackRoute
+ModoraRouter | ModuleRouter.emit(_:value:) | @discardableResult @MainActor func emit<R, Value>(_ route: R.Type, value: Value) -> Bool where R : CallbackRoute, R.Callbacks == (Value) -> ()
 ModoraRouter | ModuleRouter.finish(_:returning:) | @discardableResult @MainActor func finish<R>(_ type: R.Type, returning value: R.Result) -> Bool where R : ResultRoute
 ModoraRouter | ModuleRouter.open(_:) | @MainActor func open<R>(_ route: R) where R : ModuleRoute
+ModoraRouter | ModuleRouter.open(_:callbacks:) | @discardableResult @MainActor func open<R>(_ route: R, callbacks: R.Callbacks) -> NavigationRequest where R : CallbackRoute
 ModoraRouter | ModuleRouter.perform(_:) | @MainActor func perform<R>(_ route: R) async throws where R : ActionRoute
 ModoraRouter | ModuleRouter.resolve(_:) | @MainActor func resolve<R>(_ route: R) async throws -> R.Output where R : TypedRoute
 ModoraRouter | ModuleRouter.resolve(_:as:) | @MainActor func resolve<T>(_ route: any ModuleRoute, as type: T.Type) async throws -> T

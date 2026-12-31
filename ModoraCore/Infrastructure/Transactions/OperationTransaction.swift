@@ -69,6 +69,8 @@ package final class OperationOrigin {
         self.transaction = transaction
     }
 
+    /// 区分候选页面的构造回调与用户从旧页面独立触发的操作。实例回调也携带事务根。
+    package func belongs(to root: OperationOrigin) -> Bool { self === root || transaction === root }
     package static func source(in manager: ModoraManager) -> OperationOrigin? {
         // 系统通知接管按目标窗口独立记录候选者。普通业务命令应直接捕获 current。
         current?.manager === manager ? current : nil

@@ -14,12 +14,14 @@
 | 能力 | SwiftPM 产品 | CocoaPods 子规格 |
 | --- | --- | --- |
 | 业务模块、子应用生命周期与依赖管理 | `ModoraModule` | `Modora/Module` |
-| 类型安全路由、异步拦截与请求恢复 | `ModoraRouter` | `Modora/Router` |
+| 类型安全路由、页面回调、异步拦截与请求恢复 | `ModoraRouter` | `Modora/Router` |
 | 按需注入、作用域与资源回收 | `ModoraService` | `Modora/Service` |
 | 将外部 URL 转换为类型安全路由 | `ModoraDeepLink` | `Modora/DeepLink` |
 | 隔离测试与预览 | `ModoraTesting` | `Modora/Testing` |
 
 `Modora` 包含前三项和 UI 适配层。DeepLink 和 Testing 需单独添加。
+
+2.1 通过 [CallbackRoute](Documentation/Guide.md#页面回调) 支持单个闭包、多个具名回调和枚举事件。
 
 升级前请查看[迁移到 2.0](Documentation/Guide.md#迁移到-20)，了解预建对象绑定与异步属性的变化。
 
@@ -30,7 +32,7 @@
 在 Xcode 中添加下方仓库并选择所需产品，或在 `Package.swift` 中声明依赖。
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.0.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.1.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraService", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -45,7 +47,7 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.0.0'
+  pod 'Modora', '2.1.0'
 end
 ```
 
@@ -54,7 +56,7 @@ end
 只需三项功能时，将上面的 Pod 声明换成
 
 ```ruby
-pod 'Modora', '2.0.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '2.1.0', :subspecs => %w[Module Router Service]
 ```
 
 ## 按需注入服务

@@ -24,10 +24,36 @@ public final class Injected<Value> {
 
     @inline(__always)
     public var wrappedValue: Value {
-        guard let storage = try? value() else {
-            preconditionFailure("请在注入完成后、所属作用域结束前读取服务，异步回调请使用 $属性.value()")
+        do {
+            return try value()
+        } catch {
+            Self.reportFailure(error)
         }
-        return storage
+    }
+
+    /// 仅在必选属性读取失败时生成诊断。工厂可能抛出包含路径、URL 或令牌的业务错误，
+    /// 这里使用固定分类，绝不拼接底层描述。投影属性仍原样抛出错误，供业务自行恢复。
+    @inline(never)
+    private static func reportFailure(_ error: Error) -> Never {
+        let reason: String
+        switch error {
+        case ModoraError.missingService: reason = "missingService"
+        case ModoraError.duplicateService: reason = "duplicateService"
+        case ModoraError.circularDependency: reason = "circularDependency"
+        case ModoraError.incompatibleServiceConfiguration:
+            reason = "incompatibleServiceConfiguration"
+        case ModoraError.invalidService: reason = "invalidService"
+        case ModoraError.lifetimeMismatch: reason = "lifetimeMismatch"
+        case ModoraError.injectionEnded: reason = "injectionEnded"
+        case ModoraError.serviceInitializing: reason = "serviceInitializing"
+        case ModoraError.moduleDisabled: reason = "moduleDisabled"
+        case ModoraError.alreadyBound: reason = "alreadyBound"
+        case is CancellationError: reason = "cancelled"
+        default: reason = "resolutionFailed"
+        }
+        fatalError(
+            "@Injected<\(String(describing: Value.self))> [\(reason)]，可恢复的读取请用 try $属性.value()"
+        )
     }
 
     public var projectedValue: Injected<Value> {

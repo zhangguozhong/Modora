@@ -46,13 +46,13 @@ Manual binding blocks reads during asynchronous preparation and revokes access i
 
 ## Installation
 
-The examples use Modora 2.0.0. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 2.1.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `2.0.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `2.1.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -61,7 +61,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.0.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.1.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -78,25 +78,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.0.0'
+  pod 'Modora', '2.1.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '2.0.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '2.1.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '2.0.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '2.0.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 2.0.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '2.1.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '2.1.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 2.1.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '2.0.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '2.1.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '2.0.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '2.1.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.
@@ -282,7 +282,7 @@ final class OrderViewModel {
 
 ### Session changes, cancellation and migration
 
-| Scenario | Behavior and guidance for 2.0.0 |
+| Scenario | Behavior and guidance for 2.1.0 |
 | --- | --- |
 | Account switch | `resetSession()` immediately hides the previous session cache from new models. Cleanup follows in queue order. Optional reads can return nil during this interval. If the next operation needs the new service, wait for `await modora.waitUntilIdle()` in the host before reading from the new model. |
 | Cancellation | Cleanup in a cancelled task can still synchronously read committed entries from a valid source. Creating a service or loading asynchronously requires an active task. Use optional properties or throwing projections across cancellation and sign-out boundaries. |
@@ -597,6 +597,92 @@ let address = try await modora.present(PickAddress())
 
 Register `PickAddress` as a page. The destination uses its own `router.finish(PickAddress.self, returning: selectedAddress)` or `router.cancelResult()`. The host decides how to return. The one-shot result waits outside the navigation transaction. Replacement, unload, reset and disconnection cancel outstanding results. The request budget does not limit user interaction time.
 
+### Page callbacks
+
+Define `Callbacks` on the route and keep the existing `@Route` registration. A single value or enum event uses a trailing closure. A struct with key paths supports independent handlers. The examples show the contract, caller and destination. Open and emit on the main actor.
+
+```swift
+struct CityPicker: CallbackRoute {
+    typealias Callbacks = (String) -> Void
+}
+
+struct EditOrder: CallbackRoute {
+    let id: String
+
+    struct Callbacks {
+        var onSaved: ((String) -> Void)?
+        var onRefresh: (() -> Void)?
+    }
+}
+
+struct TrackOrder: CallbackRoute {
+    enum Event {
+        case paid(String)
+        case cancelled
+    }
+
+    typealias Callbacks = (Event) -> Void
+}
+```
+
+Choose one call at the originating page. A page can use its own `router.open` in place of `modora.open`.
+
+```swift
+modora.open(CityPicker()) { city in
+    print(city)
+}
+
+let request = modora.open(
+    EditOrder(id: orderID),
+    callbacks: .init(onSaved: { [weak self] id in
+        self?.refreshOrder(id)
+    })
+)
+
+modora.open(TrackOrder()) { event in
+    switch event {
+    case .paid(let id):
+        print(id)
+    case .cancelled:
+        break
+    }
+}
+```
+
+Each destination emits only its own contract using its page router.
+
+```swift
+router.emit(CityPicker.self, value: city)
+router.emit(EditOrder.self, callback: \.onSaved, value: orderID)
+router.emit(EditOrder.self, callback: \.onRefresh)
+router.emit(TrackOrder.self, value: .paid(orderID))
+```
+
+- Use ordinary synchronous closures returning Void with zero or one argument. Group related values in a struct. Export the contract, members and explicit public initializers across modules.
+- Delivery starts after successful navigation settlement. Construction, interception, rollback, stale windows, recursive emission and absent handlers return false without buffering. Delivery does not wait for a UI animation to finish.
+- Keeping the request is optional. Before delivery, `request.cancel()` cancels the pending request where possible. After success it unsubscribes without dismissing the page or changing the receipt. Replacement, unload, reset and disconnection end delivery. Back navigation creates a fresh page without the old subscription.
+- Subscribed requests bypass coalescing and reject redirects. Suspend and resume the original request for login. Use `present` for one result. Actions and independently resolved components have no page subscription. Keep closures out of route fields because history retains the request. Capture owners weakly and manage any tasks started by a handler.
+- Each SwiftUI preview can retain a separate test manager at its root. Pass it into the preview view and create window-bound models inside `withServiceScope`. A manual configuration uses `ModoraManager(types: [], services: [...])` without registration attributes. The build still includes the macro plugin.
+
+```swift
+import ModoraService
+import ModoraTesting
+
+final class PreviewTitle {
+    let text = "Preview"
+}
+
+@MainActor
+func previewManager() -> ModoraManager {
+    ModoraManager.testing(types: []) {
+        $0.override(ServiceFactory(PreviewTitle.self, scope: .application) {
+            PreviewTitle()
+        })
+    }
+}
+```
+
+
 ### External links
 
 Select `ModoraDeepLink` in SPM or `Modora/DeepLink` in CocoaPods. Links construct requests. Register the page for the same `OrderRequest` with your usual `@RouteProvider`. Existing `@Registered + DeepLinkMapping` declarations and explicit mapping allowlists remain supported.
@@ -774,8 +860,11 @@ Run these commands from the framework source tree with the files in your build. 
 Tools/modora validate Sources/*.swift
 Tools/modora graph Sources/*.swift --output graph.json
 Tools/modora manifest --module "$PRODUCT_MODULE_NAME" Sources/*.swift --output expected.txt
-Tools/modora verify expected.txt actual.txt
+Tools/modora verify expected.txt actual.txt --baseline reviewed.txt --report identity.json
+Tools/modora graph --module "$PRODUCT_MODULE_NAME" Sources/*.swift --report checks.json
 ```
+
+Keep an independently reviewed manifest per configuration and architecture. Generate it from a known complete build and review changes separately. Omit `--baseline` for a two-way comparison. The optional JSON report distinguishes failed, incomplete and passed checks. Fail CI on a nonzero exit or a missing, unfinished or unexpected report. Explicit local constructors and typed closures expose dependencies. Dynamic factories and unresolved external types require runtime checks. Use `--partial --report checks.json` when scanning only part of a service catalog. Required injection failures report the type and a safe category. Use `try $property.value()` to handle the original error.
 
 Match the target SDK, architecture, search paths and compilation conditions when evaluating branches. Dynamic types, helpers and aliases may exceed syntax analysis. Offline binary checks verify record counts per architecture and cannot establish identity on their own.
 

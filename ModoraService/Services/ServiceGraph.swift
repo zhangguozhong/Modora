@@ -47,13 +47,12 @@ public extension ModoraManager {
             }
             let definition = try descriptor.factory.definition()
             if let parent,
-                !parent.permits(definition.scope)
-                    || (!parent.allowsModule && descriptor.module != nil)
+                !parent.permits(definition.scope, moduleProvider: descriptor.module != nil)
             {
                 throw ModoraError.lifetimeMismatch(module: caller, service: type)
             }
             guard let edges = definition.dependencies else { return }
-            let lifetime = definition.scope == .transient ? parent : definition.scope
+            let lifetime = definition.scope.effectiveLifetime(parent: parent)
             let visitKey = Visit(key: key, lifetime: lifetime)
             guard !done.contains(visitKey) else { return }
             guard active.insert(key).inserted else {

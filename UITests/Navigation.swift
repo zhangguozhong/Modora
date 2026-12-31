@@ -12,6 +12,10 @@ final class Navigation: XCTestCase {
         XCTAssertTrue(app.staticTexts["午夜爵士"].waitForExistence(timeout: 3))
         app.buttons["写一条收听笔记"].tap()
         XCTAssertTrue(app.staticTexts["收听笔记 · 午夜爵士"].waitForExistence(timeout: 3))
+        // 通过当前页面的回调将结果送回电台，重建页面后仍可看见保存记录。
+        app.buttons["保存并返回"].tap()
+        XCTAssertTrue(app.staticTexts["最近保存 · 午夜爵士"].waitForExistence(timeout: 3))
+        app.buttons["写一条收听笔记"].tap()
         app.buttons["返回电台"].tap()
         XCTAssertTrue(app.staticTexts["午夜爵士"].waitForExistence(timeout: 3))
     }

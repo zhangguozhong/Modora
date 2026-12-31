@@ -6,6 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 source Tests/modules.sh
 modora_build_modules "$tmp" dynamic -O
 bash Tests/core-contracts.sh "$tmp"
+bash Tests/Callbacks/check.sh "$tmp"
 build() {
     xcrun swiftc -O -I "$tmp" -L "$tmp" -Xlinker -rpath -Xlinker "$tmp" \
         -load-plugin-library "$tmp/libModoraMacros.dylib" "$@"

@@ -89,7 +89,8 @@ private final class ClientModel {
 #if WITH_ROUTER
 import ModoraRouter
 
-struct ProbeRequest: TypedRoute {
+struct ProbeRequest: TypedRoute, CallbackRoute {
+    typealias Callbacks = (String) -> Void
     typealias Output = String
 }
 
@@ -206,7 +207,13 @@ struct Client {
         precondition(releases == 2 && manager.presentationID == prior)
         let result = try await manager.resolve(route)
         precondition(result == "route")
-        manager.open(route)
+        var received: String?
+        let request = manager.open(route) { received = $0 }
+        _ = try await request.value()
+        precondition(manager.currentRouter?.emit(ProbeRequest.self, value: result) == true)
+        precondition(received == result)
+        request.cancel()
+        precondition(manager.currentRouter?.emit(ProbeRequest.self, value: result) == false)
         await manager.waitUntilIdle()
         precondition(manager.currentPage as? String == result)
         #if WITH_MODULE

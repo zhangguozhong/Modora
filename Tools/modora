@@ -1,44 +1,133 @@
 #!/usr/bin/env python3
 """构建端检查。声明和运行清单按模块限定名逐项核对，不能用记录数量代替类型身份。"""
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
-from collections import Counter
+import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("command", choices=["validate", "graph", "manifest", "verify"])
 parser.add_argument("files", nargs="+", type=Path)
 parser.add_argument("--module", default=os.getenv("PRODUCT_MODULE_NAME"))
 parser.add_argument("--output", type=Path)
+parser.add_argument("--report", type=Path, help="即使语义检查失败也生成版本化 JSON 报告")
+parser.add_argument("--baseline", type=Path, help="verify 时额外核对独立审核的全量清单")
+parser.add_argument("--partial", action="store_true", help="输入只是部分服务目录，未提供的依赖标为待核实")
 args = parser.parse_args()
 
-if args.command == "verify":
-    if len(args.files) != 2:
-        parser.error("verify 需要预期和实际两份清单")
-    expected, actual = (Counter(line.strip() for line in path.read_text().splitlines() if line.strip())
-                        for path in args.files)
-    if not expected:
-        sys.exit("empty registration manifest")
-    for label, entries in [("missing", expected - actual), ("unexpected", actual - expected)]:
-        for entry in sorted(entries.elements()):
-            print(label, entry, file=sys.stderr)
-    if actual != expected or any(n != 1 for n in expected.values()):
-        sys.exit("registration identity mismatch or duplicate")
+
+def publish(path, data):
+    # 单次替换保证并行读取者只能看到完整文件，不把半份清单误当作构建结果。
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf8") as f:
+        f.write(data)
+    os.replace(f.name, path)
+
+
+def read_names(path):
+    return Counter(line.strip() for line in path.read_text().splitlines() if line.strip())
+
+
+def verify(report):
+    expected, actual = map(read_names, args.files)
+    report["registrations"] = sorted(actual.elements())
+    checks = [("binary", expected, actual)]
+    if args.baseline:
+        checks.append(("source", read_names(args.baseline), expected))
+    for stage, reference, observed in checks:
+        if not reference:
+            report["errors"].append("empty registration manifest")
+        diff = {
+            "missing": sorted((reference - observed).elements()),
+            "unexpected": sorted((observed - reference).elements()),
+            "duplicate": sorted(k for k, n in (reference | observed).items() if n > 1),
+        }
+        report[stage] = diff
+        for label, entries in diff.items():
+            for entry in entries:
+                report["errors"].append(f"{stage} {label} {entry}")
+    if report["errors"]:
+        for diagnostic in report["errors"]:
+            print(diagnostic, file=sys.stderr)
+        print("registration identity mismatch or duplicate", file=sys.stderr)
+        return 1
     print("PASS registration identities", len(actual))
-else:
+    return 0
+
+
+def inspect(report):
     env = dict(os.environ, MODORA_GRAPH_MODE=args.command)
+    for key in ("MODORA_GRAPH_PARTIAL", "MODORA_GRAPH_REPORT", "MODORA_GRAPH_MODULE"):
+        env.pop(key, None)
     if args.module:
         env["MODORA_GRAPH_MODULE"] = args.module
-    if args.command == "manifest" and not args.module:
-        parser.error("manifest 需要 --module 或 PRODUCT_MODULE_NAME")
-    result = subprocess.run([Path(__file__).with_name("check.sh"), "--graph", *args.files],
-                            env=env, stdout=subprocess.PIPE, text=True)
+    if args.partial:
+        env["MODORA_GRAPH_PARTIAL"] = "1"
+    with tempfile.TemporaryDirectory() as directory:
+        details = Path(directory) / "graph.json"
+        if args.report:
+            env["MODORA_GRAPH_REPORT"] = str(details)
+        result = subprocess.run([Path(__file__).with_name("check.sh"), "--graph", *args.files],
+                                env=env, stdout=subprocess.PIPE, text=True)
+        if args.report:
+            if not details.exists():
+                report["errors"].append("checker failed before producing diagnostics")
+                return 2
+            report.update(json.loads(details.read_text()))
     if result.returncode:
-        sys.exit(result.returncode)
+        return result.returncode
     if args.output:
-        args.output.write_text(result.stdout)
+        publish(args.output, result.stdout)
     else:
         print(result.stdout, end="")
+    return 0
+
+
+def main():
+    if args.command == "verify" and len(args.files) != 2:
+        parser.error("verify 需要预期和实际两份清单")
+    if args.command == "manifest" and not args.module:
+        parser.error("manifest 需要 --module 或 PRODUCT_MODULE_NAME")
+    if args.baseline and args.command != "verify":
+        parser.error("--baseline 仅用于 verify")
+    if args.partial and (not args.report or args.command not in ("graph", "validate")):
+        parser.error("--partial 需要 graph 或 validate 并指定 --report")
+    inputs = {path.resolve() for path in args.files}
+    if args.baseline:
+        if args.baseline.resolve() in inputs:
+            parser.error("审核基线必须独立于源码和实际清单")
+        inputs.add(args.baseline.resolve())
+    for path in (args.report, args.output):
+        if path:
+            if path.resolve() in inputs:
+                parser.error("输出与输入或其他报告路径冲突")
+            inputs.add(path.resolve())
+
+    report = {
+        "schemaVersion": 1, "command": args.command, "module": args.module,
+        "target": os.getenv("SWIFT_TARGET"), "configuration": os.getenv("CONFIGURATION"),
+        "conditions": sorted(os.getenv("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()),
+        "partial": args.partial, "errors": [], "unverified": [], "status": "failed",
+    }
+    # 清除本次指定的旧产物。发生中断、缺文件或工具异常时，不能让 CI 读取上一次的成功报告。
+    if args.report:
+        publish(args.report, json.dumps(dict(report, status="running")))
+    if args.output and args.command != "verify" and args.output.exists():
+        args.output.unlink()
+    try:
+        code = verify(report) if args.command == "verify" else inspect(report)
+    except (OSError, ValueError) as exc:
+        report["errors"].append(type(exc).__name__)
+        print(exc, file=sys.stderr)
+        code = 2
+    if not code:
+        report["status"] = "incomplete" if report["unverified"] else "passed"
+    if args.report:
+        publish(args.report, json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    return code
+
+
+sys.exit(main())

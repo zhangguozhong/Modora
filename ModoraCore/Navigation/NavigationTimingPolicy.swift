@@ -25,13 +25,16 @@ extension ModoraManager {
         else {
             return
         }
-        if pendingRequest !== scheduler.running {
-            pendingRequest?.reject(RequestFailure.replaced)
-        }
+        // 先完整移交等待位，再释放旧订阅。旧回调捕获对象的析构可能同步取消新请求或重置会话，
+        // 此时取消入口必须能找到新等待者，且清理后不能把它重新写回。
+        let previous = pendingRequest
+        let previousCommand = pendingNavigation
         pendingRequest = scheduler.running
         pendingSource = commandSource
         pendingNavigation = command
         pendingRequest?.deferUntilActive(in: self)
+        if previous !== pendingRequest { previous?.reject(RequestFailure.replaced) }
+        withExtendedLifetime(previousCommand) {}
     }
 
     /// 在目录更新前检查路由提供者和实际目的地。重新启用不能复活已卸载的请求。

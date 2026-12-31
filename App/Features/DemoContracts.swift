@@ -15,7 +15,9 @@ protocol NowPlaying: AnyObject {
     }
 }
 
-struct NoteDraft: ModuleRoute {
+struct NoteDraft: CallbackRoute {
+    // 通知发起方保存的标题，历史记录只保存下面的业务参数。
+    typealias Callbacks = (String) -> Void
     let title: String
 }
 

@@ -159,6 +159,8 @@ extension ModoraManager: PresentationOperations {
         // 先完成所有可失败的验证。退出旧页以后不再从候选快照回滚历史。
         try transaction.checkBudget()
         transaction.commit(in: self)
+        // 在退出通知和同模块换页的清理回调之前撤销旧订阅。候选事务失败不会抵达这里。
+        invalidatePageSubscription()
         if entering {
             // 旧页先交出独占资源。announceExit 用展示令牌去重，exitModule 可安全复用它。
             if let old = previous {
@@ -229,6 +231,8 @@ extension ModoraManager: PresentationOperations {
             return
         }
         exitingToken = token
+        // 在退出通知和同模块换页的清理回调之前撤销旧订阅。候选事务失败不会抵达这里。
+        invalidatePageSubscription()
         withModuleCallback(item.id) {
             (instances[item.id] as? SubApplicationLifecycle)?.subAppWillExit()
         }

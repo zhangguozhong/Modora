@@ -9,29 +9,30 @@ extension ModoraManager {
         invalidateOutstanding(.reset(scope))
     }
 
-    /// 先提交边界命令再发出取消回调，取消回调仍受原代次约束。
+    /// 撤销旧代次时，清理动作及捕获对象的析构都不能取得新会话的操作权限。
     func invalidateOutstanding(_ boundary: OperationCommand) {
         let expired = contextGeneration
         contextGeneration = UUID()
-        awaitingDelivery?.reject(CancellationError())
-        pageCompletion?.cancel()
-        pageCompletion = nil
-        pendingNavigation = nil
-        let outgoing = outgoingRequests
-        outgoingRequests.removeAll()
-        currentOperation?.cancel()
-        for cancel in outgoing.values {
-            cancel()
-        }
-        commandReview?.invalidate(nil)
-        scheduler.discardPendingRequests()
-        // 替换窗口的边界属于新代次，旧命令只保留状态迁移和退出清理。
-        if case .lifecycle(let change, _) = boundary {
-            scheduler.submit(.lifecycle(change, contextGeneration), to: self)
-        } else {
-            scheduler.submit(boundary, to: self)
-        }
         SceneOrigin.$current.withValue(SceneOrigin(self, generation: expired)) {
+            awaitingDelivery?.reject(CancellationError())
+            let previous = pageCompletion
+            pageCompletion = nil
+            previous?.cancel()
+            pendingNavigation = nil
+            let outgoing = outgoingRequests
+            outgoingRequests.removeAll()
+            currentOperation?.cancel()
+            for cancel in outgoing.values {
+                cancel()
+            }
+            commandReview?.invalidate(nil)
+            scheduler.discardPendingRequests()
+            // 替换窗口的边界属于新代次，旧命令只保留状态迁移和退出清理。
+            if case .lifecycle(let change, _) = boundary {
+                scheduler.submit(.lifecycle(change, contextGeneration), to: self)
+            } else {
+                scheduler.submit(boundary, to: self)
+            }
             eventState?.cancel(generation: expired)
         }
     }

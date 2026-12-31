@@ -46,13 +46,13 @@ func attach(_ model: ExistingModel, to modora: ModoraManager) async throws
 
 ## 安装
 
-以下示例使用 Modora 2.0.0。SwiftPM 和 CocoaPods 均支持按需导入。
+以下示例使用 Modora 2.1.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `2.0.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `2.1.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -61,7 +61,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.0.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.1.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -78,25 +78,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.0.0'
+  pod 'Modora', '2.1.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '2.0.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '2.1.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '2.0.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '2.0.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 2.0.0'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '2.1.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '2.1.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 2.1.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '2.0.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '2.1.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '2.0.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '2.1.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。
@@ -204,7 +204,7 @@ final class ProfileStore {
 
 - 在主执行器调用异步入口。不要在 `init` 中读取注入属性，也不要在 `prepare` 内排队等待同一管理器。使用 `service` 直接获取模块提供的实例会像显式启动一样保留它。
 - `.application` 在同一 ApplicationContext 内共享，手动工厂跨窗口共享时应复用同一工厂值。`.scene` 随窗口结束，`.session` 随会话重置，`.transient` 每次新建。`.module` 要求真实模块，`.page` 要求页面、绑定或路由结果上下文。独立路由需要按次缓存时请选择 `.page`。
-- 在 `withServiceScope` 内创建窗口对象。普通值结果若需要保留清理动作，可用 `resolveScoped`，并在使用期间手动绑定的对象在异步准备阶段不可读取，重置会话时立即失去访问权限。保留返回的 `ScopedValue`。已有 `resolve`、`open` 和 `perform` 调用保持不变。
+- 在 `withServiceScope` 内创建窗口对象。普通值结果若需要保留清理动作，可用 `resolveScoped`，并在使用期间保留返回的 `ScopedValue`。已有 `resolve`、`open` 和 `perform` 调用保持不变。
 - 从 0.6.x 迁移时，`modules` 仍包括路由组描述，`instances` 仅包含真实模块实例。独立服务不加入模块列表。请勿按描述数量推断实例数量。手写 Action 应返回 Void。旧 Any 擦除入口在执行后校验结果，框架不会自动重试外部操作。
 
 ### 初始化、回滚与销毁
@@ -282,7 +282,7 @@ final class OrderViewModel {
 
 ### 会话切换、取消与旧代码迁移
 
-| 场景 | 2.0.0 的行为和接入建议 |
+| 场景 | 2.1.0 的行为和接入建议 |
 | --- | --- |
 | 切换账号 | `resetSession()` 立即使旧会话缓存对新模型不可见，资源随后按队列顺序清理。此时可选读取可能返回 nil。需要立即使用新服务时，在宿主等待 `await modora.waitUntilIdle()`，再通过新模型读取。 |
 | 任务取消 | 取消后的清理代码仍可同步读取来源有效的已提交缓存。新建服务和异步加载需要有效任务。跨越取消或注销边界时用可选属性或抛错投影。 |
@@ -597,6 +597,92 @@ let address = try await modora.present(PickAddress())
 
 按普通页面注册 `PickAddress`。目标页面使用本次展示的 `router.finish(PickAddress.self, returning: selectedAddress)` 或 `router.cancelResult()`，随后由宿主决定如何返回。业务结果脱离导航事务等待，单次交付。换页、卸载、重置和断开都会取消未完成的结果。请求总预算不限制用户选择时长。
 
+### 页面回调
+
+在路由契约中定义 `Callbacks`，沿用原有的 `@Route` 注册方式。单个通知或枚举事件可以直接用尾随闭包，多个独立通知使用结构体和 KeyPath。以下示例分别展示契约、调用方和目标页，调用与发送都在主执行器上完成。
+
+```swift
+struct CityPicker: CallbackRoute {
+    typealias Callbacks = (String) -> Void
+}
+
+struct EditOrder: CallbackRoute {
+    let id: String
+
+    struct Callbacks {
+        var onSaved: ((String) -> Void)?
+        var onRefresh: (() -> Void)?
+    }
+}
+
+struct TrackOrder: CallbackRoute {
+    enum Event {
+        case paid(String)
+        case cancelled
+    }
+
+    typealias Callbacks = (Event) -> Void
+}
+```
+
+发起方按需选择一种调用。页面内也可以用自己的 `router.open`。
+
+```swift
+modora.open(CityPicker()) { city in
+    print(city)
+}
+
+let request = modora.open(
+    EditOrder(id: orderID),
+    callbacks: .init(onSaved: { [weak self] id in
+        self?.refreshOrder(id)
+    })
+)
+
+modora.open(TrackOrder()) { event in
+    switch event {
+    case .paid(let id):
+        print(id)
+    case .cancelled:
+        break
+    }
+}
+```
+
+各个目标页通过自己的页面路由器发送对应契约的通知。
+
+```swift
+router.emit(CityPicker.self, value: city)
+router.emit(EditOrder.self, callback: \.onSaved, value: orderID)
+router.emit(EditOrder.self, callback: \.onRefresh)
+router.emit(TrackOrder.self, value: .paid(orderID))
+```
+
+- 使用普通同步闭包，返回 Void，接收零个或一个参数。多个相关字段可以组成结构体。跨模块时公开契约、回调成员及显式的 public 初始化方法。
+- 导航请求成功结算后开始交付，无需等待 UI 动画结束。构建、拦截、回滚、窗口失效、同订阅递归发送或缺少回调时，`emit` 返回 false，不缓存事件。
+- 无需保留请求句柄。交付前 `request.cancel()` 按原有规则取消待处理请求，成功后仅退订，不关闭页面或更改导航回执。换页、卸载、重置和断开都会结束订阅。返回历史页面时重新构建，不恢复旧订阅。
+- 带订阅的请求不合并，拒绝重定向。登录场景请暂停并恢复原请求。一次性结果用 `present`。动作和单独解析的组件没有页面订阅。历史记录会保存路由参数，请勿在参数中另存闭包。建议弱捕获持有者，回调启动的异步任务由业务管理。
+- 每份 SwiftUI 预览都可在根视图独立持有测试管理器，将其传入预览视图，在 `withServiceScope` 内构造窗口模型。手动装配可用 `ModoraManager(types: [], services: [...])` 省去业务注册标记，构建仍包含宏插件。
+
+```swift
+import ModoraService
+import ModoraTesting
+
+final class PreviewTitle {
+    let text = "Preview"
+}
+
+@MainActor
+func previewManager() -> ModoraManager {
+    ModoraManager.testing(types: []) {
+        $0.override(ServiceFactory(PreviewTitle.self, scope: .application) {
+            PreviewTitle()
+        })
+    }
+}
+```
+
+
 ### 外部链接
 
 SPM 选择 `ModoraDeepLink`，Pod 使用 `Modora/DeepLink`。链接只负责构造请求。同一个 `OrderRequest` 仍由业务的 `@RouteProvider` 注册页面。已有的 `@Registered + DeepLinkMapping` 和显式映射白名单继续可用。
@@ -774,8 +860,11 @@ try await ModoraManager.withTestManager(configure: {
 Tools/modora validate Sources/*.swift
 Tools/modora graph Sources/*.swift --output graph.json
 Tools/modora manifest --module "$PRODUCT_MODULE_NAME" Sources/*.swift --output expected.txt
-Tools/modora verify expected.txt actual.txt
+Tools/modora verify expected.txt actual.txt --baseline reviewed.txt --report identity.json
+Tools/modora graph --module "$PRODUCT_MODULE_NAME" Sources/*.swift --report checks.json
 ```
+
+按配置和架构保存独立审核的清单。用确认完整的构建生成基线，后续差异单独评审。省略 `--baseline` 可只做双向核对。可选 JSON 报告区分 failed、incomplete 与 passed。CI 应拒绝非零退出、缺失、未完成或不符合预期的报告。显式的本地构造签名和带类型的闭包可提供依赖边。动态工厂与无法确认的外部类型仍须运行时验证。仅检查部分服务目录时使用 `--partial --report checks.json`。必选注入失败仅提示类型与安全分类，需要处理原始错误时使用 `try $属性.value()`。
 
 条件探针需要匹配目标的 SDK、架构、搜索路径与编译条件。动态类型、辅助函数和类型别名可能超出语法分析范围。离线二进制检查只验证每个架构的记录数量，不能单独证明身份一致。
 

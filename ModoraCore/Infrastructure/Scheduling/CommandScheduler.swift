@@ -142,12 +142,13 @@ package final class CommandScheduler {
         _ route: any ModuleRoute,
         to manager: ModoraManager,
         page: (any PageCompletion)?,
+        source: ModuleRouter? = nil,
         sourceGroup: UUID? = nil,
         beforeExecution: (() -> Void)? = nil,
         completion: @escaping (Result<UUID, Error>) -> Void
     ) -> @MainActor () -> Void {
         let request = schedule(
-            .route(route),
+            .route(route, source),
             to: manager,
             sourceGroup: sourceGroup,
             page: page,

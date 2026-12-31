@@ -94,13 +94,18 @@ public final class NavigationRequest {
     private let reply = Reply<UUID>()
     private weak var manager: ModoraManager?
     private var stop: (@MainActor () -> Void)?
+    /// 交付后的取消仅退订。句柄不延长已关闭页面的生命周期。
+    private weak var subscription: (any PageCompletion)?
+    init(rejected: Error) { reply.complete(.failure(rejected)) }
     package init(
         _ manager: ModoraManager,
         route: any ModuleRoute,
         page: (any PageCompletion)? = nil,
+        source: ModuleRouter? = nil,
         sourceGroup: UUID? = nil
     ) {
         self.manager = manager
+        if page?.isSubscription == true { subscription = page }
         guard manager.acceptsInput else {
             reply.complete(.failure(ModoraError.injectionEnded))
             return
@@ -118,14 +123,27 @@ public final class NavigationRequest {
             route,
             to: manager,
             page: page,
+            source: source,
             sourceGroup: sourceGroup
         ) {
-            [reply] result in
+            [reply, weak page, weak manager] result in
+            if let channel = page as? any RouteActivation, let manager,
+                manager.pageCompletion === channel,
+                case .success(let token) = result
+            {
+                channel.activate(token)
+            }
             reply.complete(result)
         }
     }
     public var isFinished: Bool { reply.outcome != nil }
-    public func cancel() { stop?() }
+    public func cancel() {
+        stop?()
+        if let subscription {
+            if manager?.pageCompletion === subscription { manager?.pageCompletion = nil }
+            subscription.cancel()
+        }
+    }
 
     public func value() async throws -> UUID {
         if let outcome = reply.outcome { return try outcome.get() }
@@ -172,7 +190,12 @@ public extension ModoraManager {
                 try await interaction.reply.read()
             },
             onCancel: {
-                Task { @MainActor in interaction.cancel() }
+                Task { @MainActor [weak self] in
+                    if self?.pageCompletion === interaction {
+                        self?.pageCompletion = nil
+                    }
+                    interaction.cancel()
+                }
             }
         )
     }
@@ -196,7 +219,9 @@ public extension ModuleRouter {
         guard let manager, manager.acceptsInput, manager.contextGeneration == generation,
             manager.presentation?.token == token
         else { return }
-        manager.pageCompletion?.cancel()
+        guard manager.pageCompletion?.isSubscription != true else { return }
+        let result = manager.pageCompletion
         manager.pageCompletion = nil
+        result?.cancel()
     }
 }
