@@ -11,6 +11,7 @@ protocol RouteActivation: PageCompletion {
 @MainActor
 final class RouteSubscription<Route: CallbackRoute>: RouteActivation {
     var isSubscription: Bool { true }
+    var isOpen: Bool { callbacks != nil }
     private enum State {
         case pending
         case active(UUID)

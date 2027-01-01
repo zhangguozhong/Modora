@@ -19,9 +19,11 @@
 		0E0B4951BE1B6627EDF8D65F /* ServiceAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F5D7B4B43B04A31C43CB3F2 /* ServiceAccess.swift */; };
 		0FD80F5BB978F12E1993F41A /* ModuleLifecycleEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A3E1AD385428DE342F50568 /* ModuleLifecycleEvent.swift */; };
 		104734302E05394B3FB625AB /* ServiceGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A85D26D060954E1CC7C0F10 /* ServiceGraph.swift */; };
+		12256F1EC46431D50C623F8D /* UIKitNavigationAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8586EFBF0798275543821EF0 /* UIKitNavigationAdapter.swift */; };
 		126E1E67FA32406551C4341E /* ApplicationContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6CE311F14CC1520D9B6FC99 /* ApplicationContext.swift */; };
 		15BCE456BB639DCA9AA1932C /* ModoraRegistry.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = CA94FAA4AD99885B85946ABE /* ModoraRegistry.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		168EE4E8AEA1BE1C6D0206DB /* SceneConnectionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C64A8AC2D3AE7D2C5BAD403 /* SceneConnectionState.swift */; };
+		17C9CC291591531B40B5E7DB /* ModoraManager+NavigationAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1763CAC64592596F85F57608 /* ModoraManager+NavigationAttachment.swift */; };
 		1846CAFFC56FB3DF1825AAC9 /* ModuleReclaimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E84185D296F08B53403D5E5 /* ModuleReclaimer.swift */; };
 		186942AD482301C9F194E1FA /* Exports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08A574AB69A5ABC5F2ADB21C /* Exports.swift */; };
 		18E63F08EBA6516C4A7B8DE3 /* ReviewDecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12771DC5810054BE57D04E7 /* ReviewDecision.swift */; };
@@ -33,11 +35,14 @@
 		1DCEA7EB0C58B2596F783A36 /* ModoraCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 49EABD916F9B5DAAA9042537 /* ModoraCore.framework */; };
 		1EDB420CAC40ADBF05A45F19 /* BizModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C46D7E6CECCEA3EE28CB306 /* BizModule.swift */; };
 		1F80B2EEB49FA27B663D7BFC /* TransactionExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD03A61D35778DC192B8C0B0 /* TransactionExecutor.swift */; };
+		1FF0672591D9601D5FE7E328 /* NavigationGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F148C522349608A700E68EDE /* NavigationGate.swift */; };
 		201673B100FF8F246D3539AF /* DependencyGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46847C6354BDC21783A67EB9 /* DependencyGraph.swift */; };
 		21DE5C04227EFECDD6193952 /* ModoraManager+Lifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06FCFB3D309014DEE49D3410 /* ModoraManager+Lifecycle.swift */; };
 		22E381A8672F0D49C3EE8093 /* ReviewScheduling.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EDB4BF341462ACC8D7A08E7 /* ReviewScheduling.swift */; };
+		26284F8470F5808504BC6061 /* PresentationEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C06170929240712CFB429117 /* PresentationEntry.swift */; };
 		26B5AD3FFCC5BEA25FDE8B88 /* ScopedRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F5B1E87771CBE6F3E7C3AD8 /* ScopedRoute.swift */; };
 		26FE587031F1D2EFCDB7AE42 /* LifecycleState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 138052B6611E789171E22C94 /* LifecycleState.swift */; };
+		27D3A5FB28866D488BF782C6 /* UIKitNavigationAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8586EFBF0798275543821EF0 /* UIKitNavigationAdapter.swift */; };
 		281868DF3C290CC4BAC9EF0B /* PresentationAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 004337B048FBADE3EE9C4D85 /* PresentationAccess.swift */; };
 		2BF797E66009D0CA11BA9440 /* RouterValidity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C221A89BC15F24595E27CB81 /* RouterValidity.swift */; };
 		2BFC184BFB4C61E2727C9AAE /* ModoraCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 49EABD916F9B5DAAA9042537 /* ModoraCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -106,6 +111,7 @@
 		653C0F682EE6ACAA7BB06D42 /* OperationTransaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B47613B89CA60A3CB27EF3 /* OperationTransaction.swift */; };
 		677A1792AC2DAD62CBDE11A7 /* Links.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59AE3476B743435DF7749E57 /* Links.swift */; };
 		68462F27FE9A967BBD62B0FA /* ModuleControllerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7354E787BFD696B57A4C8DFA /* ModuleControllerView.swift */; };
+		6A5743C5A2E830564198B971 /* ModoraManager+NavigationAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1763CAC64592596F85F57608 /* ModoraManager+NavigationAttachment.swift */; };
 		6B07DC3C306448C0B6B41A8C /* ModoraManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F431F89CD75D8559530050C6 /* ModoraManager.swift */; };
 		6C0F16EC1F0EE23F8C59CBAD /* ModoraPresentation.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 53F71CC95C419128B3B624F4 /* ModoraPresentation.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		6C50A2F859A84DCFE9B0706D /* Lifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4571C7EC82C564A5F3DA8982 /* Lifecycle.swift */; };
@@ -114,7 +120,9 @@
 		6E1EEEC02013B9A7E00F2C10 /* Application.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F65D6836E10C624C207215B /* Application.swift */; };
 		6F52138651F4E5B4EFD160ED /* ScopedValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C42D19D3341BBE0AEF5AC40 /* ScopedValue.swift */; };
 		6F533609AA6E6971402FBDB5 /* ServiceDeclarations.swift in Sources */ = {isa = PBXBuildFile; fileRef = C49F55D5E0465E8501F9A079 /* ServiceDeclarations.swift */; };
+		6FDBFD9B00192F8DB582AAC3 /* SwiftUINavigationAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35DC1835D35257FB26E1FFAC /* SwiftUINavigationAdapter.swift */; };
 		7062553792565A981D6B9060 /* NavigationHistory+Commit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 392A8438630FD00EEE3E65D2 /* NavigationHistory+Commit.swift */; };
+		71FF67C6AB48EF64CD0FA9E2 /* ModoraPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFA3175BBF383C81A81452C8 /* ModoraPageView.swift */; };
 		732C9E33B04C4A0F9028D412 /* OperationDeadline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9183ACEC90B2C2D42AF3EE1F /* OperationDeadline.swift */; };
 		75C4305F0CF4DD7070EE0BFB /* ServiceDependencies.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3585C765CBD08D080CB1182 /* ServiceDependencies.swift */; };
 		76BFEA9C2456796C39D2CEC8 /* ModoraManager+Commands.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAEB831D808D07B7493355DB /* ModoraManager+Commands.swift */; };
@@ -125,16 +133,20 @@
 		7B6F4C42A22A6E2ECF4B31F0 /* SubApplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25F2A66CD7711579235164F2 /* SubApplication.swift */; };
 		7D12BBEFCC3B6664BE58B27C /* ModuleWork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 271A0C6B33013103D9BCBF02 /* ModuleWork.swift */; };
 		7D1E0EEE32B0146E5023B396 /* RoutePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 815CF85B4B8A1002C287071C /* RoutePolicy.swift */; };
+		7D70776E147414839D47E52C /* StackEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AF531C07F1EC160B0409A0D /* StackEvents.swift */; };
+		7E02832CA8D1FE7284F1BFF8 /* NavigationGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F148C522349608A700E68EDE /* NavigationGate.swift */; };
 		7E21E688D53F7A132E9AFB55 /* ModuleDeclarations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF66F21CE403E5F9351A58A /* ModuleDeclarations.swift */; };
 		8064348B658A55AC25252C6C /* ModuleLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBD562EBF3DE86FF70FEA805 /* ModuleLifecycle.swift */; };
 		8157A7F60B40151F9CDFBA90 /* ModuleEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E14EAB92592EFAB68C4BA1 /* ModuleEvents.swift */; };
 		853588A5BB2A2D96C3B2E55D /* ModoraDeepLink.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E706EBD9D655BEFEF5E57493 /* ModoraDeepLink.framework */; };
 		854F74B23B9278D87D44E898 /* ModoraPresentation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 53F71CC95C419128B3B624F4 /* ModoraPresentation.framework */; };
+		891C2014DA358AEA57A6F987 /* StackEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AF531C07F1EC160B0409A0D /* StackEvents.swift */; };
 		897E763CC473FB38E99A2B0D /* ModoraTypeRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4ED0B0A6A8557696CD5F2FE /* ModoraTypeRegistry.swift */; };
 		8A0755E91A5EC3DC206F5D19 /* ModoraInjectedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F82725F6D8C0413899FCA3C /* ModoraInjectedView.swift */; };
 		8BAA51B498E8057F5791C85D /* RegistrationCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A887C6F882F7DC886442601B /* RegistrationCatalog.swift */; };
 		8BAE9708F6A0FD863C688DC7 /* RouterEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C33CE44ADBDCB4BA02746C1E /* RouterEngine.swift */; };
 		8C447AFD9EB34CC5F94AEF9F /* CommandScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00BFA8C8D24C31CE35BB25AF /* CommandScheduler.swift */; };
+		8C62B71201B9F85D4EBBB5C1 /* NavigationAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802254E05812FA5A842BAF6F /* NavigationAttachment.swift */; };
 		8CEB7FB4565F1FDB5B8E4948 /* SwiftUIExports.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8CD4008A26B7D861768EF9B /* SwiftUIExports.swift */; };
 		8D490478535B386B376184AD /* ModoraSceneAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 257C83CCAE2803F995E3767B /* ModoraSceneAdapter.swift */; };
 		8D77564EE6D081170AC1B49F /* ModoraService.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = DA0B977A37AFC059A0929771 /* ModoraService.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -143,6 +155,7 @@
 		8EAE59568253873FAD427596 /* ModoraCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 49EABD916F9B5DAAA9042537 /* ModoraCore.framework */; };
 		93CA8F75A5938C33BF117D74 /* ModoraRouter.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D8EC4533FCD86F0D4A0E7FF6 /* ModoraRouter.framework */; };
 		9443E94D1C56EBE2DB4D0D65 /* ValidationReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48A64CC27B7EDC2878BF8C88 /* ValidationReport.swift */; };
+		95BCBD6D5FD68A38D78DF8D2 /* NavigationAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802254E05812FA5A842BAF6F /* NavigationAttachment.swift */; };
 		970A5E9CDAC9587EC5540B5D /* ModoraModule.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A0E9CBE10448FB76A6D95A4 /* ModoraModule.framework */; };
 		97DE46B990468BF205390995 /* OptionalInjected.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C5CD36D6B3E80C0952B2AF8 /* OptionalInjected.swift */; };
 		983A8716409FB4A7BF1C7EDA /* RouteBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF8EBCED7A491005A146DD3 /* RouteBuilder.swift */; };
@@ -152,6 +165,7 @@
 		A01578FE2CAB9A36AE5BBBA1 /* RouteCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC05CBD3F88EB28A534780BF /* RouteCoordinator.swift */; };
 		A0C184678AE692B81DB816F4 /* ModoraManager+Service.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74788BF32F96493B4B6BEC00 /* ModoraManager+Service.swift */; };
 		A1AA43AE52C0DE08CE48EFB5 /* ModuleTransaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47E35CFA46851CBBF8BB0AC8 /* ModuleTransaction.swift */; };
+		A1C943B4F0A0E87D54DDB0A5 /* PendingPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50251B2A1817EC738ECD89CA /* PendingPresentation.swift */; };
 		A5B257E0983D426E9F4D1DFE /* ScopeReleaseCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 676C3BA52466009CBFF3277A /* ScopeReleaseCoordinator.swift */; };
 		A626A2B440BB44B5D0A53C13 /* DeepLinkDecodable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98453736D761762D512C24D8 /* DeepLinkDecodable.swift */; };
 		A6DE01F76D399C72F8DC4FD4 /* DeepLinkResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11617B1A7F6BD512848787DD /* DeepLinkResolver.swift */; };
@@ -186,6 +200,7 @@
 		D12BE75ECCBFC0BEBE214716 /* LazyDemand.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45A38E7D5B7F6083BD19CDC /* LazyDemand.swift */; };
 		D23CA91B7FB18B6095D2870D /* EventResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1822145ECF839A62B1EE746C /* EventResult.swift */; };
 		D2556B14B8BDFEDBE38EB5BA /* RouterCallbacks.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84BE4F22A692687B993CFC0 /* RouterCallbacks.swift */; };
+		D2B346666D38F65E996CEBD9 /* NavigationPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEBB9C3F34D4DF7696EB9907 /* NavigationPolicy.swift */; };
 		D2D4E5138257C835B9EB12EE /* ModoraManager+Injection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76957413C3960BC261A858AD /* ModoraManager+Injection.swift */; };
 		D755EA5C93B6B2A668BB3DB6 /* EventDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DFD48E4F57ABFC600CC0E13 /* EventDelivery.swift */; };
 		DA2EFD0A483A60B6BE0B6E0D /* DependencyTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13840927E3FEA10B0395EBFB /* DependencyTracker.swift */; };
@@ -214,6 +229,7 @@
 		FC28DE643A87A42256F55495 /* ModuleStartupMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6681C20B4475D0D80EC475FE /* ModuleStartupMetrics.swift */; };
 		FC4E52987AA4DED78091F697 /* IdleReclamationTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E036096DF07AB51C948929C /* IdleReclamationTimer.swift */; };
 		FD6DF3236FB00EED48ABBAD9 /* ApplicationEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = D430D6B893D735D63F8A43CC /* ApplicationEntry.swift */; };
+		FE57D718AB370DBA4781BD9A /* NavigationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5941325281C208CABFD99C3D /* NavigationSession.swift */; };
 		FE5A602D527EB15489B22057 /* ScopeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE571616EA5935E71CE759D0 /* ScopeStore.swift */; };
 		FF53BE14C937B39355BD400F /* ModuleRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 117E4634D0AA2874A7D8AB54 /* ModuleRouter.swift */; };
 		FF967C732FEBAAEEF15CCCB6 /* ApplicationServiceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02AA324C578F6A2A04A27AEE /* ApplicationServiceStore.swift */; };
@@ -456,6 +472,7 @@
 		13C4FC3A5EAED55E397353DF /* ServiceProviding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceProviding.swift; sourceTree = "<group>"; };
 		14FAEA09A9AAE077D7BAE6E3 /* RouterDeclarations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterDeclarations.swift; sourceTree = "<group>"; };
 		150B93012BD1A3E2DDE36C3F /* Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Navigation.swift; sourceTree = "<group>"; };
+		1763CAC64592596F85F57608 /* ModoraManager+NavigationAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModoraManager+NavigationAttachment.swift"; sourceTree = "<group>"; };
 		178A39993F35C3F3C9E7F526 /* ActionServiceReferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionServiceReferences.swift; sourceTree = "<group>"; };
 		1822145ECF839A62B1EE746C /* EventResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventResult.swift; sourceTree = "<group>"; };
 		19E14EAB92592EFAB68C4BA1 /* ModuleEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleEvents.swift; sourceTree = "<group>"; };
@@ -479,9 +496,11 @@
 		3352CB0F48ABDA0D2386BF2B /* ModuleEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleEngine.swift; sourceTree = "<group>"; };
 		35AA09D80293CFA2BAC29BC0 /* ModuleHostView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleHostView.swift; sourceTree = "<group>"; };
 		35C6880F85C782138DC90D58 /* ModuleDescriptor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleDescriptor.swift; sourceTree = "<group>"; };
+		35DC1835D35257FB26E1FFAC /* SwiftUINavigationAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftUINavigationAdapter.swift; sourceTree = "<group>"; };
 		385AF2F0851B0AA1DE511FEB /* RequirementEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequirementEvent.swift; sourceTree = "<group>"; };
 		392A8438630FD00EEE3E65D2 /* NavigationHistory+Commit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NavigationHistory+Commit.swift"; sourceTree = "<group>"; };
 		3A1942C6FB3DA1EF9603D321 /* ModoraManager+Activation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModoraManager+Activation.swift"; sourceTree = "<group>"; };
+		3AF531C07F1EC160B0409A0D /* StackEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackEvents.swift; sourceTree = "<group>"; };
 		3B10489BF66E178EA65D255B /* ModoraManager+Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModoraManager+Session.swift"; sourceTree = "<group>"; };
 		3BA0B50BBB594BAF05EFE65D /* RouteInterception.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteInterception.swift; sourceTree = "<group>"; };
 		3C46D7E6CECCEA3EE28CB306 /* BizModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BizModule.swift; sourceTree = "<group>"; };
@@ -502,9 +521,11 @@
 		4BF7768FDE60EBB5DCEF6ADC /* ModoraLifecycleModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModoraLifecycleModifier.swift; sourceTree = "<group>"; };
 		4F8059C2255683A33D63FC2A /* TransactionParticipant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionParticipant.swift; sourceTree = "<group>"; };
 		4FDAD132A2F5A0EFCF897038 /* InjectionContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InjectionContext.swift; sourceTree = "<group>"; };
+		50251B2A1817EC738ECD89CA /* PendingPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingPresentation.swift; sourceTree = "<group>"; };
 		524B13D3905A25B12F417A74 /* ModoraManager+Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModoraManager+Diagnostics.swift"; sourceTree = "<group>"; };
 		53304F47785DB5B4D3E0655A /* ModuleLifetime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleLifetime.swift; sourceTree = "<group>"; };
 		53F71CC95C419128B3B624F4 /* ModoraPresentation.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ModoraPresentation.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		5941325281C208CABFD99C3D /* NavigationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationSession.swift; sourceTree = "<group>"; };
 		59AE3476B743435DF7749E57 /* Links.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Links.swift; sourceTree = "<group>"; };
 		59F1D6D6683C6A766F47C67C /* CapabilityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapabilityStore.swift; sourceTree = "<group>"; };
 		5B9A3EBB3C8CFAEAA5892DBE /* TypeDiscoveryResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypeDiscoveryResult.swift; sourceTree = "<group>"; };
@@ -534,9 +555,11 @@
 		7AAE7E2B00898B6EE210CCC6 /* ModoraLinkUI.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ModoraLinkUI.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7CE3E8891CDB8610CC982EA0 /* ServiceResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceResolver.swift; sourceTree = "<group>"; };
 		7EDB4BF341462ACC8D7A08E7 /* ReviewScheduling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewScheduling.swift; sourceTree = "<group>"; };
+		802254E05812FA5A842BAF6F /* NavigationAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationAttachment.swift; sourceTree = "<group>"; };
 		81222C7E5DA131BD550777AB /* MachOSectionScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachOSectionScanner.swift; sourceTree = "<group>"; };
 		815CF85B4B8A1002C287071C /* RoutePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutePolicy.swift; sourceTree = "<group>"; };
 		82FA350EB440DBEAAD7553AC /* SystemEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemEvent.swift; sourceTree = "<group>"; };
+		8586EFBF0798275543821EF0 /* UIKitNavigationAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIKitNavigationAdapter.swift; sourceTree = "<group>"; };
 		8C42D19D3341BBE0AEF5AC40 /* ScopedValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopedValue.swift; sourceTree = "<group>"; };
 		8F5B1E87771CBE6F3E7C3AD8 /* ScopedRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopedRoute.swift; sourceTree = "<group>"; };
 		9183ACEC90B2C2D42AF3EE1F /* OperationDeadline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperationDeadline.swift; sourceTree = "<group>"; };
@@ -563,6 +586,7 @@
 		A9456E29F07D8A9C029F4DE6 /* ServiceAccessContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceAccessContext.swift; sourceTree = "<group>"; };
 		AAEB831D808D07B7493355DB /* ModoraManager+Commands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModoraManager+Commands.swift"; sourceTree = "<group>"; };
 		AD15D0B9E0ADC0963639D645 /* ModuleNavigator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleNavigator.swift; sourceTree = "<group>"; };
+		AFA3175BBF383C81A81452C8 /* ModoraPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModoraPageView.swift; sourceTree = "<group>"; };
 		B1286BD7D2B635A62A2FC2A9 /* RouteCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteCatalog.swift; sourceTree = "<group>"; };
 		B3D794FF85A1119324EEA0F3 /* SceneOrigin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneOrigin.swift; sourceTree = "<group>"; };
 		B3DB9E7625706A1C59C660E0 /* MemoryPressureObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryPressureObserver.swift; sourceTree = "<group>"; };
@@ -575,6 +599,7 @@
 		BD5E082F66D4DC7A4F75AA0D /* ModoraManager+RouteScopes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModoraManager+RouteScopes.swift"; sourceTree = "<group>"; };
 		BD81712CBE95A4ECC3DD18C2 /* NavigationRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationRequest.swift; sourceTree = "<group>"; };
 		BE4BD5936974EC7FD907CBA8 /* ModuleRelease.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleRelease.swift; sourceTree = "<group>"; };
+		C06170929240712CFB429117 /* PresentationEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresentationEntry.swift; sourceTree = "<group>"; };
 		C221A89BC15F24595E27CB81 /* RouterValidity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterValidity.swift; sourceTree = "<group>"; };
 		C24F7F4B3C6E7CC0BB25FAC1 /* OperationCancellation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperationCancellation.swift; sourceTree = "<group>"; };
 		C33CE44ADBDCB4BA02746C1E /* RouterEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterEngine.swift; sourceTree = "<group>"; };
@@ -600,6 +625,7 @@
 		DC6ED43AE9D91C87B91D19CF /* ServiceInjectable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceInjectable.swift; sourceTree = "<group>"; };
 		DD12C46729D5D2DF039FF61E /* NotificationResponseCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationResponseCoordinator.swift; sourceTree = "<group>"; };
 		DE7EE4EF09F3C31B621EAD4F /* OperationCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperationCommand.swift; sourceTree = "<group>"; };
+		DEBB9C3F34D4DF7696EB9907 /* NavigationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationPolicy.swift; sourceTree = "<group>"; };
 		E39256104C546834E04B58BD /* Capabilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Capabilities.swift; sourceTree = "<group>"; };
 		E5137583F2E804A40D7AF136 /* ModuleHostController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleHostController.swift; sourceTree = "<group>"; };
 		E56E53FEDA8D50F712C58296 /* ModulePresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModulePresentation.swift; sourceTree = "<group>"; };
@@ -612,6 +638,7 @@
 		EBED9A94024329CAAA09FD93 /* ActivationIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivationIntent.swift; sourceTree = "<group>"; };
 		EE571616EA5935E71CE759D0 /* ScopeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopeStore.swift; sourceTree = "<group>"; };
 		F12771DC5810054BE57D04E7 /* ReviewDecision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewDecision.swift; sourceTree = "<group>"; };
+		F148C522349608A700E68EDE /* NavigationGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationGate.swift; sourceTree = "<group>"; };
 		F431F89CD75D8559530050C6 /* ModoraManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModoraManager.swift; sourceTree = "<group>"; };
 		F6CE311F14CC1520D9B6FC99 /* ApplicationContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationContext.swift; sourceTree = "<group>"; };
 		F817FE6510077C58FFB77E9B /* CallbackRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallbackRoute.swift; sourceTree = "<group>"; };
@@ -837,6 +864,7 @@
 				7354E787BFD696B57A4C8DFA /* ModuleControllerView.swift */,
 				35AA09D80293CFA2BAC29BC0 /* ModuleHostView.swift */,
 				A8CD4008A26B7D861768EF9B /* SwiftUIExports.swift */,
+				5EE4E56B6383F54640F28BB2 /* Navigation */,
 			);
 			path = ModoraSwiftUI;
 			sourceTree = "<group>";
@@ -915,6 +943,15 @@
 				CF03640F391999A640A145D3 /* ServiceTransaction.swift */,
 			);
 			path = Services;
+			sourceTree = "<group>";
+		};
+		5EE4E56B6383F54640F28BB2 /* Navigation */ = {
+			isa = PBXGroup;
+			children = (
+				AFA3175BBF383C81A81452C8 /* ModoraPageView.swift */,
+				35DC1835D35257FB26E1FFAC /* SwiftUINavigationAdapter.swift */,
+			);
+			path = Navigation;
 			sourceTree = "<group>";
 		};
 		618DFD9FEAA62F97C9249C77 /* Scopes */ = {
@@ -996,6 +1033,18 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		73D952AE1C66DEEC80E45348 /* Navigation */ = {
+			isa = PBXGroup;
+			children = (
+				1763CAC64592596F85F57608 /* ModoraManager+NavigationAttachment.swift */,
+				802254E05812FA5A842BAF6F /* NavigationAttachment.swift */,
+				F148C522349608A700E68EDE /* NavigationGate.swift */,
+				3AF531C07F1EC160B0409A0D /* StackEvents.swift */,
+				8586EFBF0798275543821EF0 /* UIKitNavigationAdapter.swift */,
+			);
+			path = Navigation;
+			sourceTree = "<group>";
+		};
 		78D7DA4B4DF81940360D45CA /* Lifecycle */ = {
 			isa = PBXGroup;
 			children = (
@@ -1032,6 +1081,7 @@
 				257C83CCAE2803F995E3767B /* ModoraSceneAdapter.swift */,
 				E5137583F2E804A40D7AF136 /* ModuleHostController.swift */,
 				C7FD61B0E741B2D6D4F8FCA9 /* UIKitExports.swift */,
+				73D952AE1C66DEEC80E45348 /* Navigation */,
 			);
 			path = ModoraUIKit;
 			sourceTree = "<group>";
@@ -1225,7 +1275,10 @@
 				AD15D0B9E0ADC0963639D645 /* ModuleNavigator.swift */,
 				E56E53FEDA8D50F712C58296 /* ModulePresentation.swift */,
 				F9CC9305ECD218D3B3C13C6A /* NavigationHistory.swift */,
+				DEBB9C3F34D4DF7696EB9907 /* NavigationPolicy.swift */,
 				92A1D308919AABE857F9ECFA /* NavigationTimingPolicy.swift */,
+				50251B2A1817EC738ECD89CA /* PendingPresentation.swift */,
+				C06170929240712CFB429117 /* PresentationEntry.swift */,
 			);
 			path = Navigation;
 			sourceTree = "<group>";
@@ -1338,6 +1391,7 @@
 			children = (
 				1DB6869B4F778642D8EADC24 /* NavigationDelivery.swift */,
 				392A8438630FD00EEE3E65D2 /* NavigationHistory+Commit.swift */,
+				5941325281C208CABFD99C3D /* NavigationSession.swift */,
 				004337B048FBADE3EE9C4D85 /* PresentationAccess.swift */,
 			);
 			path = Navigation;
@@ -1747,9 +1801,14 @@
 				6E1EEEC02013B9A7E00F2C10 /* Application.swift in Sources */,
 				532DC8BFC1812C506DD0A9E7 /* BackgroundSessionCoordinator.swift in Sources */,
 				3BAEB733F74252F96EFEE7C3 /* ModoraApplicationAdapter.swift in Sources */,
+				6A5743C5A2E830564198B971 /* ModoraManager+NavigationAttachment.swift in Sources */,
 				EE47B7F1398A535EAB8ED71C /* ModoraSceneAdapter.swift in Sources */,
 				AD4389A0E97D8A178C3464CD /* ModuleHostController.swift in Sources */,
+				95BCBD6D5FD68A38D78DF8D2 /* NavigationAttachment.swift in Sources */,
+				1FF0672591D9601D5FE7E328 /* NavigationGate.swift in Sources */,
+				891C2014DA358AEA57A6F987 /* StackEvents.swift in Sources */,
 				9D88DB590730048CF2CCF54E /* UIKitExports.swift in Sources */,
+				27D3A5FB28866D488BF782C6 /* UIKitNavigationAdapter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1769,12 +1828,19 @@
 				436CBCF1C5000A98EE5F2B75 /* ModoraApplicationAdapter.swift in Sources */,
 				8A0755E91A5EC3DC206F5D19 /* ModoraInjectedView.swift in Sources */,
 				BD63F113B3E38843F275D52B /* ModoraLifecycleModifier.swift in Sources */,
+				17C9CC291591531B40B5E7DB /* ModoraManager+NavigationAttachment.swift in Sources */,
+				71FF67C6AB48EF64CD0FA9E2 /* ModoraPageView.swift in Sources */,
 				8D490478535B386B376184AD /* ModoraSceneAdapter.swift in Sources */,
 				68462F27FE9A967BBD62B0FA /* ModuleControllerView.swift in Sources */,
 				004E2F30DFB293709A535CD3 /* ModuleHostController.swift in Sources */,
 				6C90FB46B614CAF26823419B /* ModuleHostView.swift in Sources */,
+				8C62B71201B9F85D4EBBB5C1 /* NavigationAttachment.swift in Sources */,
+				7E02832CA8D1FE7284F1BFF8 /* NavigationGate.swift in Sources */,
+				7D70776E147414839D47E52C /* StackEvents.swift in Sources */,
 				8CEB7FB4565F1FDB5B8E4948 /* SwiftUIExports.swift in Sources */,
+				6FDBFD9B00192F8DB582AAC3 /* SwiftUINavigationAdapter.swift in Sources */,
 				33E4CE4C79F495216D07E72A /* UIKitExports.swift in Sources */,
+				12256F1EC46431D50C623F8D /* UIKitNavigationAdapter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1839,11 +1905,14 @@
 				AC8D19EBFA0EAF3D15560D22 /* ModuleUnloadPolicy.swift in Sources */,
 				FFF989843834761686678CE0 /* ModuleUnloader.swift in Sources */,
 				0B0552A2A8FC8BEF05FCF089 /* NavigationHistory.swift in Sources */,
+				D2B346666D38F65E996CEBD9 /* NavigationPolicy.swift in Sources */,
 				E612F60F98E5E65C9617C247 /* NavigationTimingPolicy.swift in Sources */,
 				8D8BFB96EFB6073649845D0F /* OperationCancellation.swift in Sources */,
 				F0D6BFE83A10A3D466ED2CAE /* OperationCommand.swift in Sources */,
 				732C9E33B04C4A0F9028D412 /* OperationDeadline.swift in Sources */,
 				653C0F682EE6ACAA7BB06D42 /* OperationTransaction.swift in Sources */,
+				A1C943B4F0A0E87D54DDB0A5 /* PendingPresentation.swift in Sources */,
+				26284F8470F5808504BC6061 /* PresentationEntry.swift in Sources */,
 				E1A80F9A731BB221DC2613F5 /* RegisteredModuleTypes.swift in Sources */,
 				8BAA51B498E8057F5791C85D /* RegistrationCatalog.swift in Sources */,
 				CBE6B52F09C7CA0A6B0F5837 /* ResourceScope.swift in Sources */,
@@ -1945,6 +2014,7 @@
 				470121544EAC13B3BDAC873A /* ModoraManager+Navigation.swift in Sources */,
 				5BDB4321D8DED646B81B3A67 /* NavigationDelivery.swift in Sources */,
 				7062553792565A981D6B9060 /* NavigationHistory+Commit.swift in Sources */,
+				FE57D718AB370DBA4781BD9A /* NavigationSession.swift in Sources */,
 				281868DF3C290CC4BAC9EF0B /* PresentationAccess.swift in Sources */,
 				983A8716409FB4A7BF1C7EDA /* RouteBuilder.swift in Sources */,
 			);
@@ -2289,6 +2359,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_SWIFT_FLAGS = "$(inherited) -package-name Modora";
 				PRODUCT_BUNDLE_IDENTIFIER = demo.local.ModoraDemo;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -2405,6 +2476,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_SWIFT_FLAGS = "$(inherited) -package-name Modora";
 				PRODUCT_BUNDLE_IDENTIFIER = demo.local.ModoraLinkHost;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2424,6 +2496,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_SWIFT_FLAGS = "$(inherited) -package-name Modora";
 				PRODUCT_BUNDLE_IDENTIFIER = demo.local.ModoraLinkHost;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2573,7 +2646,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 2.1.0;
+				MARKETING_VERSION = 2.3.0;
 				MODORA_HOST_PLUGIN = "$(MODORA_PLUGIN_BASE).dylib";
 				MODORA_PLUGIN_BASE = "$(BUILD_DIR)/ModoraPlugins/$(XCODE_VERSION_ACTUAL)/libModoraMacros";
 				MTL_ENABLE_DEBUG_INFO = NO;
@@ -2657,7 +2730,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 2.1.0;
+				MARKETING_VERSION = 2.3.0;
 				MODORA_HOST_PLUGIN = "$(MODORA_PLUGIN_BASE).dylib";
 				MODORA_PLUGIN_BASE = "$(BUILD_DIR)/ModoraPlugins/$(XCODE_VERSION_ACTUAL)/libModoraMacros";
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
@@ -2730,6 +2803,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_SWIFT_FLAGS = "$(inherited) -package-name Modora";
 				PRODUCT_BUNDLE_IDENTIFIER = demo.local.ModoraDemo;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;

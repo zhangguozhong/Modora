@@ -7,6 +7,7 @@ import Foundation
 public final class LazyInjected<Value> {
     private weak var bindingContext: InjectionContext?
     private var origin: ServiceAccessContext?
+    private weak var pageBinding: ResourceScope?
     private var cached: Value?
     // 加载与缓存均在主执行器完成，避免旧编译器要求业务服务跨隔离域传递。
     private var load: (@MainActor (LazyDemand) async throws -> Value)?
@@ -56,6 +57,7 @@ public final class LazyInjected<Value> {
         recipient = context.recipient
         context.hasDeferredBinding = true
         let page = context.bindingScope
+        pageBinding = page
         let isPage = page != nil
         let owner = context.bindingOwner
         // 窗口与作用域均弱持有。跨登录存活的应用级模块由实例凭据判断有效性。
@@ -129,6 +131,15 @@ public final class LazyInjected<Value> {
         guard lease?.permitsRead != false, let manager, manager.acceptsInput else {
             throw ModoraError.injectionEnded
         }
+        // 独立组件由租约管理，不依附当前展示。保留页面则必须在同一次激活期内完成入队和交付。
+        let activation: UUID? =
+            pageBinding?.scopeID == nil && pageBinding != nil && manager.retainDepth > 0
+            ? manager.activation : nil
+        if let activation {
+            guard manager.pageScope === pageBinding,
+                PageActivation.epoch == nil || PageActivation.epoch == activation
+            else { throw ModoraError.injectionEnded }
+        }
         if let cached {
             return cached
         }
@@ -163,8 +174,13 @@ public final class LazyInjected<Value> {
             operation: {
                 try await withMainActorResult {
                     (continuation: CheckedContinuation<MainActorResult<Value>, Error>) in
+                    if let existing = pending, existing.activation != activation {
+                        existing.transaction?.cancel()
+                        finish(.failure(ModoraError.injectionEnded))
+                    }
                     listeners[id] = continuation
                     let demand = pending ?? LazyDemand()
+                    demand.activation = activation
                     demand.waiters[id] = LazyDemand.Waiter(
                         cancellation: cancellation,
                         origin: source
@@ -186,6 +202,9 @@ public final class LazyInjected<Value> {
                                 return
                             }
                             // 普通对象只借用容器缓存，包装器不能在注销后继续持有旧服务。
+                            guard activation == nil || manager.activation == activation else {
+                                throw ModoraError.injectionEnded
+                            }
                             if demand.active && self.origin == nil {
                                 self.cached = result
                             }
@@ -208,7 +227,8 @@ public final class LazyInjected<Value> {
         )
         try Task.checkCancellation()
         try origin?.authorize(Value.self)
-        guard lease?.permitsRead != false, binding == key, source?.revoked != true,
+        guard activation == nil || activation == manager.activation, lease?.permitsRead != false,
+            binding == key, source?.revoked != true,
             event?.valid != false
         else {
             throw ModoraError.injectionEnded

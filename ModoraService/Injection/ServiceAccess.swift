@@ -79,7 +79,7 @@ extension ModoraManager {
         // 取消任务的 defer 仍可读取已提交的有效缓存。只有创建新服务才要求写权限，
         // 因此取消检查放在缓存未命中之后，并在提交前复核工厂内部触发的取消。
         try Task.checkCancellation()
-        guard currentOperation == nil, scheduler.permitsCacheRead,
+        guard currentOperation == nil, scheduler.permitsCacheRead || pendingUI?.waiting == true,
             serviceContainer.generation == contextGeneration
         else {
             throw InjectionError.notReady(type)

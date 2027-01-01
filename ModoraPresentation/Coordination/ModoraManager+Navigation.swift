@@ -114,6 +114,45 @@ extension ModoraManager: PresentationOperations {
             )
             try transaction.validate(in: self)
         }
+        if let r = scheduler.running, r.isNavigation, r.submittedAfterPop != lastConfirmedPop {
+            throw RequestFailure.replaced
+        }
+        if let fallback = scheduler.running?.fallback {
+            guard fallbackStamp == fallback, presentation == nil,
+                transaction.pendingRedirects.isEmpty
+            else { throw RequestFailure.replaced }
+        }
+        try validateDeparture()
+        // 预提交和最终发布共享同一份保留决策，重建返回不能把已丢弃的访问投影到 UIKit。
+        let replacing = scheduler.running?.replaceTop == true
+        let same = presentation?.id == item.id
+        let shouldRetain =
+            !replacing && retainDepth > 0 && same && navigation == .push
+            && (route != nil || presentation?.route != nil)
+        if replacing && !same && !retainedEntries.isEmpty { throw RequestFailure.unavailable }
+        if shouldRetain && retainedEntries.count >= retainDepth { throw RequestFailure.capacity }
+        // SwiftUI 与 UIKit 使用同一次访问的目标身份。跨入口的轻量历史也按同一规则计算。
+        let candidatePolicy = SceneOrigin.$reviewing.withValue(true) {
+            navigationPolicy(for: item, route: route, target: scheduler.running?.destinationID)
+        }
+        // 普通 Swift 以及自定义同步导航器无需复制历史，也不创建 UI 确认任务。
+        if navigator is HostCheckpoint {
+            var projection: [Any] =
+                replacing || shouldRetain ? retainedEntries.compactMap { $0.view.page } : []
+            if shouldRetain, let page = presentation?.page { projection.append(page) }
+            projection.append(next)
+            var ids = (replacing || shouldRetain) ? retainedEntries.map { $0.view.token } : []
+            if shouldRetain, let id = presentation?.token { ids.append(id) }
+            let path = ids + [token]
+            try await awaitHost(
+                next,
+                transaction,
+                projected: projection,
+                path: path,
+                policy: candidatePolicy
+            )
+        }
+        defer { settlePresentation(transaction) }
         try publish(
             item,
             app: app,
@@ -121,10 +160,26 @@ extension ModoraManager: PresentationOperations {
             page: next,
             router: router,
             token: token,
+            replacing: replacing,
+            shouldRetain: shouldRetain,
+            expectedPolicy: candidatePolicy,
             navigation: navigation,
             transaction: transaction
         )
         transaction.renderingToken = nil
+        let jobs = transaction.firstJobs
+        transaction.firstJobs = []
+        if transaction.isCurrent(in: self), presentationID == token {
+            if !jobs.isEmpty, let request = scheduler.running {
+                let previous = request.hostSettlement
+                request.hostSettlement = { ok in
+                    previous?(ok)
+                    if ok { for action in jobs { router.task(action) } }
+                }
+            } else {
+                for action in jobs { router.task(action) }
+            }
+        }
         if transaction.isCurrent(in: self) {
             for redirect in transaction.pendingRedirects {
                 enqueue(.route(redirect, router))
@@ -140,6 +195,9 @@ extension ModoraManager: PresentationOperations {
         page: Any,
         router: ModuleRouter,
         token: UUID,
+        replacing: Bool,
+        shouldRetain: Bool,
+        expectedPolicy: NavigationPolicy,
         navigation: ActivationIntent.Navigation,
         transaction: OperationTransaction
     ) throws {
@@ -157,8 +215,38 @@ extension ModoraManager: PresentationOperations {
         // 返回目标已由调度器从历史末尾读取。等页面构建和进入前检查通过再移除记录，
         // 这样路由构建抛错时仍可重试。连续打开同一首页不额外增加返回层级。
         // 先完成所有可失败的验证。退出旧页以后不再从候选快照回滚历史。
+        // 策略读取发生在事务提交之前。重建旧访问也保留原策略下限，不能随参数对象改变而降级。
+        let policy = SceneOrigin.$reviewing.withValue(true) {
+            navigationPolicy(for: item, route: route, target: scheduler.running?.destinationID)
+        }
+        try transaction.validate(in: self)
+        try validateDeparture()
+        guard policy == expectedPolicy else { throw RequestFailure.replaced }
+        if let request = scheduler.running, request.isNavigation {
+            (navigator as? HostCheckpoint)?.checkHost()
+            if request.submittedAfterPop != lastConfirmedPop
+                || pendingNative != request.nativeReceipt || navigationHostClosed
+            {
+                throw RequestFailure.replaced
+            }
+        }
         try transaction.checkBudget()
+        try transaction.validate(in: self)
+        try validateDeparture()
+        try finishPresentation(transaction)
         transaction.commit(in: self)
+        var retained: PresentationEntry?
+        if shouldRetain, let prior {
+            retained = PresentationEntry(
+                view: prior,
+                scope: dependencies.detach(),
+                reply: pageCompletion,
+                receiver: receiver
+            )
+            pageCompletion = nil
+        } else if !replacing && !retainedEntries.isEmpty {
+            discardRetainedPages()
+        }
         // 在退出通知和同模块换页的清理回调之前撤销旧订阅。候选事务失败不会抵达这里。
         invalidatePageSubscription()
         if entering {
@@ -181,14 +269,19 @@ extension ModoraManager: PresentationOperations {
             transaction.candidatePage = nil
             return
         }
-        history.commit(
-            navigation,
-            previous: previous,
-            prior: prior,
-            route: route,
-            entering: entering,
-            limit: configuration.maximumHistoryCount
-        )
+        // 替换只结束栈顶。批量返回在提交点一次性消费目标及其上方的记录。
+        if !replacing {
+            history.commit(
+                navigation,
+                previous: previous,
+                prior: prior,
+                route: route,
+                entering: entering,
+                limit: configuration.maximumHistoryCount,
+                retained: retained,
+                target: scheduler.running?.destinationID
+            )
+        }
         if canGoBack != !history.isEmpty {
             canGoBack = !history.isEmpty
         }
@@ -209,13 +302,15 @@ extension ModoraManager: PresentationOperations {
             return
         }
         standalonePresentation = item.routeSource == nil ? nil : item
+        receiver = scheduler.running?.receiver
         presentation = ModulePresentation(
             id: item.id,
             route: route,
             token: token,
             page: page is Void ? nil : page,
             router: router,
-            generation: transaction.generation
+            generation: transaction.generation,
+            navigationPolicy: policy
         )
         if entering && transaction.isCurrent(in: self) {
             moduleStates[item.id] = .active

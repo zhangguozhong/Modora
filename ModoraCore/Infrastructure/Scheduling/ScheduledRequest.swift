@@ -19,6 +19,11 @@ public struct RequestTimings: Sendable {
 public struct RequestEvent: Sendable {
     public let id: UUID
     public let operationID: UUID?
+    /// 只关联公开的访问令牌，不保留路由和用户数据。
+    public let sourcePresentationID: UUID?
+    public let destinationPresentationID: UUID?
+    /// 安全回退仅标记请求性质，不上报具体页面参数。
+    public let isNavigationFallback: Bool
     public let succeeded: Bool
     public let timings: RequestTimings
     /// 各段累计值互斥。执行段包含事务与命令开销，事务内部细分仍读取 timings。
@@ -37,9 +42,11 @@ public struct RequestEvent: Sendable {
 package protocol PageCompletion: AnyObject {
     func cancel()
     var isSubscription: Bool { get }
+    var isOpen: Bool { get }
 }
 package extension PageCompletion {
     var isSubscription: Bool { false }
+    var isOpen: Bool { true }
 }
 extension ModoraManager {
     /// 先摘除再清理，防止释放捕获对象时同步重入。结果等待仍遵循原有的页面切换顺序。
@@ -52,6 +59,22 @@ extension ModoraManager {
 
 @MainActor
 package final class ScheduledRequest {
+    package var receiver: UUID?
+    package var sourceActivation: UUID?
+    package var replaceTop = false
+    /// 同一模块可多次入栈。等待鉴权期间不能重新选取另一条同类型记录。
+    package var destinationID: UUID?
+    package var returnOrigin: UUID?
+    package var fallback: FallbackStamp?
+    package var submittedAfterPop: UUID?
+    package var isNavigation = false
+    /// 异步审核恢复仍需在提交前再次检查离开条件。
+    var checkedDeparture = false
+    package var nativeReceipt: UUID?
+    package func destination(_ m: ModoraManager) -> NavigationHistory.Entry? {
+        guard let destinationID else { return m.history.last }
+        return m.history.entries.first { $0.token == destinationID }?.request
+    }
     package let id = UUID()
     // 同一解析器共用一个可信来源集合，不保留原 URL 或任何外部参数。
     package var sourceGroup: UUID?
@@ -60,6 +83,8 @@ package final class ScheduledRequest {
     package var sequence: UInt64 = 0
     package var beforeExecution: (() -> Void)?
     package var target: ((any ModuleRoute), ModuleRouter?)?
+    /// 已经预展示的宿主回执须与请求共享最终结果。先锁定 done，再允许回执重入。
+    package var hostSettlement: (@MainActor (Bool) -> Void)?
     package var settled: ((Result<UUID, Error>) -> Void)?
     package enum Phase { case queue, review, suspension, execution, activation }
     private var phase: Phase = .queue
@@ -94,6 +119,7 @@ package final class ScheduledRequest {
     let total: OperationDeadline?
     var timings = RequestTimings()
     private var operationID: UUID?
+    private let submittedFrom: UUID?
     private let generation: UUID
     private var stage: OperationDeadline?
     private var timer: Task<Void, Never>?
@@ -105,6 +131,7 @@ package final class ScheduledRequest {
     private var source: OperationOrigin?
     private var queued = true
     package private(set) var done = false
+    var independent: (@MainActor () -> Void)?
     var failure: Error?
     weak var transaction: OperationTransaction? {
         didSet { operationID = transaction?.operationID }
@@ -126,6 +153,7 @@ package final class ScheduledRequest {
         completion: ((Result<UUID, Error>) -> Void)?
     ) {
         self.manager = manager
+        submittedFrom = manager.presentation?.token
         generation = manager.contextGeneration
         self.cancellation = cancellation
         self.page = page
@@ -230,6 +258,12 @@ package final class ScheduledRequest {
             deferredAt = nil
         }
         guard !pending, !done else { return }
+        if let receipt = nativeReceipt, manager?.pendingNative == receipt,
+            manager?.activation == receipt
+        {
+            reject(failure ?? RequestFailure.unavailable)
+            return
+        }
         if let token, let manager, manager.presentation?.token == token,
             manager.presentation?.generation == manager.contextGeneration
         {
@@ -260,6 +294,19 @@ package final class ScheduledRequest {
         let end = ProcessInfo.processInfo.systemUptime
         transition(.execution, at: end)
         done = true
+        let confirm = hostSettlement
+        hostSettlement = nil
+        if case .success = result { confirm?(true) } else { confirm?(false) }
+        if case .failure(let error) = result, let receipt = nativeReceipt, let manager,
+            manager.activation == receipt, manager.pendingNative == receipt
+        {
+            manager.failedReceipt = NavigationFallbackContext(
+                receipt: receipt,
+                failure: error as? RequestFailure,
+                cancelled: error is CancellationError
+            )
+            manager.scheduler.submit(.dismiss(receipt), to: manager)
+        }
         if case .failure = result, let published, manager?.pageCompletion === published {
             manager?.pageCompletion = nil
             published.cancel()
@@ -294,6 +341,9 @@ package final class ScheduledRequest {
             let event = RequestEvent(
                 id: id,
                 operationID: operationID,
+                sourcePresentationID: submittedFrom,
+                destinationPresentationID: token ?? destinationID,
+                isNavigationFallback: fallback != nil,
                 succeeded: error == nil,
                 timings: timings,
                 reviewDuration: reviewed,
@@ -317,7 +367,7 @@ package final class ScheduledRequest {
 extension ModoraManager {
     /// 宿主在原生返回真正完成后调用。交互式转场被取消时无需通知，过期令牌会被忽略。
     public func presentationDidDismiss(_ token: UUID) {
-        guard presentation?.token == token else { return }
-        enqueue(.dismiss(token))
+        guard retainDepth == 0, presentation?.token == token else { return }
+        confirmPhysicalPop(token, target: history.entries.last?.token)
     }
 }

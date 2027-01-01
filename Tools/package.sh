@@ -29,7 +29,7 @@ for project in Examples/*/*.xcodeproj/project.pbxproj; do
 done
 mkdir -p "$distribution/Tests"
 # 测试与脚本成对列出，避免把开发机的历史 CSV、临时源码和旧报告打进分发包。
-cp -R Tests/Callbacks Tests/api-check.sh Tests/Linkage Tests/core-contracts.sh Tests/linkage.sh Tests/Combination.swift Tests/modules.sh Tests/RouteModules Tests/route-modules.sh \
+cp -R Tests/Navigation Tests/Callbacks Tests/api-check.sh Tests/Linkage Tests/core-contracts.sh Tests/linkage.sh Tests/Combination.swift Tests/modules.sh Tests/RouteModules Tests/route-modules.sh \
     Tests/{PlainSwift.swift,plain.sh,UIKitContracts.sh,PluginCache.py,PluginIndex.sh,PluginIncremental.sh} \
     Tests/{MacroExpansion.sh,MacroExpansion.swift,EntryStress.swift,IsolationStress.swift,EntryScene.swift,ReleaseBoundaryStress.swift,release-boundary.sh} \
     Tests/{TransactionStress.swift,TransactionPerformance.swift,transaction-performance.py} \

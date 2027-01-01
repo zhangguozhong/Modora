@@ -60,7 +60,7 @@ extension ModoraManager {
 /// 同一事务的所有嵌套工厂共享一份写时复制快照。只有最终提交才发布跨窗口租约。
 @MainActor
 final class FactoryChanges: TransactionParticipant {
-    let original: ServiceContainer
+    var original: ServiceContainer
     var acquiredEntries: [SharedServiceEntry] = []
     /// 仅在同步构造应用级服务时开启。嵌套工厂调用结束即恢复父级记录。
     var sharedDependencies: SharedDependencies?

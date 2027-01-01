@@ -13,6 +13,10 @@ for mode in "${modes[@]}"; do
         -emit-library -static -module-name CallbackContracts Tests/Callbacks/Contracts.swift -o "$dst/libCallbackContracts.a"
     modora_compile_probe "$dst" "${flags[@]}" -Xlinker -rpath -Xlinker "$dst" -lCallbackContracts Tests/Callbacks/Client.swift -o "$dst/callback"
     "$dst/callback" "${MODORA_CALLBACK_ITERATIONS:-300}"
+    # 在真实客户端同时验证默认重建、保留模式及最后一次资源释放。
+    modora_compile_probe "$dst" "${flags[@]}" -Xlinker -rpath -Xlinker "$dst" \
+        Tests/Navigation/Retention.swift -o "$dst/retention"
+    "$dst/retention" "${MODORA_RETENTION_ITERATIONS:-1000}"
     while IFS='|' read -r code pattern; do
         cat >"$dst/Negative.swift" <<SWIFT
 import ModoraRouter

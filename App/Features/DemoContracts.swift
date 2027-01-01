@@ -15,12 +15,15 @@ protocol NowPlaying: AnyObject {
     }
 }
 
-struct NoteDraft: CallbackRoute {
+/// 草稿可能包含私人信息，禁止在原生多层返回过程中提前显示。
+struct NoteDraft: CallbackRoute, NavigationPolicyProviding {
+    var navigationPolicy: NavigationPolicy { .protected }
     // 通知发起方保存的标题，历史记录只保存下面的业务参数。
     typealias Callbacks = (String) -> Void
     let title: String
 }
 
-struct Station: ModuleRoute {
+struct Station: ModuleRoute, NavigationPolicyProviding {
+    var navigationPolicy: NavigationPolicy { .standard }
     let name: String
 }

@@ -1,7 +1,7 @@
 name: ModoraDemo
 settings:
   base:
-    MARKETING_VERSION: "2.1.0"
+    MARKETING_VERSION: "2.3.0"
     GENERATE_INFOPLIST_FILE: YES
     SWIFT_VERSION: "5.0"
     OTHER_LDFLAGS: "$(inherited) -ObjC"
@@ -133,6 +133,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraDemo
+        OTHER_SWIFT_FLAGS: '$(inherited) -package-name Modora'
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
@@ -167,6 +168,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraLinkHost
+        OTHER_SWIFT_FLAGS: '$(inherited) -package-name Modora'
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ENABLE_DEBUG_DYLIB: NO
     dependencies:

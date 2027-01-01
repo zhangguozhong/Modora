@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'Modora'
-  s.version = '2.1.0'
+  s.version = '2.3.0'
   s.summary = 'Composable modules, typed routes and standalone services for Swift.'
   s.description = 'Session isolation, shared service dependencies, typed navigation and transactional module activation for Swift, UIKit and SwiftUI.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
@@ -25,6 +25,7 @@ Pod::Spec.new do |s|
   %w[UIKit SwiftUI].each do |name|
     s.subspec name do |ui|
       %w[Module Router Service].each { |feature| ui.dependency "Modora/#{feature}" }
+      ui.dependency "ModoraPresentation", s.version.to_s
       ui.source_files = "Modora#{name}/**/*.swift"
     end
   end

@@ -234,3 +234,76 @@ public extension ModoraManager {
         }
     }
 }
+
+/// 只有业务明确选择导出的路由才可以生成外部 URL。标准模板可从多个入站别名中选一个。
+/// 参数使用外部字段名；不传可选字段时直接省略该键。不要将密钥、闭包或服务对象放入参数。
+public protocol DeepLinkExportable: ModuleRoute {
+    static var canonicalPath: String { get }
+    var linkParameters: [String: String] { get }
+}
+
+public extension DeepLinkResolver {
+    /// 仅允许已注册、已通过来源过滤的模板。多来源配置必须显式选择，不根据集合顺序猜测。
+    /// 编码后复用现有解析器校验上限、字段类型和业务转换；映射函数应当是无副作用的纯转换。
+    func url<R: DeepLinkExportable>(for route: R, origin: String? = nil) throws -> URL {
+        var components = URLComponents()
+        if let origin {
+            guard let candidate = URLComponents(string: origin), candidate.query == nil,
+                candidate.path.isEmpty || candidate.path == "/",
+                try origins.contains(Origin(candidate))
+            else { throw DeepLinkError.forbiddenOrigin }
+            components = candidate
+        } else {
+            guard origins.count == 1, let first = origins.first else {
+                throw DeepLinkError.invalidOrigin
+            }
+            components.scheme = first.scheme
+            components.host = first.host
+            components.port = first.port
+        }
+        let template = R.canonicalPath
+        let pieces = try Self.segments(template)
+        guard
+            let rule = (fixed[pieces].map { [$0] } ?? rules[pieces.count] ?? []).first(where: {
+                $0.mapping.pattern == template
+            })
+        else { throw DeepLinkError.noMatch }
+        var fields = route.linkParameters
+        if let keys = rule.mapping.keys, !Set(fields.keys).isSubset(of: keys) {
+            throw DeepLinkParameterError.unexpected
+        }
+        // RFC 3986 非保留字符外一律编码。加号、百分号与分隔符不能改变查询结构。
+        let safe = CharacterSet(
+            charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
+        )
+        func encode(_ value: String) throws -> String {
+            guard value.utf8.count <= policy.maximumFieldBytes else {
+                throw DeepLinkParameterError.limitExceeded
+            }
+            guard let encoded = value.addingPercentEncoding(withAllowedCharacters: safe) else {
+                throw DeepLinkError.invalidParameter
+            }
+            return encoded
+        }
+        let path = try pieces.map { part -> String in
+            if !part.hasPrefix(":") { return try encode(part) }
+            guard let raw = fields.removeValue(forKey: String(part.dropFirst())), !raw.isEmpty,
+                raw != ".", raw != "..", !raw.contains("/"), !raw.contains("\\")
+            else { throw DeepLinkError.invalidPath }
+            return try encode(raw)
+        }
+        components.percentEncodedPath = "/" + path.joined(separator: "/")
+        guard fields.count <= policy.maximumQueryItems else {
+            throw DeepLinkParameterError.limitExceeded
+        }
+        if !fields.isEmpty {
+            components.percentEncodedQuery = try fields.sorted { $0.key < $1.key }.map {
+                try encode($0.key) + "=" + encode($0.value)
+            }.joined(separator: "&")
+        }
+        guard let url = components.url, let decoded = try self.route(for: url) as? R,
+            decoded.linkParameters == route.linkParameters
+        else { throw DeepLinkError.invalidParameter }
+        return url
+    }
+}

@@ -51,7 +51,11 @@ package final class ScopeReleaseCoordinator: @unchecked Sendable {
             return
         }
         scheduled = true
-        manager.scheduler.submit(.releaseScopes, to: manager)
+        if manager.pendingUI?.waiting == true {
+            OperationOrigin.$current.withValue(nil) { manager.finishResolvedScopes(drain()) }
+        } else {
+            manager.scheduler.submit(.releaseScopes, to: manager)
+        }
     }
 
     /// 先允许下一批入队，再交出当前集合。清理回调中发生的析构不会被遗漏。

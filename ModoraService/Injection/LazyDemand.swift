@@ -6,6 +6,8 @@ import Foundation
 @MainActor
 final class LazyDemand {
     init() {}
+    /// 首个有效等待者所属的页面激活期。不同周期不能合并需求。
+    var activation: UUID?
     let cancellation = OperationCancellation()
     weak var recipient: AnyObject?
     weak var transaction: OperationTransaction?

@@ -33,6 +33,21 @@ final class Detail: UIViewController, Page {}
     page.view.addSubview(card)
     nav.pushViewController(page, animated: false)
 }
+
+// 从包外编译宿主的真实调用方式，避免只在使用 package 权限的测试内通过。
+@MainActor
+func host(_ manager: ModoraManager, _ nav: UINavigationController, _ page: UIViewController) {
+    guard manager.attach(nav, observingHostEvents: true) else { return }
+    let gate = manager.navigation
+    guard gate.push(page, in: nav) else { return }
+    nav.pushViewController(page, animated: false)
+    gate.changed(in: nav)
+    if gate.pop(in: nav) {
+        nav.popViewController(animated: false)
+        gate.changed(in: nav)
+    }
+}
+
 SWIFT
         check -warnings-as-errors "$work/Current.swift"
         for base in UIView UIViewController; do
@@ -57,6 +72,6 @@ SWIFT
             fi
             grep -q "error:.*Wrong" "$work/errors" || { cat "$work/errors"; exit 1; }
         done
-        echo "PASS $package Swift $version 新契约、旧别名移除与双向类型约束"
+        echo "PASS $package Swift $version 导航校验、旧别名移除与双向类型约束"
     done
 done

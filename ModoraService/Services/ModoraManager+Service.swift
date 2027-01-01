@@ -5,9 +5,64 @@ extension ModoraManager {
     /// 从当前窗口直接获取服务，无需页面、路由或子应用。模块和页面作用域必须通过对应的注入上下文解析。
     /// 直接获取的模块实例按显式启动处理，直至卸载或相应生命周期结束。
     public func service<T>(_ type: T.Type) async throws -> T {
-        try await serviceRequest(type, page: nil) { context in
+        if pendingUI?.waiting == true,
+            case .factory(let d) = catalog.services.entries[ObjectIdentifier(type)], d.module == nil
+        {
+            return try independentService(type)
+        }
+        return try await serviceRequest(type, page: nil, standalone: type) { context in
             try context.resolve(type)
         }
+    }
+
+    private func independentService<T>(_ type: T.Type) throws -> T {
+        // 仅放行无需模块 prepare 的独立同步工厂。不要跨挂起点借用导航事务。
+        if let p = pendingUI, p.waiting, let t = p.owner, currentOperation === t, acceptsInput,
+            !isDisconnected, t.generation == contextGeneration, !t.isCancelled,
+            case .factory(let d) = catalog.services.entries[ObjectIdentifier(type)], d.module == nil
+        {
+            try Task.checkCancellation()
+            let before = serviceContainer
+            let delta = t.serviceParticipant as? FactoryChanges
+            // readyService 的缓存命中路径不进入工厂，必须在借出缓存前拒绝同键候选值。
+            let key = ObjectIdentifier(type)
+            if let prior = delta?.original,
+                (before.scene[key] != nil && prior.scene[key] == nil
+                    || before.session[key] != nil && prior.session[key] == nil
+                    || before.application[key] != nil && prior.application[key] == nil)
+            {
+                throw ModoraError.serviceInitializing(type)
+            }
+            return try scheduler.separate {
+                currentOperation = nil
+                defer { currentOperation = t }
+                guard
+                    let value = try resolveOnDemand(
+                        type,
+                        optional: false,
+                        authorization: {
+                            guard self.pendingUI === p, p.owner === t, p.waiting,
+                                self.contextGeneration == t.generation && !t.isCancelled
+                            else { throw CancellationError() }
+                        }
+                    )
+                else { throw ModoraError.injectionEnded }
+                // 把独立成功写入合并到候选事务的回滚基线。不会发布候选值。
+                if let delta {
+                    for (k, v) in serviceContainer.session where before.session[k] == nil {
+                        delta.original.session[k] = v
+                    }
+                    for (k, v) in serviceContainer.scene where before.scene[k] == nil {
+                        delta.original.scene[k] = v
+                    }
+                    for (k, v) in serviceContainer.application where before.application[k] == nil {
+                        delta.original.application[k] = v
+                    }
+                }
+                return value
+            }
+        }
+        throw ModoraError.injectionEnded
     }
 
     /// 为宿主构造的 View、VC 或 ViewModel 显式指定窗口。返回值及已绑定的包装器共享租约。
@@ -105,6 +160,7 @@ extension ModoraManager {
         _ type: Any.Type,
         page: ResourceScope?,
         demand: LazyDemand? = nil,
+        standalone: T.Type? = nil,
         authorization: (@MainActor () throws -> Void)? = nil,
         build: @escaping @MainActor (InjectionContext) throws -> T
     ) async throws -> T {
@@ -129,6 +185,23 @@ extension ModoraManager {
                 try await withMainActorResult { continuation in
                     cancellation.onQueuedCancel = { error in
                         continuation.resume(throwing: error)
+                    }
+                    var independent: (@MainActor () -> Void)?
+                    if let standalone,
+                        case .factory(let d) = catalog.services.entries[
+                            ObjectIdentifier(standalone)
+                        ], d.module == nil
+                    {
+                        independent = { [self] in
+                            guard cancellation.begin() else { return }
+                            do {
+                                guard !cancellation.isCancelled, epoch == self.contextGeneration,
+                                    sourceOrigin?.revoked != true, caller?.valid != false
+                                else { throw CancellationError() }
+                                let value = try self.independentService(standalone)
+                                continuation.resume(returning: MainActorResult(value))
+                            } catch { continuation.resume(throwing: error) }
+                        }
                     }
                     scheduler.submit(
                         .resolveService { [self] in
@@ -168,7 +241,8 @@ extension ModoraManager {
                             }
                         },
                         to: self,
-                        cancellation: cancellation
+                        cancellation: cancellation,
+                        independent: independent
                     )
                 }
             },

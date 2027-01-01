@@ -18,6 +18,13 @@ package struct SceneOrigin: Sendable {
 extension ModoraManager {
     /// 失效回调仍须完成清理，但不得向下一窗口写入请求。
     package var acceptsInput: Bool {
+        guard
+            PageActivation.epoch == nil
+                || (PageActivation.epoch == activation && pendingNative == nil)
+        else {
+            rejectedPageInputCount &+= 1
+            return false
+        }
         guard !SceneOrigin.reviewing, EventExecution.current?.valid != false,
             OperationOrigin.current?.revoked != true
         else {

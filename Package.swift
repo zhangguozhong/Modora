@@ -85,12 +85,16 @@ let package = Package(
         ),
         .target(
             name: "ModoraUIKit",
-            dependencies: ["ModoraCore", "ModoraModule", "ModoraRouter", "ModoraService"],
+            dependencies: [
+                "ModoraCore", "ModoraPresentation", "ModoraModule", "ModoraRouter", "ModoraService"
+            ],
             path: "ModoraUIKit"
         ),
         .target(
             name: "ModoraSwiftUI",
-            dependencies: ["ModoraCore", "ModoraModule", "ModoraRouter", "ModoraService"],
+            dependencies: [
+                "ModoraCore", "ModoraPresentation", "ModoraModule", "ModoraRouter", "ModoraService"
+            ],
             path: "ModoraSwiftUI"
         ),
         .target(

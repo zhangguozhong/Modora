@@ -159,6 +159,7 @@ package final class OperationTransaction {
     /// 异步阶段仅借用一次取消入口，完成后立即解绑，不能误伤下一批任务。
     package var interrupt: (@MainActor () -> Void)?
     package var reportValidationFailure: (@MainActor () -> Void)?
+    package var firstJobs: [@MainActor () async -> Void] = []
     package var renderingToken: UUID?
     package var pendingRedirects: [any ModuleRoute] = []
     package private(set) var isCancelled = false

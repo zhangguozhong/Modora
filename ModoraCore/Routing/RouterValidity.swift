@@ -2,7 +2,8 @@ import Foundation
 
 extension ModoraManager {
     package func acceptsRouter(_ token: UUID, generation: UUID) -> Bool {
-        contextGeneration == generation && !isDisconnected
-            && (presentation?.token == token || resourceScopes[token] != nil)
+        pendingNative == nil && (PageActivation.epoch == nil || PageActivation.epoch == activation)
+            && contextGeneration == generation && !isDisconnected
+            && ((presentation?.token == token && permitsHostAction) || resourceScopes[token] != nil)
     }
 }

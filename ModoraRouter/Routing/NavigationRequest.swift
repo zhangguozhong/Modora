@@ -28,6 +28,7 @@ private final class Reply<Value> {
 @MainActor
 private final class Interaction<Route: ResultRoute>: PageCompletion {
     let reply = Reply<Route.Result>()
+    var isOpen: Bool { reply.outcome == nil }
     func cancel() { reply.complete(.failure(CancellationError())) }
 }
 
@@ -106,11 +107,17 @@ public final class NavigationRequest {
     ) {
         self.manager = manager
         if page?.isSubscription == true { subscription = page }
+        guard manager.pendingNative == nil else {
+            reply.complete(.failure(RequestFailure.unavailable))
+            return
+        }
         guard manager.acceptsInput else {
             reply.complete(.failure(ModoraError.injectionEnded))
             return
         }
-        if sourceGroup == nil, page == nil, OperationOrigin.current == nil,
+        // 带页面来源的请求不得与无来源请求共用取消句柄和过期权限。
+        if source == nil, sourceGroup == nil, page == nil, PageActivation.epoch == nil,
+            OperationOrigin.current == nil,
             EventExecution.current == nil,
             !(route is any ResultRoute), !(route is any ActionRoute),
             let item = route as? any CoalescingRoute
@@ -205,7 +212,8 @@ public extension ModuleRouter {
     /// 只有发起交互的当前页可以提交结果。是否返回上一页由宿主决定。
     @discardableResult
     func finish<R: ResultRoute>(_ type: R.Type, returning value: R.Result) -> Bool {
-        guard let manager, manager.acceptsInput, manager.contextGeneration == generation,
+        guard let manager, manager.permitsHostAction, manager.pendingNative == nil,
+            manager.acceptsInput, manager.contextGeneration == generation,
             manager.presentation?.token == token,
             let state = manager.pageCompletion as? Interaction<R>,
             state.reply.outcome == nil
@@ -216,7 +224,8 @@ public extension ModuleRouter {
     }
 
     func cancelResult() {
-        guard let manager, manager.acceptsInput, manager.contextGeneration == generation,
+        guard let manager, manager.permitsHostAction, manager.pendingNative == nil,
+            manager.acceptsInput, manager.contextGeneration == generation,
             manager.presentation?.token == token
         else { return }
         guard manager.pageCompletion?.isSubscription != true else { return }

@@ -8,6 +8,18 @@ extension ServiceResolutionCoordinator {
         key: ObjectIdentifier,
         parent: ServiceScope?
     ) throws -> Any {
+        // 独立工厂不得读取候选页刚创建的缓存，嵌套依赖也走同一检查。
+        if transaction.synchronousServicesOnly, let candidate = manager.pendingUI?.owner,
+            candidate !== transaction, let saved = candidate.serviceParticipant as? FactoryChanges
+        {
+            let cache = manager.serviceContainer
+            if cache.session[key] != nil && saved.original.session[key] == nil
+                || cache.scene[key] != nil && saved.original.scene[key] == nil
+                || cache.application[key] != nil && saved.original.application[key] == nil
+            {
+                throw ModoraError.serviceInitializing(descriptor.factory.type)
+            }
+        }
         let start = transaction.factoryPath.isEmpty ? transaction.timingStart : nil
         defer { transaction.record(\.services, since: start) }
         let type = descriptor.factory.type

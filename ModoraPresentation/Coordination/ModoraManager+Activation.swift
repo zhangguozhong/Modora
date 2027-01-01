@@ -53,6 +53,27 @@ extension ModoraManager {
                     }
                 }
                 try transaction.validate(in: self)
+                if case .present(_, .pop) = intent, let req = scheduler.running,
+                    let id = req.destinationID,
+                    history.entries.contains(where: { $0.token == id && $0.live != nil })
+                {
+                    try validateDeparture()
+                    guard let view = history.entries.first(where: { $0.token == id })?.live?.view
+                    else { throw RequestFailure.replaced }
+                    if navigator is HostCheckpoint {
+                        let before = history.entries.prefix { $0.token != id }
+                        let ids = before.compactMap { $0.live?.view.token } + [id]
+                        try await awaitHost(
+                            view.page as Any,
+                            transaction,
+                            path: ids,
+                            policy: view.navigationPolicy
+                        )
+                    }
+                    defer { settlePresentation(transaction) }
+                    try restoreRetainedPage(id, req, transaction)
+                    return
+                }
                 // 路由组的描述仅用于索引、历史和卸载，独立执行无需创建 ApplicationModule。
                 let module =
                     item.routeSource == nil

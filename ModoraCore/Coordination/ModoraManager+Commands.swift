@@ -11,16 +11,26 @@ extension ModoraManager {
 
     /// 撤销旧代次时，清理动作及捕获对象的析构都不能取得新会话的操作权限。
     func invalidateOutstanding(_ boundary: OperationCommand) {
+        pendingNative = nil
+        failedReceipt = nil
         let expired = contextGeneration
         contextGeneration = UUID()
+        // 取消是协作式的，旧任务可能在 reset 返回后同步继续执行。先收回激活权限，
+        // 即使清理命令仍在排队，旧任务也无法暂停新会话或更改返回策略。
+        activation = UUID()
+        cancelPageTasks()
         SceneOrigin.$current.withValue(SceneOrigin(self, generation: expired)) {
             awaitingDelivery?.reject(CancellationError())
+            purgeInactive()
+            discardRetainedPages()
             let previous = pageCompletion
             pageCompletion = nil
             previous?.cancel()
             pendingNavigation = nil
             let outgoing = outgoingRequests
             outgoingRequests.removeAll()
+            // 同步工厂重入失效时，当前事务和等待展示的事务可能不同。
+            pendingUI?.owner?.cancel()
             currentOperation?.cancel()
             for cancel in outgoing.values {
                 cancel()
@@ -142,28 +152,43 @@ extension ModoraManager {
             moduleOperations?.processReclamation(trigger)
             return
         case .dismiss(let token):
-            guard let current = presentation, current.token == token,
+            guard let current = presentation,
+                activation == token,
                 current.generation == contextGeneration,
                 let item = modulesByID[current.id]
             else { return }
-            // 原生页面已经消失。先解绑当前作用域，即使重建历史页失败也不能留下幽灵页面。
+            guard pendingNative == token else { return }
+            // 正常根页关闭只显示安全占位。失败回退在所有旧资源交还之后单独调度。
+            let failure = failedReceipt
+            failedReceipt = nil
+            let generation = contextGeneration, intent = navigationSequence
             presentationOperations?.exitModule(item)
-            if commandReview != nil {
-                enqueue(.back)
-            } else if let (entry, route) = history.last, canNavigate {
-                await beginActivation(entry, intent: .present(route: route, navigation: .pop))
+            discardRetainedPages()
+            history.removeAll()
+            canGoBack = false
+            let empty = fallbackStamp
+            if let failure, failure.receipt == token, generation == contextGeneration,
+                intent == navigationSequence, canNavigate,
+                let route = SceneOrigin.$reviewing.withValue(
+                    true,
+                    operation: { fallbackProvider?(failure) }
+                )
+            {
+                scheduler.recover(route, in: self, stamp: empty)
             }
+            return
         case .back:
             if let (entry, route) = history.last {
                 guard canNavigate else {
                     deferNavigation(command)
                     return
                 }
+                let chosen = scheduler.running?.destination(self) ?? (entry, route)
                 executingNavigation = command
                 defer {
                     executingNavigation = nil
                 }
-                await beginActivation(entry, intent: .present(route: route, navigation: .pop))
+                await beginActivation(chosen.0, intent: .present(route: chosen.1, navigation: .pop))
             }
         case .pause(let value):
             guard value != isPaused else {

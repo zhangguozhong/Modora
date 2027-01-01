@@ -123,6 +123,13 @@ def main():
         report["errors"].append(type(exc).__name__)
         print(exc, file=sys.stderr)
         code = 2
+    # 部分目录不能证明整个应用的装配完整，即使没有发现缺失也单独标出。
+    report["warnings"] = ["partial service catalog"] if args.partial else []
+    report["diagnostics"] = [
+        {"severity": level, "message": item}
+        for key, level in (("errors", "error"), ("warnings", "warning"), ("unverified", "unverified"))
+        for item in report[key]
+    ]
     if not code:
         report["status"] = "incomplete" if report["unverified"] else "passed"
     if args.report:

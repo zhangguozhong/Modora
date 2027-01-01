@@ -18,13 +18,51 @@ public struct ModuleRouter {
     }
 
     private let endpoint: Endpoint
+    // 候选页一次性登记，事务失败即丢弃，不在恢复旧页面时重放。
+    @discardableResult
+    public func onActivate(_ body: @escaping @MainActor () async -> Void) -> Bool {
+        guard let m = manager, m.contextGeneration == generation, m.acceptsInput else {
+            return false
+        }
+        if let t = m.currentOperation, t.renderingToken == token, !t.isCancelled {
+            t.firstJobs.append(body)
+            return true
+        }
+        return task(body) != nil
+    }
+    /// 将异步操作绑定到本次展示。请在发起操作时调用，跨越覆盖、重置或断开后旧任务不能提交路由操作。
+    /// 不自动撤销已经发生的网络或数据库写入。任务被取消后业务仍需协作检查取消。
+    /// 返回 nil 表示页面已经失去执行权限。
+    @discardableResult
+    public func task(_ body: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
+        guard let host = manager, host.acceptsInput, host.permitsHostAction,
+            host.pendingNative == nil,
+            host.presentation?.token == token, host.contextGeneration == generation
+        else { return nil }
+        let id = UUID()
+        // 在创建任务时固定凭据。晚于恢复才开始运行的任务也不能补领新权限。
+        let work = PageActivation.$epoch.withValue(host.activation) {
+            Task { @MainActor [weak host] in
+                defer { host?.pageTasks[id] = nil }
+                guard host?.permitsHostAction == true, manager?.allowsTask(token) == true,
+                    !Task.isCancelled
+                else { return }
+                await body()
+            }
+        }
+        host.pageTasks[id] = work
+        return work
+    }
 
     package init(manager: ModoraManager, token: UUID, generation: UUID) {
         endpoint = Endpoint(manager: manager, token: token, generation: generation)
     }
 
     package var manager: ModoraManager? {
-        endpoint.manager
+        guard let m = endpoint.manager,
+            PageActivation.epoch == nil || PageActivation.epoch == m.activation
+        else { return nil }
+        return m
     }
     package var token: UUID {
         endpoint.token

@@ -22,6 +22,7 @@ package protocol CommandReview: AnyObject {
 package final class CommandScheduler {
     /// 入队时保留来源而不延迟入队，确保用户点击和事务命令仍按真实时间排序。
     private final class Scheduled {
+
         var payload: OperationCommand?
         let origin: OperationOrigin?
         let request: ScheduledRequest?
@@ -31,7 +32,14 @@ package final class CommandScheduler {
             self.request = request
         }
     }
-    private(set) var running: ScheduledRequest?
+    // 独立同步操作不可继承导航请求的取消凭据或计时。
+    package func separate<T>(_ body: () throws -> T) rethrows -> T {
+        let saved = running
+        running = nil
+        defer { running = saved }
+        return try body()
+    }
+    package private(set) var running: ScheduledRequest?
 
     /// 在创建事务前就可能发生路由或服务查找失败。只更新当前请求，不重复触发业务错误回调。
     package func recordFailure(_ error: Error) {
@@ -62,8 +70,19 @@ package final class CommandScheduler {
     ) {
         resumed = Scheduled(command: command, origin: source, request: request)
     }
-    var count: Int {
+    package var count: Int {
         commandQueue.count - discarded + (resumed == nil ? 0 : 1)
+    }
+    // 同一管理器只有一个当前宿主。只保留最近的弱通知，避免为每次改栈创建等待任务。
+    /// 同一批次可能有多个隐藏栈同时发生变化。每个绑定最多保留一次补查，避免最后的通知覆盖其他栈。
+    private var afterBatch: [UUID: @MainActor () -> Void] = [:]
+    package func notifyAfterBatch(
+        for binding: UUID,
+        _ notify: @escaping @MainActor () -> Void
+    ) -> Bool {
+        guard commandProcessingTask != nil else { return false }
+        afterBatch[binding] = notify
+        return true
     }
     private func nextCommand() -> Scheduled? {
         if let resumed {
@@ -123,8 +142,8 @@ package final class CommandScheduler {
     }
 
     package func waitUntilIdle() async {
-        while let commandProcessingTask {
-            await commandProcessingTask.value
+        while let task = commandProcessingTask {
+            await task.value
         }
     }
 
@@ -133,9 +152,46 @@ package final class CommandScheduler {
         _ command: OperationCommand,
         to manager: ModoraManager,
         cancellation: OperationCancellation? = nil,
-        target: ((any ModuleRoute), ModuleRouter?)? = nil
+        target: ((any ModuleRoute), ModuleRouter?)? = nil,
+        independent: (@MainActor () -> Void)? = nil
     ) {
-        schedule(command, to: manager, cancellation: cancellation, target: target)
+        let r = schedule(command, to: manager, cancellation: cancellation, target: target)
+        r?.independent = independent
+    }
+
+    // 展示等待刚建立时，队列中可能已有服务和释放命令。只从安全边界之前提取独立工作。
+    /// 宿主等待期间只放行无页面来源的独立服务解析和资源清理。遇到重置等命令立即停止，禁止跨越事务边界。
+    func resumeIndependent(_ manager: ModoraManager) {
+        guard manager.pendingUI?.waiting == true else { return }
+        var stop = false
+        while manager.pendingUI?.waiting == true,
+            let item = commandQueue.popReady({ slot in
+                guard !stop, let command = slot.payload else { return false }
+                switch command {
+                case .releaseScopes: return true
+                case .resolveService:
+                    return slot.request?.independent != nil && slot.request?.sourceActivation == nil
+                case .route, .open, .back: return false
+                default:
+                    stop = true
+                    return false
+                }
+            })
+        {
+            if let request = item.request {
+                waiting -= 1
+                request.detach = nil
+                let work = request.independent
+                request.independent = nil
+                guard request.start() else { continue }
+                OperationOrigin.$current.withValue(nil) { work?() }
+                request.finish()
+            } else {
+                OperationOrigin.$current.withValue(nil) {
+                    manager.finishResolvedScopes(manager.releaseCoordinator.drain())
+                }
+            }
+        }
     }
 
     package func submitRoute(
@@ -154,27 +210,64 @@ package final class CommandScheduler {
             page: page,
             completion: completion
         )
+        if manager.retainDepth > 0 {
+            if page?.isSubscription == false {
+                request?.receiver = manager.presentation?.token
+            } else if page != nil {
+                request?.receiver = source?.token
+            }
+            if request?.receiver != nil || source != nil {
+                request?.sourceActivation = manager.activation
+            }
+        }
         request?.beforeExecution = beforeExecution
         return { [weak request] in request?.cancel() }
     }
 
+    /// 普通返回与原生已完成返回共享审核。后者失败后必须收敛到安全占位，不能重放旧页。
+    package func retainedBack(_ m: ModoraManager, _ target: UUID, native: UUID? = nil) {
+        guard m.acceptsInput else { return }
+        let r = schedule(.back, to: m, native: native)
+        r?.destinationID = target
+        r?.returnOrigin = m.activation
+
+    }
+    package func replace(_ route: any ModuleRoute, in m: ModoraManager) {
+        guard m.acceptsInput else { return }
+        schedule(.route(route, nil), to: m)?.replaceTop = true
+    }
+    func recover(_ route: any ModuleRoute, in m: ModoraManager, stamp: FallbackStamp) {
+        guard m.fallbackStamp == stamp, m.presentation == nil else { return }
+        m.fallbackRequest = schedule(.route(route, nil), to: m, fallbackRequest: stamp)
+    }
     @discardableResult
     private func schedule(
         _ command: OperationCommand,
         to manager: ModoraManager,
+        native: UUID? = nil,
+        fallbackRequest: FallbackStamp? = nil,
         cancellation: OperationCancellation? = nil,
         target: ((any ModuleRoute), ModuleRouter?)? = nil,
         sourceGroup: UUID? = nil,
         page: (any PageCompletion)? = nil,
         completion: ((Result<UUID, Error>) -> Void)? = nil
     ) -> ScheduledRequest? {
+        if native == nil {
+            switch command {
+            case .open, .route, .back: (manager.navigator as? HostCheckpoint)?.checkHost()
+            default: break
+            }
+        }
         let origin: OperationOrigin?
         switch command {
-        case .dismiss, .open, .route, .start, .prewarm, .back, .startSession, .event,
+        case .open, .route, .start, .prewarm, .back, .startSession, .event,
             .pause, .unload, .enable, .destroy, .sweep(.memoryPressure):
-            origin = OperationOrigin.current
-        case .lifecycle, .reset, .sweep(.routine), .releaseScopes, .resolveService, .resolveRoute,
+            // 原生离栈已发生，不能因交付回执时恰好处于另一个候选事务而被连带撤销。
+            origin = native == nil ? OperationOrigin.current : nil
+        case .dismiss, .lifecycle, .reset, .sweep(.routine), .releaseScopes, .resolveService,
+            .resolveRoute,
             .performAction:
+            // 已经发生的物理离栈只能由回执和代次判定，不能被构造函数的事务回滚撤销。
             // 窗口边界、清理及携带 continuation 的请求必须独立结算。
             origin = nil
         }
@@ -199,12 +292,46 @@ package final class CommandScheduler {
             )
         default: request = nil
         }
+        if let key = PageActivation.epoch {
+            request?.sourceActivation = key
+        }
+        switch command {
+        case .route, .open, .back:
+            request?.isNavigation = true
+            request?.submittedAfterPop = manager.lastConfirmedPop
+        default: break
+        }
+        request?.nativeReceipt = native
+        var afterExit = false
+        if let ticket = manager.pendingNative, ticket == manager.retiredTicket, origin == nil,
+            PageActivation.epoch == nil, page == nil, fallbackRequest == nil, sourceGroup == nil,
+            target == nil
+        {
+            switch command {
+            case .open, .route(_, nil): afterExit = true
+            default: break
+            }
+        }
+        if manager.navigationHostClosed
+            || (manager.pendingNative != nil && native == nil && !afterExit)
+        {
+            switch command {
+            case .route, .back, .open:
+                request?.reject(RequestFailure.unavailable)
+                return nil
+            default: break
+            }
+        }
+        request?.fallback = fallbackRequest
         request?.target = target
         request?.sourceGroup = sourceGroup
         // 宿主可在提交后、消费前安装策略。序号在入队时生成，避免此时多个请求序号相同。
         if let request {
             sequence &+= 1
             request.sequence = sequence
+            if manager.retainDepth > 0, case .route(_, .some) = command {
+                request.sourceActivation = manager.activation
+            }
             if manager.commandReview != nil, let parent = Chain.current,
                 parent.generation == manager.contextGeneration
             {
@@ -229,6 +356,17 @@ package final class CommandScheduler {
             request.reject(RequestFailure.capacity)
             return nil
         }
+        // 回退不能覆盖更新的用户意图。以受理顺序为准，不能等新页创建后才撤销。
+        if fresh, request?.fallback == nil, manager.pendingNative == nil {
+            switch command {
+            case .open, .route, .back:
+                manager.navigationSequence = request?.sequence ?? sequence
+                let old = manager.fallbackRequest
+                manager.fallbackRequest = nil
+                old?.cancel()
+            default: break
+            }
+        }
         let slot = Scheduled(command: command, origin: origin, request: request)
         commandQueue.append(slot)
         if let request {
@@ -246,14 +384,22 @@ package final class CommandScheduler {
             }
             if fresh { request.arm(source: origin) }
         }
-        guard commandProcessingTask == nil else { return request }
+        wake(manager)
+        return request
+    }
+    private func wake(_ manager: ModoraManager) {
+        guard commandProcessingTask == nil else { return }
         commandProcessingTask = Task { [self] in
             // 消费者不继承某一个事件处理者的写入许可。
-            if OperationOrigin.current != nil || ServiceResolution.current != nil {
+            if PageActivation.epoch != nil || OperationOrigin.current != nil
+                || ServiceResolution.current != nil
+            {
                 await OperationOrigin.$current.withValue(nil) {
                     await ServiceResolution.$current.withValue(nil) {
                         await EventExecution.$current.withValue(nil) {
-                            await self.drain(for: manager)
+                            await PageActivation.$epoch.withValue(nil) {
+                                await self.drain(for: manager)
+                            }
                         }
                     }
                 }
@@ -267,7 +413,6 @@ package final class CommandScheduler {
                 await self.drain(for: manager)
             }
         }
-        return request
     }
 
     /// 无窗口宿主同样需要会话身份，防止旧登录的任务跨过重置边界。
@@ -282,10 +427,64 @@ package final class CommandScheduler {
     private func drainBatch(for manager: ModoraManager, generation: UUID) async {
         defer {
             commandProcessingTask = nil
+            let notify = afterBatch
+            afterBatch = [:]
+            for callback in notify.values { callback() }
         }
         var hops = 0
         while let scheduled = nextCommand() {
             guard let command = scheduled.payload else { continue }
+            if (manager.navigationHostClosed && scheduled.request?.isNavigation == true) {
+                scheduled.request?.reject(RequestFailure.replaced)
+                continue
+            }
+            // 返回审核中保留当前命令队列，仅拦截冲突展示；其他窗口拥有独立的调度器。
+            if let receipt = manager.pendingNative, scheduled.request?.nativeReceipt != receipt {
+                switch command {
+                case .route, .open, .back:
+                    scheduled.request?.reject(RequestFailure.unavailable)
+                    continue
+                default: break
+                }
+            }
+            if let r = scheduled.request, r.isNavigation,
+                r.submittedAfterPop != manager.lastConfirmedPop
+            {
+                r.reject(RequestFailure.replaced)
+                continue
+            }
+            if let fallback = scheduled.request?.fallback,
+                fallback != manager.fallbackStamp || manager.presentation != nil
+            {
+                scheduled.request?.reject(RequestFailure.replaced)
+                continue
+            }
+            if let stamp = scheduled.request?.sourceActivation, stamp != manager.activation {
+                scheduled.request?.reject(RequestFailure.replaced)
+                continue
+            }
+            if case .back = command, let r = scheduled.request {
+                if r.destinationID == nil {
+                    r.destinationID = manager.history.entries.last?.token
+                    r.returnOrigin = manager.activation
+                }
+                guard r.returnOrigin == manager.activation,
+                    r.destinationID == nil || r.destination(manager) != nil
+                else {
+                    r.reject(RequestFailure.replaced)
+                    continue
+                }
+            }
+            // 同步离开谓词必须是纯判断。先快速拒绝，再在异步审核结束后回到同一组访问复验。
+            if case .back = command, let req = scheduled.request, let target = req.destinationID,
+                !req.checkedDeparture
+            {
+                guard manager.permits(target, native: req.nativeReceipt != nil) else {
+                    req.reject(RequestFailure.unavailable)
+                    continue
+                }
+                req.checkedDeparture = true
+            }
             // 审核先于 start，等待期间保留原请求的取消观察者，且不占用消费任务。
             if let review = manager.commandReview, let request = scheduled.request {
                 request.expireIfNeeded()

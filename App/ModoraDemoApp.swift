@@ -11,7 +11,13 @@ struct ModoraDemoApp: App {
     private var delegate
     var body: some Scene {
         WindowGroup {
-            DemoRoot()
+            if #available(iOS 16, *),
+                ProcessInfo.processInfo.arguments.contains("--navigation-adapter")
+            {
+                NavigationExample()
+            } else {
+                DemoRoot()
+            }
         }
     }
 }
@@ -45,11 +51,22 @@ final class DemoDelegate: UIResponder, UIApplicationDelegate {
 
 private struct DemoRoot: View {
     @StateObject
-    private var modora = ModoraManager(configuration: .init(navigationTiming: .whenActive))
+    private var modora = ModoraManager(configuration: Self.navigationConfiguration)
+
+    /// 示例直接沿用宿主历史预算。实际项目可按编辑页的内存占用降低保留数量。
+    private static var navigationConfiguration: ModoraConfiguration {
+        var configuration = ModoraConfiguration(navigationTiming: .whenActive)
+        configuration.navigation.retention = .retained(
+            maximumDepth: configuration.maximumHistoryCount
+        )
+        return configuration
+    }
     @State
     private var waitingForCleanup = false
     @State
     private var showSharedLogin = false
+    @State
+    private var protectDrafts = false
     // SwiftUI 每次计算 body 都可能重建视图值，解析表只在本窗口收到第一个链接时创建。
     @State
     private var linkResolver: DeepLinkResolver?
@@ -113,6 +130,25 @@ private struct DemoRoot: View {
             }
             .navigationTitle("Modora · 魔多拉")
             .toolbar {
+                Menu("多级导航") {
+                    // 只影响本窗口。多层返回会逐项检查离开的草稿，解除保护后可以重新发起。
+                    Button(protectDrafts ? "允许离开草稿" : "阻止离开草稿") {
+                        protectDrafts.toggle()
+                        if protectDrafts {
+                            modora.setBackHandler { !($0.route is NoteDraft) }
+                        } else {
+                            modora.setBackHandler(nil)
+                        }
+                    }
+                    Button("打开下一份草稿") {
+                        let index = modora.retainedPresentations.count + 1
+                        modora.open(NoteDraft(title: "草稿 \(index)"))
+                    }
+                    Button("替换当前草稿") {
+                        modora.replace(NoteDraft(title: "新草稿"))
+                    }.disabled(modora.currentPage == nil)
+                    Button("返回起点") { modora.popToRoot() }.disabled(!modora.canGoBack)
+                }
                 if modora.canGoBack {
                     Button("上一页") {
                         modora.goBack()

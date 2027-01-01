@@ -39,3 +39,20 @@ public enum ModuleNavigation {
         }
     }
 }
+
+/// 可选能力。已有导航器不必更改协议遵循。仅当返回条件变化、而页面身份未变化时通知。
+/// 更新原生栈前应先确认没有交互转场，等待审核期间不得重新展示旧页面。
+@MainActor
+public protocol NavigationPolicyObserving: ModuleNavigator {
+    func navigationPolicyDidChange()
+}
+/// 仅由包内导航适配器实现。业务自定义导航器仍使用同步的 ModuleNavigator 协议。
+@MainActor
+package protocol HostCheckpoint: AnyObject {
+    var hostTimeout: TimeInterval { get }
+    var ownsPage: Bool { get }
+    var canConfirm: Bool { get }
+    func abandonStage()
+    func stage(_ page: Any) async throws -> @MainActor (Bool) -> Void
+    func checkHost()
+}

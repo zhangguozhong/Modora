@@ -31,6 +31,14 @@ package final class DependencyTracker {
     }
 
     /// 页面级依赖不改变子应用的长期依赖。页面退出后立即解除临时依赖边。
+    package func detach() -> ResourceScope? {
+        let old = page
+        if let old, !old.providers.isEmpty {
+            graph.record(old.owner.id, dependencies: old.moduleProviders)
+        }
+        page = nil
+        return old
+    }
     package func replacePageScope(_ next: ResourceScope?) {
         let previous = page
         // 同一入口反复访问时只比较最终集合，不先拆旧边再建相同的新边。

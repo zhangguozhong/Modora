@@ -4,12 +4,17 @@ import Foundation
 /// 只记录展示凭据，不保留页面、路由参数或业务依赖。可直接用于普通 Swift 测试与 Preview。
 @MainActor
 public final class NavigationRecorder: ModuleNavigator {
+    /// 返回只记录已恢复的身份，不保存源页面。
+    public private(set) var returned: [UUID] = []
     public private(set) var tokens: [UUID] = []
     public private(set) var cleared: [UUID] = []
     public init() {}
     public func navigate(_ change: ModuleNavigation) {
         switch change {
-        case .open(let page), .back(let page): tokens.append(page.token)
+        case .open(let page): tokens.append(page.token)
+        case .back(let page):
+            tokens.append(page.token)
+            returned.append(page.token)
         case .clear(let token): cleared.append(token)
         }
     }
@@ -20,6 +25,8 @@ public struct TestEnvironment {
     fileprivate var excluded = Set<ObjectIdentifier>()
     fileprivate var replacements: [ObjectIdentifier: ServiceFactory] = [:]
     public var configuration = ModoraConfiguration()
+    /// 默认每个测试独立。仅在需要复现同一应用的多个窗口时显式共享。
+    public var applicationContext: ApplicationContext?
     /// 按声明身份过滤。路由提供者的适配类型会还原为原始声明。
     public mutating func disable(_ type: Any.Type) { excluded.insert(ObjectIdentifier(type)) }
     /// 由服务产品构建工厂，测试基础库不依赖 Service 的实现和缓存策略。
@@ -47,7 +54,7 @@ public extension ModoraManager {
             else { return true }
             return !environment.excluded.contains(ObjectIdentifier(route))
         }
-        let context = ApplicationContext()
+        let context = environment.applicationContext ?? ApplicationContext()
         let services = Array(environment.replacements.values)
         if let navigator {
             return ModoraManager(
@@ -116,4 +123,13 @@ public extension ModoraManager {
         await waitUntilIdle()
         return resourceScopes.count
     }
+}
+
+/// 按调用顺序记录值。为避免延长页面寿命，建议记录业务标识或枚举，完成断言后及时 reset。
+@MainActor
+public final class CallbackRecorder<Value> {
+    public private(set) var values: [Value] = []
+    public init() {}
+    public func record(_ value: Value) { values.append(value) }
+    public func reset() { values.removeAll() }
 }

@@ -31,6 +31,7 @@ extension ModoraManager {
         }
         if activeModuleID == item.id {
             presentationOperations?.exitModule(item)
+            discardRetainedPages()
             history.removeAll()
         } else if !preservingHistory {
             history.removeAll {

@@ -18,3 +18,8 @@ echo '@DeepLinkProvider enum B { @DeepLink("/order/detail") static func show()->
 result=$("$1" "$pair/A.swift" "$pair/B.swift" 2>&1) && exit 1
 grep -q 'ambiguous DeepLink' <<<"$result" || { echo "$result"; exit 1; }
 echo 'PASS: ambiguous DeepLink declarations rejected'
+# 入站路径的静态约束必须与运行时一致。插值模板只报告未核实，不误判为确定路径。
+echo '@DeepLink("/x/:key/:key") struct DuplicateField {let key:String}' > "$pair/Invalid.swift"
+if "$1" "$pair/Invalid.swift" >"$pair/log" 2>&1; then exit 1; fi
+grep -q 'invalid DeepLink pattern' "$pair/log"
+echo 'PASS: duplicate path parameters rejected'

@@ -285,10 +285,29 @@ for (file, tree) in inputs {
                     else { continue }
                     for arg in args where arg.label == nil {
                         guard
-                            let path = arg.expression.as(StringLiteralExprSyntax.self)?.segments
-                                .first?.as(StringSegmentSyntax.self)?.content.text
-                        else { continue }
+                            let literal = arg.expression.as(StringLiteralExprSyntax.self),
+                            literal.segments.count == 1,
+                            let path = literal.segments.first?.as(StringSegmentSyntax.self)?.content
+                                .text,
+                            !path.contains("\\")
+                        else {
+                            // 字符串插值和转义必须由编译器求值。只检查首段会误报路径冲突。
+                            unverified.insert("dynamic DeepLink: " + name)
+                            continue
+                        }
                         let parts = path.split(separator: "/")
+                        let fields = parts.filter { $0.hasPrefix(":") }.map {
+                            String($0.dropFirst())
+                        }
+                        guard path.hasPrefix("/"), !path.contains("//"), !path.contains("?"),
+                            !path.contains("%"), !path.contains("#"),
+                            path == "/" || !path.hasSuffix("/"),
+                            !parts.contains("."), !parts.contains(".."), !fields.contains(""),
+                            Set(fields).count == fields.count
+                        else {
+                            errors.append("invalid DeepLink pattern in " + name)
+                            continue
+                        }
                         for other in links.keys {
                             let pattern = other.split(separator: "/")
                             if parts.count == pattern.count

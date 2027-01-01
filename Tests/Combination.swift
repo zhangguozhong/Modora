@@ -27,7 +27,11 @@ enum ClientLinks {
     static func external(value: Int) -> External { External(value: value) }
 }
 @DeepLink("/external-direct")
-struct External: ModuleRoute { let value: Int }
+struct External: DeepLinkExportable {
+    let value: Int
+    static var canonicalPath: String { ClientLink.pattern }
+    var linkParameters: [String: String] { ["value": String(value)] }
+}
 @RouteProvider
 enum LinkProvider {
     @Route
@@ -89,7 +93,8 @@ private final class ClientModel {
 #if WITH_ROUTER
 import ModoraRouter
 
-struct ProbeRequest: TypedRoute, CallbackRoute {
+struct ProbeRequest: TypedRoute, CallbackRoute, NavigationPolicyProviding {
+    var navigationPolicy: NavigationPolicy { .standard }
     typealias Callbacks = (String) -> Void
     typealias Output = String
 }
@@ -134,6 +139,8 @@ struct Client {
         #endif
         #if WITH_DEEPLINK
         let links = try DeepLinkResolver(origins: ["https://example.org"])
+        let exported = try links.url(for: External(value: 7))
+        precondition(exported.path == "/external/7")
         let access = ClientAccess()
         var options = RouteReviewOptions()
         options.order = .latestOnly
@@ -187,6 +194,25 @@ struct Client {
         #endif
         #endif
         #if WITH_ROUTER
+        // 作为独立外部客户编译，确保精确返回和保留策略不需要导入内部目标。
+        var config = ModoraConfiguration()
+        config.navigation.retention = .retained(maximumDepth: config.maximumHistoryCount)
+        let stack = ModoraManager(configuration: config)
+        let first = try await stack.openAndWait(ProbeRequest())
+        _ = try await stack.openAndWait(ProbeRequest())
+        let snapshot = stack.navigationPathSnapshot
+        precondition(
+            snapshot.ids.count == 2 && stack.allowsNativeBack(to: first, protectingContent: false)
+        )
+        stack.setNavigationFallback { _ in nil }
+        stack.setBackHandler { _ in false }
+        stack.popTo(first)
+        await stack.waitUntilIdle()
+        precondition(stack.presentationID != first && !stack.allowsNativeBack)
+        stack.setBackHandler(nil)
+        stack.popTo(first)
+        await stack.waitUntilIdle()
+        precondition(stack.presentationID == first && stack.retainedPresentations.isEmpty)
         let route = ProbeRequest()
         precondition(manager.canOpen(route))
         // 操作失败只撤销本次作用域，已有展示令牌保持不变，下一条操作仍可提交。

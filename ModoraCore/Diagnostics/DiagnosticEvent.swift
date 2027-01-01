@@ -27,6 +27,9 @@ public struct DiagnosticEvent {
     public let duration: TimeInterval
     public let error: (any Error)?
     public let cancellationReason: Reason?
+    /// 宿主直接撤销受保护区段时置为 true。沿用已有的来源失效分类，
+    /// 保持调用方对 Operation 与 Reason 的穷举 switch 可以按原样编译。
+    public internal(set) var isExternalNavigationExit = false
 }
 
 /// 主执行器上按需生成的值快照。类型名只供展示，绝不参与注册、查找或依赖判断。
@@ -35,6 +38,18 @@ public struct DiagnosticSnapshot: Sendable {
     public let dependencies: [String: [String]]
     public let cachedServiceCount: Int
     public let scopeCount: Int
+    /// 快照不包含调用参数、业务对象、回调或 Task 句柄。
+    public let presentationID: UUID?
+    public let retainedPageCount: Int
+    public let subscriptionCount: Int
+    public let pendingResultCount: Int
+    public let pageTaskCount: Int
+    /// 窗口生命周期内累计发出取消信号的受管页面任务数。
+    public let cancelledPageTaskCount: Int
+    /// 失效的激活凭据在管理器输入校验处被拒绝的次数。
+    public let rejectedPageInputCount: Int
+    public let isRecoveringNavigation: Bool
+    public let awaitingNavigationReview: Bool
     public let pendingCommands: Int
     public let operationID: UUID?
     public let phase: DiagnosticEvent.Phase?
@@ -59,11 +74,26 @@ extension ModoraManager {
         for (id, ages) in eventState?.outstandingTasks ?? [:] {
             tasks[name(id), default: []].append(contentsOf: ages.sorted())
         }
+        let suspended = retainedEntries
+        let channels = (suspended.map(\.reply) + [pageCompletion]).compactMap { $0 }.filter {
+            $0.isOpen
+        }
+        let subscriptions = channels.filter(\.isSubscription).count
         return DiagnosticSnapshot(
             activeModules: instances.keys.map(name).sorted(),
             dependencies: edges,
             cachedServiceCount: serviceCache?.cachedCount ?? 0,
-            scopeCount: resourceScopes.count + (pageScope == nil ? 0 : 1),
+            scopeCount: resourceScopes.count + (pageScope == nil ? 0 : 1)
+                + suspended.compactMap(\.scope).count,
+            presentationID: presentation?.token,
+            retainedPageCount: suspended.count,
+            subscriptionCount: subscriptions,
+            pendingResultCount: channels.count - subscriptions,
+            pageTaskCount: pageTasks.count,
+            cancelledPageTaskCount: cancelledPageTaskCount,
+            rejectedPageInputCount: rejectedPageInputCount,
+            isRecoveringNavigation: fallbackRequest?.done == false,
+            awaitingNavigationReview: pendingNative != nil,
             pendingCommands: scheduler.count + (pendingNavigation == nil ? 0 : 1),
             operationID: currentOperation?.operationID,
             phase: currentOperation?.phase,
@@ -80,5 +110,27 @@ extension ModoraManager {
         OperationOrigin.$current.withValue(nil) {
             submit()
         }
+    }
+}
+
+extension ModoraManager {
+    package func reportExternalExit() {
+        guard let handler = onDiagnosticEvent, !deliveringDiagnostic else { return }
+        deliveringDiagnostic = true
+        defer { deliveringDiagnostic = false }
+        handler(
+            DiagnosticEvent(
+                operationID: UUID(),
+                category: .router,
+                operation: .open,
+                phase: .committed,
+                module: nil,
+                route: nil,
+                duration: 0,
+                error: nil,
+                cancellationReason: .sourceRevoked,
+                isExternalNavigationExit: true
+            )
+        )
     }
 }

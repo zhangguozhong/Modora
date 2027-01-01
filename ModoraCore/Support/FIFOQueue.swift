@@ -32,6 +32,15 @@ package struct FIFOQueue<Element> {
         return next
     }
 
+    // 只在有实际转场的窗口内查找可独立处理的命令，跳过的导航保持原有位置与取消句柄。
+    mutating func popReady(_ accepts: (Element) -> Bool) -> Element? {
+        for i in head..<storage.count {
+            guard let item = storage[i], accepts(item) else { continue }
+            if i == head { return popFirst() }
+            return storage.remove(at: i)
+        }
+        return nil
+    }
     package mutating func removeAll(where shouldRemove: (Element) -> Bool) {
         storage = storage[head...].filter { value in
             guard let value else {

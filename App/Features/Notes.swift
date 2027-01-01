@@ -42,21 +42,37 @@ final class Notes: SubApplication, SubApplicationEntryValidating, ObservableObje
         detail(player?.title ?? "", router)
     }
 
+    /// 构建访问时创建模型。页面值由现有展示记录持有，不在子应用单例里共享编辑状态。
+    private final class Draft: ObservableObject {
+        @Published
+        var text = ""
+    }
+
     private func detail(_ title: String, _ router: ModuleRouter) -> AnyView {
-        AnyView(
+        AnyView(Editor(notes: self, draft: Draft(), title: title, router: router))
+    }
+
+    private struct Editor: View {
+        let notes: Notes
+        @ObservedObject
+        var draft: Draft
+        let title: String
+        let router: ModuleRouter
+        var body: some View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("收听笔记 · \(title)").font(.headline)
-                VisitLabel(notes: self)
+                VisitLabel(notes: notes)
+                TextField("笔记内容", text: $draft.text)
                 Button("保存并返回") {
                     // 直接打开或从历史返回时没有订阅，此时仍可以正常返回电台。
-                    router.emit(NoteDraft.self, value: title)
+                    router.emit(NoteDraft.self, value: draft.text.isEmpty ? title : draft.text)
                     router.open(Station(name: title))
                 }
                 Button("返回电台") {
                     router.open(Station(name: title))
                 }
             }
-        )
+        }
     }
 
     func handle(_ event: ModuleLifecycleEvent) -> String {

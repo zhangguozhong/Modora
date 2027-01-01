@@ -14,7 +14,7 @@ package final class ResourceScope {
     }
     package let owner: Owner
     // 只有登记到 ScopeStore 的作用域才有标识。弱引用租约，避免作用域阻止租约析构。
-    var scopeID: UUID?
+    package var scopeID: UUID?
     package weak var lease: ScopeLease?
     package weak var externalRoot: AnyObject?
     package var rootKeys: Set<ObjectIdentifier> = []

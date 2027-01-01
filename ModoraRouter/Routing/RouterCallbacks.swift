@@ -3,7 +3,7 @@ import ModoraCore
 extension ModoraManager {
     /// 仅限制当前事务派生的调用。其他模块异步准备期间，用户仍可操作当前可见页面。
     private var acceptsCallbackInput: Bool {
-        guard acceptsInput, !disconnectRequested else { return false }
+        guard pendingNative == nil, acceptsInput, !disconnectRequested else { return false }
         if let origin = SceneOrigin.current, origin.owner != ObjectIdentifier(self) { return false }
         if let currentOperation,
             OperationOrigin.current?.belongs(to: currentOperation.origin) == true
@@ -13,7 +13,7 @@ extension ModoraManager {
         return true
     }
 
-    /// 闭包随请求移交给页面，不进入历史或请求合并池。忽略句柄不会退订。
+    /// 闭包随请求移交给页面，保留访问时暂停，不进入轻量历史或请求合并池。忽略句柄不会退订。
     /// 成功后调用 cancel() 仅停止回调。持有管理器的调用方应弱捕获自身。
     @discardableResult
     public func open<R: CallbackRoute>(_ route: R, callbacks: R.Callbacks) -> NavigationRequest {
@@ -25,7 +25,7 @@ extension ModoraManager {
         callbacks: R.Callbacks,
         source: ModuleRouter?
     ) -> NavigationRequest {
-        guard acceptsCallbackInput else {
+        guard permitsHostAction, acceptsCallbackInput else {
             return NavigationRequest(rejected: ModoraError.injectionEnded)
         }
         guard !(route is any ActionRoute) else {
@@ -40,7 +40,7 @@ extension ModoraManager {
     }
 
     fileprivate func permitsDelivery(_ router: ModuleRouter) -> Bool {
-        acceptsCallbackInput && contextGeneration == router.generation
+        acceptsCallbackInput && permitsHostAction && contextGeneration == router.generation
             && presentation?.token == router.token
     }
 }
@@ -63,15 +63,20 @@ public extension ModuleRouter {
         guard let manager, manager.permitsDelivery(self),
             let subscription = manager.pageCompletion as? RouteSubscription<R>
         else { return false }
-        return SceneOrigin.$current.withValue(SceneOrigin(manager, generation: generation)) {
-            subscription.send(
-                token: token,
-                valid: {
-                    manager.pageCompletion === subscription && manager.permitsDelivery(self)
-                },
-                select: select
-            )
+        func deliver() -> Bool {
+            SceneOrigin.$current.withValue(SceneOrigin(manager, generation: generation)) {
+                subscription.send(
+                    token: token,
+                    valid: {
+                        manager.pageCompletion === subscription && manager.permitsDelivery(self)
+                    },
+                    select: select
+                )
+            }
         }
+        // 两种模式都绑定事件来源，禁止迟到子任务重新获取当前路由器借用新页面权限。
+
+        return PageActivation.$epoch.withValue(manager.activation, operation: deliver)
     }
 
     /// 发送单个业务值。枚举关联值、可空值及协议对象也由编译器按路由契约检查。

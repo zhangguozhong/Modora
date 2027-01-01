@@ -65,6 +65,10 @@ enum ModuleReclaimer {
         now: TimeInterval
     ) -> Set<ObjectIdentifier> {
         var keep = Set<ObjectIdentifier>()
+        for entry in manager.inactivePages {
+            keep.insert(entry.view.id)
+            if let scope = entry.scope { keep.formUnion(scope.providers) }
+        }
         if let page = manager.pageScope {
             keep.insert(page.owner.id)
         }

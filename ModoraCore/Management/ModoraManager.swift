@@ -36,6 +36,9 @@ public final class ModoraManager: ObservableObject {
     deinit {
         // 无 SceneDelegate 的宿主也可能直接释放容器。队列外的前台等待和交付等待
         // 不能再收到激活事件，须主动结算，避免外部保留的请求永远没有终态。
+        // 普通 Swift 宿主可直接释放管理器，不一定经过 sceneDidDisconnect。
+        // Task 句柄本身可跨执行器取消，业务清理仍在任务原来的执行器中执行。
+        for task in pageTasks.values { task.cancel() }
         let pending = pendingRequest
         let delivery = awaitingDelivery
         if pending != nil || delivery != nil {
@@ -125,6 +128,9 @@ public final class ModoraManager: ObservableObject {
         didSet {
             // 此处只记录变动，业务回调和事务校验全部结束后才通知宿主。
             if oldValue?.token != presentation?.token {
+                activation = retainDepth == 0 ? (presentation?.token ?? UUID()) : UUID()
+                cancelPageTasks()
+                pendingNative = nil
                 commandReview?.invalidate([])
                 awaitingDelivery?.reject(RequestFailure.replaced)
                 let previous = pageCompletion
@@ -196,6 +202,211 @@ public final class ModoraManager: ObservableObject {
     package var catalog: RegistrationCatalog
     package var serviceCache: (any ServiceCache)?
     package let dependencies = DependencyTracker()
+
+    /// 仅由当前窗口的适配器观察。转场期间的变更要等到确认或取消后再同步。
+    package var exitGuard: ((BackContext) -> Bool)? {
+        didSet {
+            objectWillChange.send()
+            (navigator as? any NavigationPolicyObserving)?.navigationPolicyDidChange()
+        }
+    }
+    /// 无路由的模块首页以及应用统一策略。只在新访问提交前读取，不能放宽路由声明。
+    public var navigationPolicyForModule: ((ModuleDescriptor) -> NavigationPolicy?)?
+    /// 失败原因只存值，不持有错误对象、页面和登录状态。
+    package var failedReceipt: NavigationFallbackContext?
+    /// 物理离栈是不可逆边界，所有更早的展示请求失效，其他窗口和独立服务不受影响。
+    package var lastConfirmedPop: UUID?
+    package var fallbackProvider: ((NavigationFallbackContext) -> (any ModuleRoute)?)?
+    package var navigationSequence: UInt64 = 0
+    package weak var fallbackRequest: ScheduledRequest?
+    package var retiredTicket: UUID?
+    package var pendingNative: UUID?
+    package var cancelledPageTaskCount = 0
+    package var rejectedPageInputCount = 0
+    /// 只保存显式通过 router.task 发起的任务。切换访问时先摘除再取消，允许取消回调重入。
+    var pageTasks: [UUID: Task<Void, Never>] = [:]
+    package var receiver: UUID?
+    package var activation = UUID()
+    /// 永久关闭后禁止无展示端的请求。正常退回宿主保留连接，仍允许下次打开。
+    package var navigationHostClosed = false
+    /// 保留策略按窗口固定；上限同时受轻量历史容量约束。
+    package private(set) var retainDepth: Int
+    // 同一窗口只在调度器空闲时切换展示栈。模块、服务和命令队列仍由窗口管理器持有。
+    private struct Parked {
+        var top: PresentationEntry?
+        let standalone: ModuleDescriptor?
+        var history: NavigationHistory
+        let host: AnyObject
+        let nav: any ModuleNavigator
+        let cleanup: @MainActor () -> Void
+        var pages: [PresentationEntry] {
+            history.entries.compactMap(\.live) + (top.map { [$0] } ?? [])
+        }
+        @MainActor
+        func release() {
+            cleanup()
+            for page in pages.reversed() {
+                page.reply?.cancel()
+                page.scope?.release()
+            }
+        }
+    }
+    private var parked = [ObjectIdentifier: Parked]()
+    private var moving = false
+    /// 只接纳普通历史的保序删除。存在接收关系或保护策略时不得猜测新的回调目标。
+    package func trimHidden(_ holder: AnyObject, keeping ids: [ObjectIdentifier]) -> Bool {
+        let key = ObjectIdentifier(holder)
+        guard var state = parked[key], let top = state.top, exitGuard == nil,
+            top.view.generation == contextGeneration,
+            state.pages.count == state.history.entries.count + 1,
+            top.view.navigationPolicy == .standard,
+            state.pages.allSatisfy({ $0.view.navigationPolicy == .standard && $0.receiver == nil })
+        else { return false }
+        let keep = Set(ids)
+        let physical = state.pages.compactMap {
+            $0.view.page.map { ObjectIdentifier($0 as AnyObject) }
+        }
+        guard !ids.isEmpty, physical.count == state.pages.count, keep.count == ids.count,
+            physical.filter(keep.contains) == ids
+        else { return false }
+        // 隐藏栈发生原生返回，保留最后仍在物理栈中的原始访问。
+        // 此处只迁移同一入口的普通页面，不合成页面、不触发激活。
+        if ids.last != physical.last {
+            guard physical.starts(with: ids), let next = state.history.entries[ids.count - 1].live,
+                next.view.id == top.view.id
+            else { return false }
+            let victims = state.pages.dropFirst(ids.count)
+            state.history.entries.removeSubrange((ids.count - 1)...)
+            state.top = next
+            parked[key] = state
+            for page in victims.reversed() {
+                page.reply?.cancel()
+                page.scope?.release()
+            }
+            return true
+        }
+        var removed = [PresentationEntry]()
+        state.history.entries.removeAll { row in
+            guard let entry = row.live, let page = entry.view.page,
+                !keep.contains(ObjectIdentifier(page as AnyObject))
+            else { return false }
+            removed.append(entry)
+            return true
+        }
+        parked[key] = state
+        for page in removed.reversed() {
+            page.reply?.cancel()
+            page.scope?.release()
+        }
+        return true
+    }
+    package func releaseHidden() { purgeInactive() }
+    package var permitsDelayedWrite: Bool {
+        guard navigationIsActive, let op = currentOperation, !op.isCancelled else { return false }
+        do {
+            try op.checkBudget()
+            try op.validate(in: self)
+            return true
+        } catch { return false }
+    }
+    package var laneDepth: Int { retainDepth }
+    package var inactivePages: [PresentationEntry] { parked.values.flatMap(\.pages) }
+    func purgeInactive(_ victims: Set<ObjectIdentifier>? = nil) {
+        let old = parked.filter { pair in
+            guard let victims else { return true }
+            return pair.value.pages.contains {
+                $0.uses(victims)
+                    || ($0.view.route.flatMap {
+                        catalog.routes.source(for: ObjectIdentifier(Swift.type(of: $0)))
+                    }.map { victims.contains($0) } ?? false)
+            }
+        }
+        for key in old.keys { parked[key] = nil }
+        for value in old.values { value.release() }
+    }
+    package func retireHiddenSession(_ session: any ModuleNavigator) {
+        guard let value = parked.first(where: { $0.value.nav === session })?.value else { return }
+        evict(value.host)
+    }
+    package func evict(_ host: AnyObject) {
+        guard let old = parked.removeValue(forKey: ObjectIdentifier(host)) else { return }
+        let protected = old.pages.contains { $0.view.navigationPolicy != .standard }
+        old.release()
+        if protected { reportExternalExit() }
+    }
+    package var occupancy: Int {
+        inactivePages.count + retainedEntries.count + (presentation == nil ? 0 : 1)
+    }
+    /// 切换时整组移交访问、历史、结果接收者和依赖作用域。隐藏页保留实例，但不能继续使用前台权限。
+    package func select(
+        _ target: AnyObject,
+        nav: any ModuleNavigator,
+        cleanup: @escaping @MainActor () -> Void
+    ) -> Bool {
+        guard !moving, scheduler.permitsCacheRead, currentOperation == nil,
+            scheduler.running == nil, pendingNative == nil, pendingUI == nil,
+            pendingNavigation == nil, awaitingDelivery == nil, fallbackRequest == nil,
+            !disconnectRequested,
+            let host = hostAttachment, let previous = navigator
+        else { return false }
+        if host === target { return true }
+        moving = true
+        defer { moving = false }
+        let next = parked.removeValue(forKey: ObjectIdentifier(target))
+        let top = presentation.map {
+            PresentationEntry(
+                view: $0,
+                scope: dependencies.detach(),
+                reply: pageCompletion,
+                receiver: receiver
+            )
+        }
+        parked[ObjectIdentifier(host)] = Parked(
+            top: top,
+            standalone: standalonePresentation,
+            history: history,
+            host: host,
+            nav: previous,
+            cleanup: cleanup
+        )
+        pageCompletion = nil
+        hostAttachment = target
+        navigator = next?.nav ?? nav
+        history = next?.history ?? NavigationHistory()
+        standalonePresentation = next?.standalone
+        dependencies.replacePageScope(next?.top?.scope)
+        receiver = next?.top?.receiver
+        presentation = next?.top?.view
+        pageCompletion = next?.top?.reply
+        canGoBack = !history.isEmpty
+        deliveredPresentationID = presentation?.token
+        navigationHostClosed = false
+        failedReceipt = nil
+        lastConfirmedPop = nil
+        return true
+    }
+    package private(set) var hostAttachment: AnyObject?
+    package func install(_ nav: any ModuleNavigator, holder: AnyObject) -> Bool {
+        guard hostAttachment == nil, (navigator == nil || navigator === nav), presentation == nil,
+            currentOperation == nil, history.isEmpty,
+            configuration.maximumHistoryCount > 0
+        else { return false }
+        if retainDepth == 0 { retainDepth = configuration.maximumHistoryCount }
+        navigator = nav
+        hostAttachment = holder
+        return true
+    }
+    package func forget(_ holder: AnyObject) {
+        guard hostAttachment === holder, presentation == nil, currentOperation == nil else {
+            return
+        }
+        navigator = nil
+        hostAttachment = nil
+        if case .rebuild = configuration.navigation.retention { retainDepth = 0 }
+    }
+    package var retainedEntries: [PresentationEntry] {
+        retainDepth == 0 ? [] : history.entries.compactMap(\.live)
+    }
     /// 与展示快照同一次提交或清空。断窗时无需读取 Published 或重新查询目录。
     package var standalonePresentation: ModuleDescriptor?
     package var pageScope: ResourceScope? {
@@ -209,6 +420,7 @@ public final class ModoraManager: ObservableObject {
     // 临时状态随事务一起释放，不让旧的准备任务或缓存混入下一次命令。
     /// 每个窗口至多一个模块正在准备。弱引用只用于检查跨窗口异步等待环。
     weak var activePreparation: ServiceResolution?
+    package var pendingUI: PendingPresentation?
     package var currentOperation: OperationTransaction?
     package let scheduler = CommandScheduler()
     package var exitingToken: UUID?
@@ -275,7 +487,13 @@ public final class ModoraManager: ObservableObject {
             independent: independentServices
         )
         configurationIssues = registryIssues + catalog.issues
-        self.configuration = configuration.normalized
+        let normalized = configuration.normalized
+        self.configuration = normalized
+        if case .retained(let limit) = normalized.navigation.retention {
+            retainDepth = max(0, min(limit, normalized.maximumHistoryCount))
+        } else {
+            retainDepth = 0
+        }
         lastError = configurationIssues.first
         moduleStates = Dictionary(
             uniqueKeysWithValues: items.map {
@@ -303,6 +521,9 @@ public final class ModoraManager: ObservableObject {
             return
         }
         // 上游可能已经完成创建。先请求取消，等待事务逆序补偿后再变更索引。
+        if let owner = pendingUI?.owner, owner !== currentOperation {
+            owner.cancelIfAffected(by: item.id, policy: policy, graph: dependencies.graph)
+        }
         currentOperation?.cancelIfAffected(by: item.id, policy: policy, graph: dependencies.graph)
         // 同一调用栈中先释放组件再卸载时，确保清理命令排在卸载之前。
         releaseCoordinator.scheduleIfNeeded()

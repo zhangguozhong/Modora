@@ -30,20 +30,29 @@ check() {
     xcrun simctl install "$device" "$app"
     verify_navigation "$name" "$bundle" "$app"
     verify_navigation "$name" "$bundle" "$app" --default-container
+    verify_navigation "$name" "$bundle" "$app" --navigation-adapter
 }
-# 每个接入工程分别运行自定义导航和原有容器，确保两条展示路径都能卸载、重开。
+# 每个接入工程分别运行自定义导航、原有单页容器和系统栈适配器，确保三条展示路径都能卸载、重开。
 verify_navigation() {
     local name=$1 bundle=$2 app=$3
     shift 3
     # 交给模拟器创建独占输出文件，避免复用旧日志导致误判或启动被拒绝。
-    local output="$work/$(uuidgen).stdout"
-    xcrun simctl launch --terminate-running-process --stdout="$output" "$device" "$bundle" --verify-modora "$@"
+    local output="$work/$(uuidgen).stdout" launch pid
+    launch=$(xcrun simctl launch --terminate-running-process --stdout="$output" "$device" "$bundle" --verify-modora "$@")
+    echo "$launch"
+    pid=${launch##* }
     for ((t=0;t<60;t++)); do
         if grep -q 'PASS: Modora Swift 5' "$output"; then
             if [[ "$name" == *UIKit* || "$name" == *Native* ]]; then
                 if ! grep -q 'PASS: process event' "$output"; then sleep 0.25; continue; fi
                 xcrun otool -L "$app/$name" > "$work/$name.libs"
                 if grep -q '/SwiftUI.framework/' "$work/$name.libs"; then exit 1; fi
+            fi
+            # 通过标记之后仍可能发生导航回写，确保进程没有崩溃或重复执行验收。
+            sleep 2
+            if ! kill -0 "$pid" 2>/dev/null || [[ "$(grep -c 'PASS: Modora Swift 5' "$output")" != 1 ]]; then
+                echo "Unstable client after completion: $name" >&2
+                exit 1
             fi
             echo "PASS $name $*: Swift 5 discovery, injection, routing and reload"
             return

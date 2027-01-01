@@ -31,7 +31,13 @@ extension Navigation {
         let idle = app.staticTexts.matching(identifier: "未创建")
         let originalCount = idle.count
         radio.buttons["打开"].tap()
-        app.buttons["写一条收听笔记"].tap()
+        // 列表插入当前页会改变滚动位置。先等待导航交付，再操作真正可见的按钮。
+        let writeNote = app.buttons["写一条收听笔记"]
+        if !writeNote.waitForExistence(timeout: 3) || !writeNote.isHittable {
+            app.swipeDown()
+        }
+        XCTAssertTrue(writeNote.waitForExistence(timeout: 3))
+        writeNote.tap()
         XCTAssertTrue(app.staticTexts["第 1 次打开"].waitForExistence(timeout: 4))
         app.buttons["上一页"].tap()
         XCTAssertTrue(app.buttons["写一条收听笔记"].waitForExistence(timeout: 3))
@@ -159,10 +165,37 @@ extension Navigation {
         app.launch()
         let example = app.buttons["共享登录示例"]
         XCTAssertTrue(example.waitForExistence(timeout: 8))
+        if !example.isHittable { app.swipeUp(velocity: .slow) }
         example.tap()
         let login = app.buttons["模拟登录成功"]
         XCTAssertTrue(login.waitForExistence(timeout: 6))
         login.tap()
         XCTAssertTrue(app.staticTexts["登录 1 次，成功 2 项"].waitForExistence(timeout: 6))
+    }
+}
+
+extension Navigation {
+    /// 使用系统栈侧的适配器打开真实业务路由，验证受保护草稿返回时恢复电台。
+    @MainActor
+    func testSystemNavigationAdapter() {
+        let app = XCUIApplication()
+        app.launchArguments.append("--navigation-adapter")
+        app.launch()
+        let open = app.buttons["打开电台"]
+        XCTAssertTrue(open.waitForExistence(timeout: 8))
+        open.tap()
+        let write = app.buttons["写一条收听笔记"]
+        guard write.waitForExistence(timeout: 5) else {
+            XCTFail(app.debugDescription)
+            return
+        }
+        write.tap()
+        let back = app.buttons["审核并返回"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        guard write.waitForExistence(timeout: 5) else {
+            XCTFail(app.debugDescription)
+            return
+        }
     }
 }

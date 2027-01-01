@@ -52,7 +52,11 @@ struct ShowWelcome: TypedRoute, CallbackRoute {
     typealias Output = any WelcomeDisplaying
 }
 /// 仅会员入口需要登录。独立获取卡片、普通欢迎页和操作不受影响。
-struct ShowMember: ModuleRoute { let title: String }
+/// 会员资料不允许提前展示，离开操作交给框架先审核。
+struct ShowMember: ModuleRoute, NavigationPolicyProviding {
+    let title: String
+    var navigationPolicy: NavigationPolicy { .protected }
+}
 
 @MainActor
 private final class MemberAccess: RouteInterceptor {
@@ -282,9 +286,32 @@ private final class WindowNavigator: ModuleNavigator {
     var memberButton: UIBarButtonItem?
 }
 
+/// 示例模拟项目已有的导航子类。校验放在真实写入前，结果通知放在统一写入出口。
+/// 普通页面无需持有管理器，已有的代理及动画逻辑可以保留。
+@MainActor
+private final class AppNavigationController: UINavigationController {
+    weak var manager: ModoraManager?
+    override func pushViewController(_ page: UIViewController, animated: Bool) {
+        guard manager?.navigation.push(page, in: self) != false else { return }
+        super.pushViewController(page, animated: animated)
+        manager?.navigation.changed(in: self)
+    }
+
+    override func popViewController(animated: Bool) -> UIViewController? {
+        guard manager?.navigation.pop(in: self) != false else { return nil }
+        defer { manager?.navigation.changed(in: self) }
+        return super.popViewController(animated: animated)
+    }
+}
+
 @MainActor
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    // 通过启动参数单独验证系统栈接入。场景持有适配器，管理器只持有它的会话。
+    private var startNavigation: (() -> Void)?
+    private let stackAdapter: UIKitNavigationAdapter? =
+        ProcessInfo.processInfo.arguments.contains("--navigation-adapter")
+        ? UIKitNavigationAdapter() : nil
     // 默认展示自定义导航。通过启动参数也可运行原有容器，业务入口完全相同。
     private let navigator: WindowNavigator? =
         ProcessInfo.processInfo.arguments.contains("--default-container") ? nil : WindowNavigator()
@@ -292,6 +319,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // 窗口独享导航策略。集成测试另用无窗口管理器验证跨窗口请求不会改变当前页面。
         var configuration = ModoraConfiguration()
         configuration.navigation.timing = .automatic
+        // 示例只保留同一入口的访问，最大深度沿用宿主的历史预算。
+        configuration.navigation.retention = .retained(
+            maximumDepth: configuration.maximumHistoryCount
+        )
+        if let stackAdapter {
+            return ModoraManager(configuration: configuration, navigator: stackAdapter.session)
+        }
         if let navigator {
             return ModoraManager(configuration: configuration, navigator: navigator)
         }
@@ -329,7 +363,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         adapter.connect(scene, options: options)
         let window = UIWindow(windowScene: scene)
-        let host = navigator?.placeholder ?? ModuleHostController(modora)
+        let host =
+            stackAdapter == nil
+            ? (navigator?.placeholder ?? ModuleHostController(modora)) : UIViewController()
         // 控件由宿主持有。即使子应用已卸载，用户也能从导航栏再次进入。
         host.title = "Modora · UIKit"
         host.view.backgroundColor = .systemBackground
@@ -353,7 +389,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             target: self,
             action: #selector(openPage)
         )
-        let navigation = UINavigationController(rootViewController: host)
+        let navigation = AppNavigationController(rootViewController: host)
+        if stackAdapter != nil { navigation.manager = modora }
         navigator?.navigation = navigation
         navigator?.unloadButton = host.navigationItem.leftBarButtonItem
         navigator?.openButton = host.navigationItem.rightBarButtonItem
@@ -379,6 +416,28 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = navigation
         self.window = window
         window.makeKeyAndVisible()
+        // 导航控制器挂窗后才能确认归属，业务页继续使用原来的 open。
+        startNavigation = { [weak self, weak scene] in
+            guard let self, let scene else { return }
+            Task { @MainActor in
+                await self.modora.waitUntilIdle()
+                navigation.view.layoutIfNeeded()
+                if let stackAdapter = self.stackAdapter,
+                    !stackAdapter.attach(navigation, to: self.modora)
+                {
+                    empty.text = "窗口未就绪，无法绑定导航"
+                    return
+                }
+                self.start(in: scene, session: session, navigation: navigation, host: host)
+            }
+        }
+    }
+    private func start(
+        in scene: UIWindowScene,
+        session: UISceneSession,
+        navigation: UINavigationController,
+        host: UIViewController
+    ) {
         openPage()
         guard ProcessInfo.processInfo.arguments.contains("--verify-modora") else {
             return
@@ -396,10 +455,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             }
             @MainActor
             func visiblePage() -> UIViewController? {
+                if stackAdapter != nil {
+                    return navigation.topViewController
+                }
                 if navigator != nil {
                     return navigation.topViewController
                 }
                 return host.children.first
+            }
+            if modora.currentPage == nil {
+                FileHandle.standardOutput.write(
+                    Data("Open failed: \(String(describing:modora.lastError))\n".utf8)
+                )
             }
             precondition(
                 modora.subApps.isEmpty && modora.instances.count == modora.bizModules.count
@@ -563,6 +630,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidBecomeActive(_ scene: UIScene) {
         adapter.didBecomeActive()
+        let start = startNavigation
+        startNavigation = nil
+        start?()
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
@@ -570,6 +640,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        startNavigation = nil
         adapter.disconnect()
     }
 

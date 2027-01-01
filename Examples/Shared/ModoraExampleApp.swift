@@ -44,7 +44,10 @@ private struct SessionCard: View {
     }
 }
 
-struct Welcome: ModuleRoute {}
+/// 公开欢迎页允许提供无副作用的预览，已有导航器仍只管理自己的展示区段。
+struct Welcome: ModuleRoute, NavigationPolicyProviding {
+    var navigationPolicy: NavigationPolicy { .standard }
+}
 struct MakeGreeting: TypedRoute {
     typealias Output = AnyView
 }
@@ -74,7 +77,7 @@ enum WelcomeRoutes {
     /// 先注入再擦除类型。AnyView 的最后一份副本释放时结束这次获取的作用域。
     @Route
     static func card(_ request: MakeGreeting, context: RouteContext) throws -> AnyView {
-        let model = GreetingModel()
+        let model = try context.resolve(GreetingModel.self)
         let page = GreetingPage(model: model)
         let result = try context.view(page)
         assert(page.sharesService)
@@ -89,13 +92,17 @@ enum WelcomeRoutes {
 
     @Route
     static func welcome(_ request: Welcome, context: RouteContext) throws -> GreetingPage {
-        let model = GreetingModel()
+        let model = try context.resolve(GreetingModel.self)
         return GreetingPage(model: model)
     }
 }
 
+/// 作用域由本次路由访问持有。系统重建视图时仍读取原稿，同一路由再次打开则使用新稿。
+@Service(scope: .page)
 @MainActor
-final class GreetingModel {
+final class GreetingModel: ObservableObject {
+    @Published
+    var draft = ""
     @Injected
     private var service: any Greeting
 
@@ -106,7 +113,8 @@ final class GreetingModel {
 
 @MainActor
 struct GreetingPage: View {
-    let model: GreetingModel
+    @ObservedObject
+    var model: GreetingModel
     @Injected
     private var service: any Greeting
 
@@ -117,7 +125,10 @@ struct GreetingPage: View {
     var body: some View {
         // 转场期间 SwiftUI 仍可能求值上一页。已退出的页面不再读取已失效的服务。
         if let greeting = try? $service.value() {
-            Text(greeting.text)
+            VStack {
+                Text(greeting.text)
+                TextField("本次访问的草稿", text: $model.draft)
+            }
         }
     }
 }
@@ -161,6 +172,22 @@ private struct WindowPage: View {
 
 @MainActor
 private struct ExampleRoot: View {
+    // 每个窗口保留自己的路径。存储对象不反向持有适配器，以免读写闭包形成循环引用。
+    private final class PathStore { var values: [UUID] = [] }
+    @StateObject
+    private var path: SwiftUINavigationAdapter<UUID>
+    init() {
+        let storage = PathStore()
+        let adapter = SwiftUINavigationAdapter<UUID>(
+            read: { storage.values },
+            write: { storage.values = $0 },
+            embed: { $0 },
+            extract: { $0 }
+        )
+        _path = StateObject(wrappedValue: adapter)
+        _modora = StateObject(wrappedValue: Self.makeManager(adapter))
+    }
+
     private let verifying = ProcessInfo.processInfo.arguments.contains("--verify-modora")
     // 集成检查只记录服务身份，不额外延长服务生命周期。
     @State
@@ -168,17 +195,41 @@ private struct ExampleRoot: View {
 
     // 每个 WindowGroup 窗口各自创建并持有管理器。子视图只观察该窗口已注入的导航器。
     @StateObject
-    private var modora: ModoraManager = {
+    private var modora: ModoraManager
+    private static func makeManager(_ adapter: SwiftUINavigationAdapter<UUID>) -> ModoraManager {
         // 窗口独享导航策略。集成测试另用无窗口管理器验证跨窗口请求不会改变当前页面。
         var configuration = ModoraConfiguration()
         configuration.navigation.timing = .automatic
+        // 示例只保留同一入口的访问，最大深度沿用宿主的历史预算。
+        configuration.navigation.retention = .retained(
+            maximumDepth: configuration.maximumHistoryCount
+        )
+        if #available(iOS 16, *), ProcessInfo.processInfo.arguments.contains("--navigation-adapter")
+        {
+            let m = ModoraManager(configuration: configuration, navigator: adapter.session)
+            adapter.attach(m)
+            return m
+        }
         if ProcessInfo.processInfo.arguments.contains("--default-container") {
             return ModoraManager(configuration: configuration)
         }
         return ModoraManager(configuration: configuration, navigator: WindowNavigator())
-    }()
+    }
 
-    var body: some View {
+    @ViewBuilder
+    private var windowContent: some View {
+        if #available(iOS 16, *), modora.navigator === path.session {
+            NavigationStack(path: path.binding) {
+                content.navigationDestination(for: UUID.self) { id in
+                    ModoraPageView(modora, id: id).navigationBarBackButtonHidden(path.controlled)
+                }
+            }
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 24) {
             Text("Modora · SwiftUI")
                 .font(.largeTitle.bold())
@@ -193,7 +244,7 @@ private struct ExampleRoot: View {
                 Group {
                     if let navigator = modora.navigator as? WindowNavigator {
                         WindowPage(navigator: navigator)
-                    } else {
+                    } else if modora.navigator == nil {
                         ModuleHostView(modora)
                     }
                 }
@@ -218,109 +269,126 @@ private struct ExampleRoot: View {
             }
         }
         .padding()
-        .modoraInjection(modora)
-        .modoraLifecycle(modora)
-        .task(id: verifying ? cardSession : nil) {
-            // 等到卡片实际展示后再校验，确保覆盖环境传递、异步构建和首次渲染。
-            guard !verifying || cardSession != nil else { return }
-            // 每个窗口单独安装诊断回调。示例仅记录原因分类，不输出业务错误、路由参数或用户信息。
-            // 仅在调试构建观察异常。不要在回调中强捕获管理器，也不要上报用户参数。
-            #if DEBUG
-            modora.onDiagnosticEvent = { event in
-                if let reason = event.cancellationReason {
-                    print(event.operationID, event.category, event.phase, reason, event.duration)
-                }
-            }
-            #endif
-            modora.onEntryValidationFailure = { _, reason in
+    }
+
+    // 任务和窗口生命周期属于稳定根节点。被覆盖的首页在返回时可能多次出现，
+    // 不能因此重新启动验证、重开路由或再次创建窗口服务。
+    var body: some View {
+        windowContent
+            .modoraInjection(modora)
+            .modoraLifecycle(modora)
+            .task(id: verifying ? cardSession : nil) {
+                // 等到卡片实际展示后再校验，确保覆盖环境传递、异步构建和首次渲染。
+                guard !verifying || cardSession != nil else { return }
+                // 每个窗口单独安装诊断回调。示例仅记录原因分类，不输出业务错误、路由参数或用户信息。
+                // 仅在调试构建观察异常。不要在回调中强捕获管理器，也不要上报用户参数。
                 #if DEBUG
-                switch reason {
-                case .timedOut: print("进入校验超时")
-                case .busy: print("上次校验尚未退出")
-                case .cancelled: print("已取消进入校验")
-                case .rejected: print("业务拒绝进入")
-                @unknown default: break
+                modora.onDiagnosticEvent = { event in
+                    if let reason = event.cancellationReason {
+                        print(
+                            event.operationID,
+                            event.category,
+                            event.phase,
+                            reason,
+                            event.duration
+                        )
+                    }
                 }
                 #endif
-            }
-            guard verifying, let cardSession else {
-                modora.open(Welcome())
-                return
-            }
-            do {
-                let localSession = try await modora.service(GreetingSession.self)
-                precondition(ObjectIdentifier(localSession) == cardSession)
-                // 使用独立窗口先执行冷操作，确保没有页面预先准备服务，操作本身不会发布导航。
-                let cold = ModoraManager()
-                let previous = try await cold.service(GreetingSession.self)
-                let cached = try await cold.service(GreetingSession.self)
-                precondition(previous === cached && previous !== localSession)
-                // 重置由宿主提交。等待旧会话的处理者及清理动作退出后再验证新缓存。
-                cold.resetSession()
-                await cold.waitForCleanup()
-                let current = try await cold.service(GreetingSession.self)
-                precondition(previous !== current)
-                var count = 0
-                try await cold.perform(
-                    ConfirmGreeting {
-                        count += 1
+                modora.onEntryValidationFailure = { _, reason in
+                    #if DEBUG
+                    switch reason {
+                    case .timedOut: print("进入校验超时")
+                    case .busy: print("上次校验尚未退出")
+                    case .cancelled: print("已取消进入校验")
+                    case .rejected: print("业务拒绝进入")
+                    @unknown default: break
                     }
-                )
-                precondition(count == 1 && cold.instances.isEmpty)
-                var message: String?
-                try await cold.perform(
-                    CheckGreeting {
-                        message = $0
-                    }
-                )
-                precondition(message?.isEmpty == false && cold.presentationID == nil)
-                // 跨窗口的操作不应把其他窗口的页面发布给当前导航器。
-                precondition(modora.presentationID == nil)
-                modora.open(Welcome())
-                await modora.waitUntilIdle()
-                let token = modora.presentationID
-                precondition(modora.sceneConnectionState.isConnected && modora.canOpen(Welcome()))
-                let component = try await modora.resolve(MakeGreeting())
-                withExtendedLifetime(component) {
-                    precondition(modora.presentationID == token)
+                    #endif
                 }
-            } catch {
-                preconditionFailure(error.localizedDescription)
+                guard verifying, let cardSession else {
+                    modora.open(Welcome())
+                    return
+                }
+                do {
+                    let localSession = try await modora.service(GreetingSession.self)
+                    precondition(ObjectIdentifier(localSession) == cardSession)
+                    // 使用独立窗口先执行冷操作，确保没有页面预先准备服务，操作本身不会发布导航。
+                    let cold = ModoraManager()
+                    let previous = try await cold.service(GreetingSession.self)
+                    let cached = try await cold.service(GreetingSession.self)
+                    precondition(previous === cached && previous !== localSession)
+                    // 重置由宿主提交。等待旧会话的处理者及清理动作退出后再验证新缓存。
+                    cold.resetSession()
+                    await cold.waitForCleanup()
+                    let current = try await cold.service(GreetingSession.self)
+                    precondition(previous !== current)
+                    var count = 0
+                    try await cold.perform(
+                        ConfirmGreeting {
+                            count += 1
+                        }
+                    )
+                    precondition(count == 1 && cold.instances.isEmpty)
+                    var message: String?
+                    try await cold.perform(
+                        CheckGreeting {
+                            message = $0
+                        }
+                    )
+                    precondition(message?.isEmpty == false && cold.presentationID == nil)
+                    // 跨窗口的操作不应把其他窗口的页面发布给当前导航器。
+                    precondition(modora.presentationID == nil)
+                    modora.open(Welcome())
+                    await modora.waitUntilIdle()
+                    let token = modora.presentationID
+                    precondition(
+                        modora.sceneConnectionState.isConnected && modora.canOpen(Welcome())
+                    )
+                    let component = try await modora.resolve(MakeGreeting())
+                    withExtendedLifetime(component) {
+                        precondition(modora.presentationID == token)
+                    }
+                } catch {
+                    preconditionFailure(error.localizedDescription)
+                }
+                await Task.yield()
+                await modora.waitUntilIdle()
+                precondition(modora.subApps.isEmpty)
+                precondition((modora.currentPage as? GreetingPage)?.sharesService == true)
+                precondition(modora.instances.isEmpty && modora.bizModules.isEmpty)
+                guard
+                    let target = modora.descriptor(for: WelcomeRoutes.self)
+                else {
+                    preconditionFailure("No registered screen")
+                }
+                let navigator = modora.navigator as? WindowNavigator
+                if let navigator {
+                    precondition(navigator.current?.token == modora.presentationID)
+                    precondition(navigator.current?.page is GreetingPage)
+                }
+                modora.unload(target, policy: .releaseUnused)
+                await modora.waitUntilIdle()
+                precondition(
+                    modora.instances.isEmpty && modora.disabledModuleIDs.contains(target.id)
+                )
+                precondition(navigator?.current == nil && path.path.isEmpty)
+                modora.enable(target)
+                // 等待这一次导航提交，避免误用整个窗口的空闲状态判定请求是否成功。
+                do {
+                    let token = try await modora.openAndWait(Welcome())
+                    precondition(token == modora.presentationID)
+                } catch {
+                    preconditionFailure("示例重新打开失败")
+                }
+                precondition(modora.activeModuleID == target.id)
+                if let navigator {
+                    precondition(navigator.current?.token == modora.presentationID)
+                }
+                if modora.navigator === path.session {
+                    precondition(path.path.last == modora.presentationID && path.path.count == 1)
+                }
+                FileHandle.standardOutput.write(Data("PASS: Modora Swift 5\n".utf8))
             }
-            await Task.yield()
-            await modora.waitUntilIdle()
-            precondition(modora.subApps.isEmpty)
-            precondition((modora.currentPage as? GreetingPage)?.sharesService == true)
-            precondition(modora.instances.isEmpty && modora.bizModules.isEmpty)
-            guard
-                let target = modora.descriptor(for: WelcomeRoutes.self)
-            else {
-                preconditionFailure("No registered screen")
-            }
-            let navigator = modora.navigator as? WindowNavigator
-            if let navigator {
-                precondition(navigator.current?.token == modora.presentationID)
-                precondition(navigator.current?.page is GreetingPage)
-            }
-            modora.unload(target, policy: .releaseUnused)
-            await modora.waitUntilIdle()
-            precondition(
-                modora.instances.isEmpty && modora.disabledModuleIDs.contains(target.id)
-            )
-            precondition(navigator?.current == nil)
-            modora.enable(target)
-            // 等待这一次导航提交，避免误用整个窗口的空闲状态判定请求是否成功。
-            do {
-                let token = try await modora.openAndWait(Welcome())
-                precondition(token == modora.presentationID)
-            } catch {
-                preconditionFailure("示例重新打开失败")
-            }
-            precondition(modora.activeModuleID == target.id)
-            if let navigator {
-                precondition(navigator.current?.token == modora.presentationID)
-            }
-            FileHandle.standardOutput.write(Data("PASS: Modora Swift 5\n".utf8))
-        }
     }
 }

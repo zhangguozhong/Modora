@@ -32,3 +32,24 @@
 - `bash verify.sh` 在独立客户端编译回调契约。用 `MODORA_CALLBACK_ITERATIONS` 扩大双窗释放测试。负例同时检查参数诊断和必选服务失败信息。
 - 用同一版本的编译器分别编译 `Tests/Callbacks/Performance.swift`。仅候选版本添加 `-DWITH_CALLBACKS`。使用相同次数交替运行，记录普通打开、导航回执、订阅打开和事件发送的中位纳秒数。
 - 用独立审核的基线、各目标实际源文件和宿主发现清单三方核对。报告可使用 `--report` 输出，发现异常先检查退出状态及报告完整性，再核对未确认的依赖。请勿自动使用待测产物更新基线。
+
+## 2.2 验收
+
+- 对照 2.1.0 运行 `bash Tools/check-api.sh 2.1.0`。保持默认轻量重建，验证启用保留模式后能否恢复同一页面和作用域。
+- `bash verify.sh` 覆盖保留与重建两条路径。可设置 `MODORA_RETENTION_ITERATIONS` 调整往返压力。退出后要求创建与释放次数相等，耗时只用于同机趋势分析。
+- 使用 `python3 Tools/check-spm.py` 和 `python3 Tools/check-pods.py` 验证独立客户端的精确返回、链接导出及未选产品隔离。
+- 串行运行 `bash verify-ios.sh` 和 `bash Tests/Navigation/check.sh`，避免前台应用互相抢占。后者要求 `SIMULATOR_ID`，发布前同时提供已启动且支持多窗口的 `IPAD_SIMULATOR_ID`。覆盖交互取消、返回允许、拒绝、超时、重置、SwiftUI 内容隔离及双窗口。
+
+## 2.3 验收
+
+沿用 2.2 的构建和客户端矩阵。用 `NavigationPolicyTests` 验证跨层拒绝、无路由首页、同一访问再次激活、取消回调重入、竞争回退、旧任务迟到和窗口隔离。用 `RetainedNavigationTests` 验证动态卸载、延迟服务、超限回收和结果生命周期。
+
+模拟器检查还要覆盖现有代理与路径、SwiftUI 同路径恢复后真实 dismiss、UIKit 转场中策略收紧，以及两个真实窗口中迟到回退的隔离。待审核期间必须观察页面是否挂载，不能只检查最终目标。使用相同编译选项交替运行新旧两组 `Tests/Callbacks/Performance.swift` 和 `Tests/Navigation/Retention.swift`，分别记录中位数及释放计数。
+
+### 现有导航体系的接入验收
+
+分别设置 `MODORA_NAV_SWIFT_VERSION=5` 和 `MODORA_NAV_SWIFT_VERSION=6`，配合手机与平板模拟器运行 `bash Tests/Navigation/check.sh`。检查同一栈的前缀和外部覆盖、退出中再次离栈、事务回滚、绑定切换、宿主确认重入、受控根越界、过期绑定、卸载、回调和页面释放计数。脚本按包内访问权限注入异常场景，外部客户端接入由下方四个示例独立验证。
+
+`bash Examples/verify.sh` 对 UIKit 和 SwiftUI 的两种包管理方式逐一验证自定义导航、单页宿主和 `--navigation-adapter`。使用 `bash verify-ios.sh` 检查真实业务页面的受控返回及设备目标编译。相同模拟器上的前台测试必须串行。
+
+导航收尾回归还需运行 `Tests/Navigation/Regression/HostBoundaries.swift` 所属的模拟器套件。确认生命周期信号可单独触发回收、解绑后旧候选被拒、转场前保护生效、页面模型可复用且失败释放。

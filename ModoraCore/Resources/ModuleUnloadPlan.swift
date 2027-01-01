@@ -17,6 +17,12 @@ extension ModoraManager {
     ) -> Result<ModuleUnloadPlan, ModoraError> {
         let impact = dependencies.impact(of: item.id, cascade: policy == .cascade)
         let downstream = impact.modules
+        if policy != .cascade,
+            let hit = (retainedEntries + inactivePages).first(where: { $0.uses(downstream) }),
+            let scope = hit.scope
+        {
+            return .failure(.unloadRejected(module: item.type, consumer: scope.owner.type))
+        }
         // 独立页面没有模块实例，不能靠 creationOrder 发现它对提供者的占用。
         if policy != .cascade, let page = pageScope, page.owner.id != item.id,
             downstream.contains(page.owner.id)
@@ -46,6 +52,10 @@ extension ModoraManager {
                         ? candidate.id : nil
                 }
             )
+            for entry in inactivePages {
+                keep.insert(entry.view.id)
+                if let scope = entry.scope { keep.formUnion(scope.providers) }
+            }
             if let page = pageScope, !victims.contains(page.owner.id) {
                 keep.insert(page.owner.id)
             }
@@ -69,7 +79,9 @@ extension ModoraManager {
 
 extension ModoraManager {
     package func isProtectedFromReclamation(_ item: ModuleDescriptor) -> Bool {
-        item.id == activeModuleID || storage.pinned.contains(item.id)
+        (retainedEntries + inactivePages).contains { $0.uses([item.id]) }
+            || item.id == activeModuleID
+            || storage.pinned.contains(item.id)
             || item.type.retentionPolicy == .permanent
             || eventState?.isBusy(item.id) == true
             || (!resourceScopes.isEmpty && resourceScopes.protects(item.id))

@@ -3,6 +3,10 @@ import Foundation
 extension ModoraManager {
     /// 主动销毁不禁用注册入口。仍被其他实例使用时必须保留提供者。
     func destroyIfUnused(_ item: ModuleDescriptor) {
+        if let hit = retainedEntries.first(where: { $0.uses([item.id]) }), let page = hit.scope {
+            reportError(.destructionRejected(module: item.type, consumer: page.owner.type))
+            return
+        }
         if let visible = pageScope, visible.owner.id != item.id, visible.providers.contains(item.id)
         {
             reportError(.destructionRejected(module: item.type, consumer: visible.owner.type))
@@ -55,9 +59,12 @@ package enum ModuleUnloader {
     /// 串行队列保证后续窗口切换不会插入本次释放过程。
     static func apply(_ plan: ModuleUnloadPlan, in manager: ModoraManager) {
         let victims = plan.disabled
+        manager.purgeInactive(victims)
+        manager.removeAffectedPages(victims)
         // 路由入口不再出现在模块创建序列里，必须单独结束可见页面。
         if let item = manager.standalonePresentation, victims.contains(item.id) {
             manager.presentationOperations?.exitModule(item)
+            manager.discardRetainedPages()
             manager.history.removeAll()
         } else if let page = plan.exitingPage {
             manager.presentationOperations?.exitModule(page)

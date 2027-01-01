@@ -60,7 +60,14 @@ final class RoutePolicy: CommandReview {
     func valid(_ flow: RouteReview) -> Bool {
         guard let manager, manager.contextGeneration == flow.generation, !manager.isDisconnected,
             !flow.request.done, manager.commandReview === self,
+            !flow.request.isNavigation
+                || flow.request.submittedAfterPop == manager.lastConfirmedPop,
+            flow.request.sourceActivation == nil
+                || flow.request.sourceActivation == manager.activation,
             !flow.backing || manager.presentation?.token == flow.token,
+            !flow.backing || flow.request.returnOrigin == nil
+                || (flow.request.returnOrigin == manager.activation
+                    && flow.request.destination(manager) != nil),
             flow.affected.isDisjoint(with: manager.disabledModuleIDs)
         else { return false }
         if let source = flow.source {
@@ -99,7 +106,7 @@ final class RoutePolicy: CommandReview {
             target = entry
             intent = .open
         case .back:
-            guard let entry = manager.history.entries.last else {
+            guard let entry = request.destination(manager) else {
                 if active[request.id] != nil {
                     request.reject(RequestFailure.replaced)
                     return false

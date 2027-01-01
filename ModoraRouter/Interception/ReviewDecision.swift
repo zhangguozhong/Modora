@@ -22,6 +22,12 @@ extension RoutePolicy {
             if !parkIfNeeded(flow, manager) { enqueue(flow) }
             return
         }
+        if request.fallback != nil {
+            guard case .allow = decision else {
+                request.reject(RouteAccessError.incompatibleDecision)
+                return
+            }
+        }
         switch decision {
         case .allow:
             flow.approved = true
@@ -72,7 +78,16 @@ extension RoutePolicy {
             enqueue(flow)
         case .suspend(let key):
             let handler = options.handlers[key]
-            guard case .route = flow.command, suspended != nil || handler != nil, !key.name.isEmpty
+            let allowed: Bool
+            switch flow.command {
+            case .route: allowed = true
+            case .back:
+                allowed =
+                    request.destinationID != nil && manager.retainDepth > 0
+                    && request.nativeReceipt == nil
+            default: allowed = false
+            }
+            guard allowed, suspended != nil || handler != nil, !key.name.isEmpty
             else {
                 request.reject(RouteAccessError.incompatibleDecision)
                 return

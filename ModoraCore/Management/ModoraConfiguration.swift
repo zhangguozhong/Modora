@@ -19,10 +19,17 @@ public struct ModoraConfiguration: Equatable, Sendable {
         public var operation: Double?
         public var systemEvent: Double
     }
+    /// 默认按路由重新构造目标。保留模式仅在同一业务入口内保存访问对象，不持久化任何闭包。
+    public enum PageRetention: Equatable, Sendable {
+        case rebuild
+        case retained(maximumDepth: Int)
+    }
+    private var pageRetention: PageRetention = .rebuild
     public struct Navigation: Equatable, Sendable {
         public var maximumHistoryCount: Int
         public var maximumNavigationHops: Int
         public var timing: NavigationTimingPolicy
+        public var retention: PageRetention = .rebuild
     }
     public struct Diagnostics: Equatable, Sendable {
         public var isEnabled: Bool
@@ -34,13 +41,15 @@ public struct ModoraConfiguration: Equatable, Sendable {
             Navigation(
                 maximumHistoryCount: maximumHistoryCount,
                 maximumNavigationHops: maximumNavigationHops,
-                timing: navigationTiming
+                timing: navigationTiming,
+                retention: pageRetention
             )
         }
         set {
             maximumHistoryCount = newValue.maximumHistoryCount
             maximumNavigationHops = newValue.maximumNavigationHops
             navigationTiming = newValue.timing
+            pageRetention = newValue.retention
         }
     }
     public var diagnostics: Diagnostics {

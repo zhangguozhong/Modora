@@ -55,3 +55,13 @@ public extension ModuleRouter {
         )
     }
 }
+
+public extension ModoraManager {
+    /// 为当前窗口选择可匿名展示的安全入口。正常关闭根页面、主动返回被拒绝均不会触发。
+    /// 回退仍须通过现有权限检查，审核不能挂起或重定向。返回 nil 时停留在安全占位。
+    /// 仅选择目标，不在闭包内发起导航。闭包由管理器持有，请避免强引用环。
+    func setNavigationFallback(_ provider: ((NavigationFallbackContext) -> (any ModuleRoute)?)?) {
+        guard acceptsInput else { return }
+        fallbackProvider = provider
+    }
+}

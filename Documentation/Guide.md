@@ -46,13 +46,13 @@ func attach(_ model: ExistingModel, to modora: ModoraManager) async throws
 
 ## 安装
 
-以下示例使用 Modora 2.1.0。SwiftPM 和 CocoaPods 均支持按需导入。
+以下示例使用 Modora 2.3.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `2.1.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `2.3.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -61,7 +61,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.1.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.3.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -78,25 +78,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.1.0'
+  pod 'Modora', '2.3.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '2.1.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '2.3.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '2.1.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '2.1.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 2.1.0'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '2.3.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '2.3.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 2.3.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '2.1.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '2.3.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '2.1.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '2.3.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。
@@ -282,7 +282,7 @@ final class OrderViewModel {
 
 ### 会话切换、取消与旧代码迁移
 
-| 场景 | 2.1.0 的行为和接入建议 |
+| 场景 | 2.3.0 的行为和接入建议 |
 | --- | --- |
 | 切换账号 | `resetSession()` 立即使旧会话缓存对新模型不可见，资源随后按队列顺序清理。此时可选读取可能返回 nil。需要立即使用新服务时，在宿主等待 `await modora.waitUntilIdle()`，再通过新模型读取。 |
 | 任务取消 | 取消后的清理代码仍可同步读取来源有效的已提交缓存。新建服务和异步加载需要有效任务。跨越取消或注销边界时用可选属性或抛错投影。 |
@@ -981,3 +981,157 @@ let snapshot = modora.diagnosticSnapshot()
 - **跨窗口**。普通业务请求保留来源。来源回滚、卸载或会话失效会阻止尚未提交的关联工作。已提交的目标不会撤销。宿主确需独立发出同步命令时，可使用 `target.submitIndependently { target.open(route) }`。调用时仍需有效权限。系统通知接管按各窗口的独立身份结算。
 - **诊断**。事务结束后可观察 `onDiagnosticEvent`，已切换代次的旧事务不会向新会话交付诊断。缓存直读和排队前的拒绝可能没有事务。快照提供模块依赖、窗口缓存条目数、页面和组件作用域数量、排队命令和待清理任务等待时间。快照只含值。请勿直接上报原始错误或路由参数。
 - **配置兼容**。`navigation`、`diagnostics`、`timeout` 与原有平铺属性双向同步。关闭普通日志不会关闭显式安装的诊断回调。
+
+## 接入注意事项与最佳实践
+
+### 异步导航在实际改栈前校验
+
+登录 Hook 恢复执行时，用户可能已经退出账号或切换窗口。延迟执行的 pop 也可能误删新页面。异步鉴权优先使用路由拦截器。保留已有 Hook 时，发起操作时记录来源窗口与访问身份，恢复时先确认两者仍然有效，再紧挨着原生调用执行校验。过期操作直接丢弃。框架无法从一次延迟 pop 推断原本想关闭哪个页面。
+
+```swift
+guard modora.navigation.push(page, in: navigationController) else { return }
+navigationController.pushViewController(page, animated: true)
+modora.navigation.changed(in: navigationController)
+```
+
+单层返回使用 `pop(in:)`，多层返回用 `pop(to:in:)` 校验实际目标。需要审核时从 `modora.goBack()` 发起返回。第三方 Hook 直接调用原始实现可能绕过校验。事后核对可以撤销访问权限并清理资源，已经发出的网络请求、埋点及已展示的内容无法撤回。
+
+### 静默改栈后由宿主统一通知
+
+使用 `setViewControllers` 删除中间页时，栈顶可能没有变化。缺少通知时，已移除页面的模型、服务和闭包可能继续占用内存。建议宿主调用一次 `modora.attach(navigationController, observingHostEvents: true)`，在统一改栈出口完成实际变更后调用 `modora.navigation.changed(in: navigationController)`，包括直接替换控制器数组。只通知发生变化的栈，业务页面无需手动同步。
+
+便捷模式只需一行 `attach`，框架在主循环即将休眠时核对栈，回到前台、场景激活和内存警告时也会补查。完全没有事件且主循环不再唤醒时，回收可能延迟。切换账号、支付完成等需要及时清理的流程应明确发送宿主事件。永久移除该管理器下的所有栈时调用 `await modora.detach()`。
+
+### SwiftUI 编辑数据由访问模型持有
+
+如果 SwiftUI 已开始拆除目标页，返回策略才收紧，恢复原访问时可能重新挂载视图。视图内的 `@State`、焦点和滚动位置可能重置。编辑页在路由声明中提前指定 `.requiresReview`，敏感页指定 `.protected`，从首次展示起使用受控返回，真正请求离开时再判断是否放行。
+
+在路由工厂创建模型，通过 `@ObservedObject` 传给视图。组合 ModoraService 时，可用 `try context.resolve(DraftModel.self)` 获取标记为 `@Service(scope: .page)` 的模型。同一次保留访问复用模型，重建访问、重新打开和其他窗口各自创建模型。临时 UI 标记仍可使用 `@State`。需要跨退出或进程终止保存的草稿请另行持久化。参见 [SwiftUI 示例](../Examples/Shared/ModoraExampleApp.swift)。
+
+## 多级导航
+
+每个窗口创建自己的管理器。默认策略 `.rebuild` 只记返回请求。需要恢复编辑模型、页面服务或等待中的交互时，在创建管理器前选择保留策略。以下示例使用现有的历史容量作为上限。
+
+```swift
+var configuration = ModoraConfiguration()
+configuration.navigation.retention = .retained(maximumDepth: configuration.maximumHistoryCount)
+let modora = ModoraManager(configuration: configuration)
+```
+
+- 继续用 `open`、`present` 和 `goBack()`。保存 `presentationID` 后可用 `popTo(id)` 精确返回，`popToRoot()` 返回最早的有效记录，`replace(route)` 仅替换栈顶。返回只审核最终目标。构建或授权失败保留原栈。达到保留上限时新压栈失败，避免静默丢弃未完成的结果。
+- 保留限于同一宿主。覆盖期间回调暂停、结果等待，恢复后继续。跨宿主切换退回轻量历史。替换、移除、重置和断窗会结束相应交互。业务闭包仍应避免强引用循环。
+- 在用户操作发生时调用 `router.task { … }` 绑定异步工作。离开本次展示会取消任务，恢复后旧任务也无权向新一轮展示提交。框架绑定的回调中创建的普通子任务可继承来源。外部普通任务、第三方回调和 `Task.detached` 无法自动还原创建时的来源。网络和数据库操作仍由业务协作取消。
+- 已有项目可使用下面的适配器，宿主根页必须能安全公开展示。编辑状态请保存在模型里，受保护视图移除后局部 `@State` 可能重建。
+- 自定义宿主先隔离旧内容，在原生转场开始前保存 `navigationReceipt`，仅成功离栈时调用 `confirmNavigationDismissal(receipt, returningTo: id)`。取消手势不发回执。已离栈后审核失败会清空该窗口导航链并显示安全内容。不能预先隔离的宿主应禁用直接返回手势，通过 `goBack()` 先审核再展示。轻量模式仍支持 `presentationDidDismiss`。
+
+### 接入已有导航
+
+每个窗口持有自己的管理器。不同导航栈分别保存历史。根页面挂窗后、首次打开前完成绑定。绑定失败返回 `false`。现有单页宿主和自定义导航器仍然可用。
+
+#### UIKit
+
+优先使用宿主事件。在切换标签后对选中的导航栈再次调用绑定方法。适配器保留已有代理，直接操作真实控制器。历史容量同时限制多栈合计保留的页面数量。
+
+```swift
+let modora = ModoraManager()
+let attached = modora.attach(navigationController, observingHostEvents: true)
+```
+
+在已有代理或协调器的统一改栈出口调用 `modora.navigation.changed(in: navigationController)`，包括直接替换控制器数组。业务页面继续使用 `modora.open(route)`。受保护页面需要在实际返回前检查 `modora.navigation.pop(in: navigationController)` 或 `pop(to:in:)`。拒绝原生返回时，改由 `modora.goBack()` 或 `popTo` 发起审核。事后通知无法否决已发生的操作。
+
+也可以只调用 `modora.attach(navigationController)`。便捷模式在存在受管页面时利用主循环休眠前的机会核对实例身份，不交换方法，也不创建固定周期定时器。完全无事件且主循环不再唤醒时，资源回收延迟至下次有效核对。第三方异步操作的意图由宿主负责。永久移除本窗口所有栈时调用 `await modora.detach()`。
+
+异步 push 在真正写入前检查 `modora.navigation.push(page, in: navigationController)`，完成后从宿主统一出口通知 `changed(in:)`。同一栈已撤销的候选实例在解绑后仍会被校验入口拒绝。框架无法推断延迟 pop 的原始意图或撤销第三方副作用。回到前台、场景激活和内存警告会触发合并核对，不能代替事前审核。场景断开只关闭所属绑定。
+
+#### SwiftUI
+
+在 iOS 16 或 macOS 13 及以上系统中，以状态对象持有适配器，或在宿主观察它。沿用上面的配置，给业务枚举增加一个专门的访问标识分支。示例中的首页和设置页由项目提供。
+
+```swift
+enum Destination: Hashable {
+    case settings
+    case visit(UUID)
+}
+
+@MainActor
+final class WindowPath {
+    var values: [Destination] = []
+}
+
+let store = WindowPath()
+let adapter = SwiftUINavigationAdapter<Destination>(
+    read: { store.values },
+    write: { store.values = $0 },
+    embed: Destination.visit,
+    extract: { item in
+        guard case let .visit(id) = item else { return nil }
+        return id
+    }
+)
+let modora = ModoraManager(configuration: configuration, navigator: adapter.session)
+adapter.attach(modora)
+```
+
+```swift
+NavigationStack(path: adapter.binding) {
+    HomeView()
+        .navigationDestination(for: Destination.self) { item in
+            switch item {
+            case .settings:
+                SettingsView()
+            case .visit(let id):
+                ModoraPageView(modora, id: id)
+                    .navigationBarBackButtonHidden(adapter.controlled)
+            }
+        }
+}
+```
+
+读写闭包使用同一份实时存储。让持有 `NavigationStack` 的视图用 `@StateObject` 或 `@ObservedObject` 观察适配器。在 `body` 中读取 `adapter.binding`，不要把它另存为长期属性。框架会在同一展示期间复用绑定，路径或激活凭据更新后拒绝旧绑定的写入。若 Coordinator 还会绕过绑定直接修改存储，在统一写入处调用 `adapter.observedChange()`。对于类型擦除的 `NavigationPath`，请使用独立类型化区段或受控返回，不能按元素数猜测身份。受保护页面请提供调用 `modora.goBack()` 的按钮。自定义手势也必须在离开区段前执行同一策略。 写入闭包应同步更新存储，适配器读回完整路径后才确认。吞写保留原访问并允许重试，外部覆盖暂停授权。
+
+#### 区段生命周期
+
+返回审核期间，当前绑定和宿主统一写入口仍可退回完整宿主前缀。
+
+- 整段退回宿主时取消关联任务、回调和等待中的结果，释放页面作用域。下一次 `open` 可以沿用同一绑定，窗口服务继续有效。
+- 永久移除适配器时调用 `close()`。UIKit 更换窗口前先执行 `await modora.detach()`。
+- 独立 `resolve` 的页面仍归调用方管理，不要重复挂载。闭包避免强引用适配器和管理器。
+- iOS Demo 添加启动参数 `--navigation-adapter` 即可运行。[UIKit](../Examples/Native/NativeApp.swift) 和 [SwiftUI](../Examples/Shared/ModoraExampleApp.swift) 接入示例也支持该参数。
+
+### 返回策略与安全回退
+
+内容保护和离开审核分别配置。UIKit 栈保留真实控制器，返回敏感目标前应使用受控返回。只有能够预先隔离内容的宿主才可以在原生返回后审核。
+
+| 策略 | 被覆盖时 | 返回方式 |
+| --- | --- | --- |
+| `.standard` | 公开内容 | 自动 |
+| `.protected` | 禁止预览 | 先审核 |
+| `.requiresReview` | 公开内容 | 先审核 |
+| `NavigationPolicy()` | 禁止预览 | 自动 |
+
+```swift
+struct EditDraft: ModuleRoute, NavigationPolicyProviding {
+    var navigationPolicy: NavigationPolicy { .protected }
+}
+
+struct PublicHome: ModuleRoute { }
+
+modora.setBackHandler { context in
+    !(context.route is EditDraft) || canLeaveDraft()
+}
+modora.setNavigationFallback { _ in PublicHome() }
+```
+
+示例中的 `canLeaveDraft()` 由宿主提供，两个路由都需要注册。模块首页可用 `navigationPolicyForModule` 指定策略。路由与宿主同时声明时逐项取更严格的约束，恢复同一访问时也不能降低原有保护。
+
+- 安装返回检查后使用受控返回。按栈顶到目标之前的顺序逐项判断，目标本身不参与离开检查。检查可能在异步审核前和提交前重复执行，必须同步、无副作用。需要确认时先拒绝，在 UI 完成确认后重试。传入 `nil` 解除检查。长期闭包应弱引用宿主。
+- 不要复用私密截图。原生生命周期回调产生的外部副作用无法撤回，敏感操作应在路由器授权有效时执行。
+- 自定义导航只管理独立的栈段。转场前保存 `navigationPathSnapshot`，检查 `allowsNativeBack(to:protectingContent:)`，仅在能够预先隔离内容时传入 `true`。UIKit 在最终 didShow、SwiftUI 在原路径确实缩短时，用原快照调用 `confirmReturn(to:in:)`。取消、重复通知或未知目标不能猜测回退层数。即使路径相同也要更新回执。不能确保隔离时禁用直接返回，调用 `goBack()` 或 `popToRoot()`。
+- 受控返回被拒绝时保留原页。系统已经离栈后若审核失败，清理本窗口导航链，再尝试一次已注册的安全路由。回退也需通过审核，不能重定向或等待登录。失败时保留安全占位。新导航或会话重置可使迟到的回退失效。
+- 页面激活权限在离开时失效。框架可识别的回调能向普通子任务传递来源，外部任务仍需显式使用 `router.task`。取消不会撤销业务已完成的外部写入。用 `diagnosticSnapshot()` 的 `cancelledPageTaskCount`、`rejectedPageInputCount` 和 `isRecoveringNavigation` 排查异常。
+
+### 分享与测试
+
+显式遵循 `DeepLinkExportable`，用 `canonicalPath` 指定已注册模板，`linkParameters` 只列可公开的字符串字段。调用 `try resolver.url(for: route, origin: origin)` 时，多来源必须明确选择一个允许的来源。导出会复用入站解析并校验字段，请保持映射纯净。不要导出凭据、回调或本地状态。
+
+用 `diagnosticSnapshot()` 检查保留页、订阅、结果、任务和待审核状态。ModoraTesting 提供 `CallbackRecorder` 记录事件，测试多个窗口时显式传入同一 `applicationContext` 可共享应用服务。

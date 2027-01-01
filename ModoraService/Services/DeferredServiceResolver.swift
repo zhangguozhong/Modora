@@ -16,6 +16,9 @@ enum DeferredServiceResolver {
     ) async throws -> Any {
         try Task.checkCancellation()
         // 独立路由没有模块实例。由页面或外部结果的作用域证明本次绑定仍有效。
+        guard demand.activation == nil || demand.activation == manager.activation else {
+            throw ModoraError.injectionEnded
+        }
         let instance = owner.flatMap {
             manager.instances[$0.id]
         }
@@ -31,6 +34,7 @@ enum DeferredServiceResolver {
                 .resolveService { [weak manager, weak instance] in
                     guard demand.cancellation.begin() else { return }
                     guard let manager, demand.active,
+                        demand.activation == nil || manager.activation == demand.activation,
                         manager.contextGeneration == generation,
                         independent
                             || (instance != nil
@@ -97,6 +101,9 @@ enum DeferredServiceResolver {
         return try await OperationOrigin.$current.withValue(transaction.origin) {
             do {
                 try transaction.checkBudget()
+                guard demand.activation == nil || manager.activation == demand.activation else {
+                    throw ModoraError.injectionEnded
+                }
                 guard let lookup = services.lookup else {
                     throw ModoraError.injectionEnded
                 }
