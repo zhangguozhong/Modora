@@ -873,6 +873,7 @@ ModoraTesting | TestRecorder.init(_:) | @MainActor init(_ manager: ModoraManager
 ModoraTesting | TestRecorder.lifecycle | @MainActor var lifecycle: [LifecycleSnapshot] { get }
 ModoraTesting | TestRecorder.modules | @MainActor var modules: [(ModuleLifecycleEvent, String)] { get }
 ModoraTesting | TestRecorder.requests | @MainActor var requests: [RequestEvent] { get }
+ModoraTesting | TestRecorder.stop() | @MainActor func stop()
 ModoraTesting | TestRecorder.transactions | @MainActor var transactions: [DiagnosticEvent.Phase] { get }
 ModoraUIKit | @_exported import ModoraCore
 ModoraUIKit | @_exported import ModoraModule

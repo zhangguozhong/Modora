@@ -4,13 +4,14 @@ import argparse
 from collections import Counter
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("command", choices=["validate", "graph", "manifest", "verify", "doctor"])
+parser.add_argument("command", choices=["validate", "graph", "manifest", "verify", "doctor", "catalog", "audit"])
 parser.add_argument("files", nargs="+", type=Path)
 parser.add_argument("--module", default=os.getenv("PRODUCT_MODULE_NAME"))
 parser.add_argument("--output", type=Path)
@@ -18,7 +19,8 @@ parser.add_argument("--report", type=Path, help="即使语义检查失败也生�
 parser.add_argument("--baseline", type=Path, help="verify 时额外核对独立审核的全量清单")
 parser.add_argument("--partial", action="store_true", help="输入只是部分服务目录，未提供的依赖标为待核实")
 parser.add_argument("--strict", action="store_true", help="未完整验证时也返回非零退出码")
-parser.add_argument("--actual", type=Path, help="doctor 核对同一目标运行时导出的注册清单")
+parser.add_argument("--actual", type=Path, help="doctor 或 audit 核对同一产品运行时导出的注册清单")
+parser.add_argument("--complete", action="store_true", help="确认 audit 输入包含完整静态服务目录和本产品的全部 Target")
 args = parser.parse_args()
 doctor = args.command == "doctor"
 
@@ -33,7 +35,7 @@ def publish(path, data):
 def read_names(path):
     names = Counter(line.strip() for line in path.read_text().splitlines() if line.strip())
     # 只约束模块限定名的基本形态，允许嵌套类型和编译器生成的私有上下文。
-    if args.strict or doctor:
+    if args.strict or doctor or args.command in ("catalog", "audit"):
         for name in names:
             module, _, declaration = name.partition(".")
             if not all(part.strip() for part in name.split(".")) or not declaration or any(c.isspace() for c in module):
@@ -65,7 +67,7 @@ def verify(report, expected, actual):
             print(diagnostic, file=sys.stderr)
         print("registration identity mismatch or duplicate", file=sys.stderr)
         return 1
-    if not doctor:
+    if not doctor and args.command != "audit":
         print("PASS registration identities", len(actual))
     return 0
 
@@ -110,14 +112,147 @@ def inspect(report):
     return 0
 
 
+def catalog(report):
+    """收集单个 Target，保留目标内部编译条件。零注册的协议库和调用方也是有效输入。"""
+    if not args.module or not report["target"] or not report["configuration"]:
+        raise ValueError("catalog requires --module, SWIFT_TARGET and CONFIGURATION")
+    env = dict(os.environ, MODORA_GRAPH_MODE="catalog", MODORA_GRAPH_STRICT="1",
+               MODORA_GRAPH_PARTIAL="1", MODORA_GRAPH_MODULE=args.module)
+    env.pop("MODORA_GRAPH_REPORT", None)
+    result = subprocess.run([Path(__file__).with_name("check.sh"), "--graph", *args.files],
+                            env=env, stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        raise ValueError("target scan failed: " + args.module)
+    report.update(json.loads(result.stdout))
+    # 文件序号对应命令行顺序。只在本机标准错误流给出 Xcode 可点击的位置。
+    for site in report["sites"]:
+        path = args.files[site["file"]]
+        print(f'{path}:{site["line"]}:{site["column"]}: note: {site["kind"]} '
+              f'{site["contract"] or "unverified"}', file=sys.stderr)
+    return 0
+
+
+def read_catalog(path):
+    item = json.loads(path.read_text())
+    invalid = ValueError("invalid target catalog: " + path.name)
+    if (not isinstance(item, dict) or item.get("schemaVersion") != 1
+            or item.get("command") != "catalog" or item.get("status") != "passed"
+            or not isinstance(item.get("opaque"), bool) or item.get("errors") != []):
+        raise invalid
+    for key in ("module", "target", "configuration"):
+        if not isinstance(item.get(key), str) or not item[key].strip():
+            raise invalid
+    for key in ("providers", "registrations", "types", "conditions", "external"):
+        if not isinstance(item.get(key), list) or not all(isinstance(x, str) for x in item[key]):
+            raise invalid
+    if any(not name.startswith(item["module"] + ".") for name in item["registrations"]):
+        raise invalid
+    if not isinstance(item.get("sites"), list):
+        raise invalid
+    for site in item["sites"]:
+        if (not isinstance(site, dict)
+                or site.get("kind") not in ("Injected", "OptionalInjected", "LazyInjected")
+                or not isinstance(site.get("contract"), str)
+                or not all(isinstance(site.get(k), bool) for k in ("explicit", "imported"))
+                or not all(type(site.get(k)) is int and site[k] >= (0 if k == "file" else 1)
+                           for k in ("file", "line", "column"))):
+            raise invalid
+    return item
+
+
+def audit(report):
+    """最终产品只按模块限定身份核对。部署下限允许不同，架构、平台、模拟器和配置须一致。"""
+    units = {}
+    for path in args.files:
+        unit = read_catalog(path)
+        module = unit["module"]
+        if module in units:
+            raise ValueError("duplicate target: " + module)
+        units[module] = unit
+    builds = {(re.sub(r"(?<=-apple-)([a-z]+)\d+(?:\.\d+)*(?=-|$)", r"\1", u["target"]),
+               u["configuration"]) for u in units.values()}
+    if len(builds) != 1:
+        raise ValueError("mixed platforms or configurations")
+    report["target"], report["configuration"] = builds.pop()
+    report["targets"] = {m: u["conditions"] for m, u in units.items()}
+    expected = Counter(name for unit in units.values() for name in unit["registrations"])
+    code = verify(report, expected, read_names(args.actual))
+    if code:
+        return code
+
+    # 短名只有在声明所属模块内才有可靠含义。外部短名、别名和动态工厂不能
+    # 根据唯一后缀推断为已注册，也不能将其可能提供的服务直接判为缺失。
+    def qualified(module, name):
+        owner, _, leaf = name.rpartition(".")
+        owner = owner or module
+        if owner in units and leaf in units[owner]["types"]:
+            return owner + "." + leaf
+        return None
+
+    providers = Counter()
+    opaque = any(u["opaque"] for u in units.values())
+    for module, unit in units.items():
+        for name in unit["providers"]:
+            contract = qualified(module, name)
+            if contract:
+                providers[contract] += 1
+            else:
+                # 外部别名可能指向任意服务，不能靠后缀不同就排除它。
+                opaque = True
+    for name, count in providers.items():
+        if count > 1:
+            report["errors"].append("duplicate service " + name)
+    report["complete"] = args.complete
+    report["sites"] = []
+    for module, unit in units.items():
+        for dependency in unit["external"]:
+            if qualified(module, dependency) not in providers:
+                report["unverified"].append(f"{module}: external dependency {dependency or 'unknown'}")
+        for site in unit["sites"]:
+            kind, name = site["kind"], site["contract"]
+            contract = qualified(module, name)
+            known = site["explicit"] or (site["imported"] and kind not in unit["types"])
+            label = f'{module}[{site["file"]}]:{site["line"]}:{site["column"]}'
+            if not known or not contract:
+                status = "unverified"
+            elif contract in providers:
+                status = "matched"
+            elif kind != "Injected":
+                status = "optional" if kind == "OptionalInjected" else "deferred"
+            elif not args.complete or opaque:
+                status = "unverified"
+            else:
+                status = "missing"
+                report["errors"].append(f"{label}: missing service {contract}")
+            if status == "unverified" and kind == "Injected":
+                report["unverified"].append(f"{label}: injection {name or 'unknown'}")
+            report["sites"].append(dict(site, module=module, status=status))
+            print(f"{label}: {kind} {name} [{status}]", file=sys.stderr)
+    if not args.complete:
+        report["unverified"].append("service catalog not confirmed complete")
+    if opaque:
+        report["unverified"].append("opaque service declarations or dependencies")
+    for error in report["errors"]:
+        print(error, file=sys.stderr)
+    return int(bool(report["errors"]))
+
+
 def main():
+    if args.complete and args.command != "audit":
+        parser.error("--complete 只用于 audit")
+    if args.command == "catalog" and (not args.report or args.strict):
+        parser.error("catalog 需要 --report，严格校验请使用 audit")
+    if args.command == "audit" and not args.actual:
+        parser.error("audit 需要 --actual")
+    if args.command in ("catalog", "audit") and args.output:
+        parser.error("请用 --report 保存检查结果")
     if args.command == "verify" and len(args.files) != 2:
         parser.error("verify 需要预期和实际两份清单")
     if args.command == "manifest" and not args.module:
         parser.error("manifest 需要 --module 或 PRODUCT_MODULE_NAME")
     if args.command == "manifest" and args.strict:
         parser.error("manifest 只生成清单，严格校验请使用 verify 或 doctor")
-    if args.actual and (not doctor or not args.module):
+    if args.actual and args.command != "audit" and (not doctor or not args.module):
         parser.error("--actual 仅适用于 doctor，需指定 --module 或 PRODUCT_MODULE_NAME")
     if args.baseline and not (args.command == "verify" or args.actual):
         parser.error("--baseline 需要 verify 或 doctor --actual")
@@ -155,12 +290,16 @@ def main():
         for path in sources:
             if not path.is_file():
                 raise ValueError("missing input: " + path.name)
-        if args.strict or doctor:
+        if args.strict or doctor or args.command in ("catalog", "audit"):
             # 先验证输入来源。内容相同的两份独立清单仍是合法的正向样本。
             identities = {(info.st_dev, info.st_ino) for info in map(Path.stat, sources)}
             if len(identities) != len(sources):
                 raise ValueError("expected independent input files")
-        if args.command == "verify":
+        if args.command == "catalog":
+            code = catalog(report)
+        elif args.command == "audit":
+            code = audit(report)
+        elif args.command == "verify":
             code = verify(report, *map(read_names, args.files))
         else:
             code = inspect(report)
@@ -179,7 +318,7 @@ def main():
     ]
     if not code:
         report["status"] = "incomplete" if report["unverified"] else "passed"
-    if doctor or args.strict:
+    if doctor or args.strict or args.command == "audit":
         for item in report["unverified"]:
             print("unverified:", item, file=sys.stderr)
         if doctor:

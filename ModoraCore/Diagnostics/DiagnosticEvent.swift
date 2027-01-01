@@ -115,7 +115,9 @@ extension ModoraManager {
 
 extension ModoraManager {
     package func reportExternalExit() {
-        guard let handler = onDiagnosticEvent, !deliveringDiagnostic else { return }
+        guard !deliveringDiagnostic else { return }
+        testSink?.record(.committed)
+        guard let handler = onDiagnosticEvent else { return }
         deliveringDiagnostic = true
         defer { deliveringDiagnostic = false }
         handler(

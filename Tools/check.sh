@@ -13,8 +13,12 @@ else
     rebuild=0
 fi
 if [[ "$rebuild" = 1 || ! -x "$checker" || "$here/CheckGraph.swift" -nt "$checker" || "$host/libSwiftSyntax.dylib" -nt "$checker" ]]; then
+    # 多个 Target 可能同时启动检查。每个进程独立编译后再原子替换，避免执行半份文件。
+    temporary=$(mktemp "$cache/check.XXXXXX")
+    trap 'rm -f "$temporary"' EXIT
     SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" xcrun --sdk macosx swiftc -I "$host" -L "$host" \
-        -Xlinker -rpath -Xlinker "$host" "$here/CheckGraph.swift" -o "$checker"
+        -Xlinker -rpath -Xlinker "$host" "$here/CheckGraph.swift" -o "$temporary"
+    mv "$temporary" "$checker"
     echo "$toolchain" > "$cache/toolchain"
 fi
 export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path)}"
@@ -27,7 +31,7 @@ case "$mode" in
 esac
 [[ $# -gt 0 ]] || exit 2
 case "${MODORA_GRAPH_MODE:-}" in
-    manifest|graph) exec "$checker" "$@" ;;
+    manifest|graph|catalog) exec "$checker" "$@" ;;
 esac
 if [[ "$mode" == --graph ]]; then
     expected=$("$checker" "$@")

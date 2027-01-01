@@ -49,8 +49,8 @@ public final class ModoraManager: ObservableObject {
         }
     }
 
-    package var moduleObserver: (@MainActor (ModuleLifecycleEvent, String) -> Void)?
-    package var lifecycleObserver: (@MainActor (LifecycleSnapshot) -> Void)?
+    // 观察集合只由可选的 Testing 产品持有。最后一个记录器离开后恢复无观察路径。
+    package weak var testSink: (any TestSink)?
     public var onRequestEvent: (@MainActor (RequestEvent) -> Void)?
     var pendingSource: OperationOrigin?
     var pendingNavigation: OperationCommand? {
@@ -579,4 +579,13 @@ public final class ModoraManager: ObservableObject {
     public func startSession() {
         enqueue(.startSession)
     }
+}
+
+/// 只提供测试所需的值快照，不向观察者暴露模块实例、错误对象或事务控制权。
+@MainActor
+package protocol TestSink: AnyObject {
+    func record(_ event: ModuleLifecycleEvent, _ name: String)
+    func record(_ state: LifecycleSnapshot)
+    func record(_ phase: DiagnosticEvent.Phase)
+    func delivery() -> @MainActor (RequestEvent) -> Void
 }

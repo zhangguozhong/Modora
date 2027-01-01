@@ -134,6 +134,15 @@ struct Client {
     static func main() async throws {
         #if WITH_TESTING
         let manager = ModoraManager.testing()
+        // 由真正的包外客户端验证观察入口，不能依赖包内访问权。
+        let live = TestRecorder(manager)
+        let stopped = TestRecorder(manager)
+        stopped.stop()
+        manager.connect(SceneContext())
+        manager.transition(to: .foregroundActive)
+        await manager.waitUntilIdle()
+        precondition(live.lifecycle.count > 1 && stopped.lifecycle.count == 1)
+        live.stop()
         #else
         let manager = ModoraManager()
         #endif

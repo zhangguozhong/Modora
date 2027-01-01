@@ -25,7 +25,9 @@ extension ModoraManager {
     ) {
         currentOperation = transaction
         scheduler.running?.transaction = transaction
-        if onRequestEvent != nil { transaction.timings = scheduler.running?.timings }
+        if onRequestEvent != nil || testSink != nil {
+            transaction.timings = scheduler.running?.timings
+        }
         transaction.category = category
         transaction.operationName = operation
         transaction.routeType = route
@@ -55,11 +57,13 @@ extension ModoraManager {
         }
         if let timing = transaction.timings { scheduler.running?.timings = timing }
         currentOperation = nil
-        guard let handler = onDiagnosticEvent, !deliveringDiagnostic,
+        guard !deliveringDiagnostic,
             transaction.generation == contextGeneration
         else {
             return
         }
+        testSink?.record(transaction.failedPhase ?? transaction.phase)
+        guard let handler = onDiagnosticEvent else { return }
         deliveringDiagnostic = true
         defer {
             deliveringDiagnostic = false

@@ -11,7 +11,17 @@ private struct DirectLink: ModuleRoute {
     let note: String?
 }
 
-private struct Invoice: ModuleRoute {
+private struct Invoice: DeepLinkExportable {
+    // 外部允许两个入站地址。出站始终使用一个稳定路径，敏感的临时上下文不在白名单内。
+    static var canonicalPath: String { "/order/detail" }
+    let localToken = UUID()
+    var linkParameters: [String: String] {
+        var result = ["orderID": String(id)]
+        result["source"] = channel?.rawValue
+        if edit { result["edit"] = String(edit) }
+        return result
+    }
+
     let id: Int
     let channel: Channel?
     let edit: Bool
@@ -53,6 +63,39 @@ private final class CheckAccess: RouteInterceptor {
 @MainActor
 final class LinkFlowTests: XCTestCase {
     let base = "myapp://app"
+    func testExplicitOutboundFieldsAndAliases() throws {
+        let resolver = try DeepLinkResolver(origins: [base])
+        for id in 10086..<10586 {
+            let request = Invoice(
+                id: id,
+                channel: id.isMultiple(of: 2) ? .message : nil,
+                edit: id.isMultiple(of: 3)
+            )
+            let url = try resolver.url(for: request)
+            if id == 10086 {
+                XCTAssertEqual(
+                    url.absoluteString,
+                    base + "/order/detail?edit=true&orderID=10086&source=message"
+                )
+            }
+            XCTAssertFalse(url.absoluteString.contains(request.localToken.uuidString))
+            let decoded = try XCTUnwrap(resolver.route(for: url) as? Invoice)
+            XCTAssertEqual(decoded.linkParameters, request.linkParameters)
+            XCTAssertNotEqual(decoded.localToken, request.localToken)
+        }
+        let order = Invoice(id: 10086, channel: .message, edit: false)
+        XCTAssertEqual(
+            try resolver.url(for: order).absoluteString,
+            base + "/order/detail?orderID=10086&source=message"
+        )
+        XCTAssertThrowsError(
+            try resolver.route(for: URL(string: base + "/order/detail?orderID=2&orderID=3")!)
+        )
+        XCTAssertThrowsError(
+            try resolver.route(for: URL(string: base + "/order/detail?orderID=2&localToken=x")!)
+        )
+    }
+
     func testQueryAndPath() throws {
         let resolver = try DeepLinkResolver(origins: [base])
         for path in [

@@ -294,6 +294,9 @@ package final class ScheduledRequest {
         let end = ProcessInfo.processInfo.systemUptime
         transition(.execution, at: end)
         done = true
+        // 首次终态就冻结测试订阅者。宿主确认、取消及完成回调都可能重入并创建记录器。
+        // 宿主自己的回调仍在完成通知后读取，保持旧版交付次序。
+        let delivery = manager?.testSink?.delivery()
         let confirm = hostSettlement
         hostSettlement = nil
         if case .success = result { confirm?(true) } else { confirm?(false) }
@@ -336,7 +339,8 @@ package final class ScheduledRequest {
         let notify = completion
         completion = nil
         notify?(result)
-        if let observer = manager?.onRequestEvent {
+        let observer = manager?.onRequestEvent
+        if observer != nil || delivery != nil {
             let now = end
             let event = RequestEvent(
                 id: id,
@@ -358,7 +362,8 @@ package final class ScheduledRequest {
             let epoch = generation
             Task { @MainActor [weak manager] in
                 guard manager?.contextGeneration == epoch else { return }
-                observer(event)
+                delivery?(event)
+                observer?(event)
             }
         }
     }

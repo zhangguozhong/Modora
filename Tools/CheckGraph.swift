@@ -13,6 +13,9 @@ private let registrationMarkers: Set<String> = [
 var constructors = [String: [[String]]]()
 var aliases = [String: [String]]()
 var unverified = Set<String>()
+// 统一入口重新导出 Service，两个限定名均为公开用法。
+let injectionModules: Set<String> = ["ModoraService", "Modora"]
+var externalDependencies = Set<String>()
 
 func contractName(_ spelling: String) -> String {
     var name = spelling.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -380,6 +383,11 @@ for (file, tree) in inputs {
                         let name =
                             type.as(IdentifierTypeSyntax.self)?.name
                             ?? type.as(MemberTypeSyntax.self)?.name
+                        if let qualified = type.as(MemberTypeSyntax.self),
+                            !injectionModules.contains(qualified.baseType.trimmedDescription)
+                        {
+                            return false
+                        }
                         return name?.text == "Injected"
                     })
             {
@@ -392,7 +400,12 @@ for (file, tree) in inputs {
                 if let contract = property.bindings.first?.typeAnnotation?.type.trimmedDescription
                     ?? arguments?.arguments.first?.argument.trimmedDescription
                 {
-                    uses.dependencies.append(contractName(contract))
+                    let key = contractName(contract)
+                    if shadowed(key, at: property) {
+                        unverified.insert("injection: " + owner)
+                    } else {
+                        uses.dependencies.append(key)
+                    }
                 } else {
                     unverified.insert("injection: " + owner)
                 }
@@ -440,6 +453,129 @@ for (file, tree) in inputs {
     }
 }
 
+// 只有显式收集 Target 目录时才遍历普通对象。使用点不表示实例创建关系，
+// 不能把它们放进工厂依赖图，否则会将按需访问误报成构造循环。
+// Swift 优先解析当前声明可见的泛型参数和嵌套类型。仅凭同名不能证明它是模块顶层服务。
+// 同时检查限定名首段，避免把局部命名空间误认为同名模块。
+func shadowed(_ name: String, at property: VariableDeclSyntax) -> Bool {
+    guard let first = name.split(separator: ".").first else { return true }
+    var current = property.parent
+    while let scope = current {
+        if let members = scope.as(MemberBlockItemListSyntax.self) {
+            for member in members {
+                let decl = member.decl
+                let nested =
+                    decl.as(ClassDeclSyntax.self)?.name.text
+                    ?? decl.as(StructDeclSyntax.self)?.name.text
+                    ?? decl.as(EnumDeclSyntax.self)?.name.text
+                    ?? decl.as(ActorDeclSyntax.self)?.name.text
+                    ?? decl.as(TypeAliasDeclSyntax.self)?.name.text
+                if nested == String(first) { return true }
+            }
+        }
+        if scope.is(DeclSyntax.self) {
+            for child in scope.children(viewMode: .sourceAccurate) {
+                if let clause = child.as(GenericParameterClauseSyntax.self),
+                    clause.parameters.contains(where: { $0.name.text == first })
+                {
+                    return true
+                }
+            }
+        }
+        current = scope.parent
+    }
+    return false
+}
+
+final class InjectionSites: SyntaxVisitor {
+    let locations: SourceLocationConverter
+    let index: Int
+    let importsService: Bool
+    var sites = [[String: Any]]()
+
+    init(tree: SourceFileSyntax, index: Int) {
+        self.index = index
+        locations = SourceLocationConverter(fileName: "", tree: tree)
+        importsService = tree.statements.contains { statement in
+            guard let path = statement.item.as(ImportDeclSyntax.self)?.path.trimmedDescription
+            else { return false }
+            return injectionModules.contains(path)
+        }
+        super.init(viewMode: .sourceAccurate)
+    }
+
+    override func visit(_ property: VariableDeclSyntax) -> SyntaxVisitorContinueKind {
+        for attribute in property.attributes {
+            guard let wrapper = attribute.as(AttributeSyntax.self) else { continue }
+            let simple = wrapper.attributeName.as(IdentifierTypeSyntax.self)
+            let qualified = wrapper.attributeName.as(MemberTypeSyntax.self)
+            guard
+                simple != nil
+                    || injectionModules.contains(qualified?.baseType.trimmedDescription ?? ""),
+                let kind = simple?.name.text ?? qualified?.name.text,
+                ["Injected", "OptionalInjected", "LazyInjected"].contains(kind)
+            else { continue }
+
+            let arguments = simple?.genericArgumentClause ?? qualified?.genericArgumentClause
+            var type =
+                arguments?.arguments.first?.argument.trimmedDescription
+                ?? property.bindings.first?.typeAnnotation?.type.trimmedDescription ?? ""
+            if kind == "LazyInjected", case .argumentList(let args) = wrapper.arguments,
+                let value = args.first?.expression.as(MemberAccessExprSyntax.self),
+                value.trimmedDescription.hasSuffix(".self")
+            {
+                type = value.base?.trimmedDescription ?? ""
+            }
+            if kind == "OptionalInjected", type.hasSuffix("?") { type.removeLast() }
+            if type.hasPrefix("(any "), type.hasSuffix(")") {
+                type = String(type.dropFirst().dropLast())
+            }
+            if type.hasPrefix("any ") { type.removeFirst(4) }
+            if shadowed(type, at: property) { type = "" }
+            // 不在报告中拼接任意表达式、注释、初始化值或绝对路径。
+            let position = locations.location(for: wrapper.positionAfterSkippingLeadingTrivia)
+            sites.append([
+                "file": index, "line": position.line, "column": position.column, "kind": kind,
+                "contract": catalogName(type), "explicit": qualified != nil,
+                "imported": importsService
+            ])
+        }
+        return .visitChildren
+    }
+}
+
+// 仅传递简单声明名和单层模块限定名。泛型、组合协议和复杂类型交由编译器确认。
+func catalogName(_ name: String) -> String {
+    let pattern = #"^[\p{L}_][\p{L}\p{N}_]*(\.[\p{L}_][\p{L}\p{N}_]*)?$"#
+    return name.range(of: pattern, options: .regularExpression) == nil ? "" : name
+}
+
+func catalog() -> [String: Any] {
+    var types = Set<String>()
+    var sites = [[String: Any]]()
+    for (index, input) in inputs.enumerated() {
+        let visitor = InjectionSites(tree: input.1, index: index)
+        visitor.walk(input.1)
+        sites += visitor.sites
+        for statement in input.1.statements {
+            let decl = statement.item
+            if let name = decl.as(ClassDeclSyntax.self)?.name.text
+                ?? decl.as(StructDeclSyntax.self)?.name.text
+                ?? decl.as(ProtocolDeclSyntax.self)?.name.text
+                ?? decl.as(EnumDeclSyntax.self)?.name.text
+            {
+                types.insert(name)
+            }
+        }
+    }
+    return [
+        "sites": sites, "types": types.sorted(),
+        "providers": providers.keys.sorted().map(catalogName),
+        "external": externalDependencies.sorted().map(catalogName),
+        "registrations": identities.sorted(), "opaque": !unverified.isEmpty
+    ]
+}
+
 var visited = Set<String>()
 func visit(_ current: String, _ path: [String]) {
     if path.contains(current) {
@@ -454,7 +590,12 @@ func visit(_ current: String, _ path: [String]) {
             if environment["MODORA_GRAPH_PARTIAL"] == "1" || key.contains(".") || key.contains("<")
                 || aliases[key] != nil
             {
-                unverified.insert("external dependency: " + key)
+                // 分目标收集时先保留外部边。只有汇总后仍缺少提供者，才算没有完成验证。
+                if mode == "catalog" {
+                    externalDependencies.insert(key)
+                } else {
+                    unverified.insert("external dependency: " + key)
+                }
                 continue
             }
             errors.append("missing service \(key) for \(current)")
@@ -498,6 +639,11 @@ if let destination = environment["MODORA_GRAPH_REPORT"] {
     try data.write(to: URL(fileURLWithPath: destination), options: .atomic)
 }
 if !errors.isEmpty { exit(1) }
+if mode == "catalog" {
+    let data = try JSONSerialization.data(withJSONObject: catalog(), options: [.sortedKeys])
+    print(String(decoding: data, as: UTF8.self))
+    exit(0)
+}
 switch mode {
 case "manifest": print(identities.sorted().joined(separator: "\n"))
 case "graph":

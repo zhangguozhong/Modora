@@ -46,13 +46,13 @@ func attach(_ model: ExistingModel, to modora: ModoraManager) async throws
 
 ## 安装
 
-以下示例使用 Modora 2.4.0。SwiftPM 和 CocoaPods 均支持按需导入。
+以下示例使用 Modora 2.5.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `2.4.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `2.5.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -61,7 +61,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.4.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.5.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -78,25 +78,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.4.0'
+  pod 'Modora', '2.5.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '2.4.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '2.5.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '2.4.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '2.4.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 2.4.0'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '2.5.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '2.5.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 2.5.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '2.4.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '2.5.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '2.4.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '2.5.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。
@@ -282,7 +282,7 @@ final class OrderViewModel {
 
 ### 会话切换、取消与旧代码迁移
 
-| 场景 | 2.4.0 的行为和接入建议 |
+| 场景 | 2.5.0 的行为和接入建议 |
 | --- | --- |
 | 切换账号 | `resetSession()` 立即使旧会话缓存对新模型不可见，资源随后按队列顺序清理。此时可选读取可能返回 nil。需要立即使用新服务时，在宿主等待 `await modora.waitUntilIdle()`，再通过新模型读取。 |
 | 任务取消 | 取消后的清理代码仍可同步读取来源有效的已提交缓存。新建服务和异步加载需要有效任务。跨越取消或注销边界时用可选属性或抛错投影。 |
@@ -852,9 +852,30 @@ try await ModoraManager.withTestManager(configure: {
 
 默认 `Modora` 入口不包含上述两个产品。需要完整 UI 加链接时，CocoaPods 请显式写 `pod 'Modora', :subspecs => %w[SwiftUI UIKit DeepLink]`。测试辅助库只添加到测试 Target。
 
+以下代码放在主执行器的异步抛错测试中。[完整示例](../ModoraTests/Composition/TestRecorderTests.swift)替换资料服务、打开路由并断言页面令牌。SwiftUI 预览见 [ServiceExample](../App/ServiceExample.swift)，使用独立管理器和本地工厂，应用无需依赖 Testing。
+
+```swift
+import ModoraTesting
+import ModoraRouter
+import ModoraService
+import XCTest
+
+let navigation = NavigationRecorder()
+let manager = ModoraManager.testing(types: [ProfileRoutes.self], navigator: navigation) {
+    $0.override(ServiceFactory(ProfileName.self, scope: .scene) { ProfileName("Preview") })
+}
+let recorder = TestRecorder(manager)
+defer { recorder.stop() }
+let token = try await manager.openAndWait(ShowProfile())
+XCTAssertEqual(navigation.tokens, [token])
+XCTAssertEqual(recorder.transactions.last, .committed)
+```
+
+同一管理器可以同时使用多个记录器，宿主回调保持独立。每个记录器先保存当前生命周期快照。请求进入终态时确定接收者，完成回调中新建的记录器不会收到旧请求。请求异步投递，断言请求时请等待对应事件。`stop()` 可重复调用并保留历史，停止或释放后不会收到排队中的事件。长期测试应及时释放记录器，避免历史持续增长。
+
 ### 构建检查
 
-在框架源码目录运行以下命令，替换为实际参与编译的文件。图检查可以联合多个 Target 的源码。每个 Target 按模块名生成预期清单，合并后与同一构建测试宿主的 `ModoraTypeRegistry.snapshot.registrationNames` 逐行对比。请先检查 `snapshot.issues`，私有类型反射名称可能带编译器上下文。
+在框架源码目录运行以下命令，替换为实际参与编译的文件。多个 Target 请分别扫描，避免把同名声明混在一个命名空间。每个 Target 按模块名生成预期清单，合并后与同一构建测试宿主的 `ModoraTypeRegistry.snapshot.registrationNames` 逐行对比。请先检查 `snapshot.issues`，私有类型反射名称可能带编译器上下文。
 
 ```bash
 Tools/modora validate Sources/*.swift
@@ -867,6 +888,28 @@ Tools/modora graph --module "$PRODUCT_MODULE_NAME" Sources/*.swift --report chec
 按配置和架构保存独立审核的清单。用确认完整的构建生成基线，后续差异单独评审。省略 `--baseline` 可只做双向核对。可选 JSON 报告区分 failed、incomplete 与 passed。CI 应拒绝非零退出、缺失、未完成或不符合预期的报告。显式的本地构造签名和带类型的闭包可提供依赖边。动态工厂与无法确认的外部类型仍须运行时验证。仅检查部分服务目录时使用 `--partial --report checks.json`。必选注入失败仅提示类型与安全分类，需要处理原始错误时使用 `try $属性.value()`。
 
 条件探针需要匹配目标的 SDK、架构、搜索路径与编译条件。动态类型、辅助函数和类型别名可能超出语法分析范围。离线二进制检查只验证每个架构的记录数量，不能单独证明身份一致。
+
+### 多 Target 注入检查
+
+[四 Target 示例](../Examples/Targets)分别编译 Contracts、Provider、Caller 和 App。在装有 Xcode 的机器上，从源码根目录离线运行下列脚本。脚本会对比完整产品和漏链 Provider 的产品。
+
+```bash
+bash Tests/TargetCatalog.sh
+```
+
+每个 Target 单独执行一次 `catalog`，没有注册项的接口库也应收集。传入实际编译的文件、`CONFIGURATION`、`SWIFT_TARGET`（编译器目标三元组）、SDK、搜索路径和编译条件。每个产品的每次构建使用独立空目录。最终链接完成后，确认注册快照无异常，将注册名逐行导出为 `actual.txt`，再执行一次 `audit`。最终报告应保存在输入目录之外。
+
+```bash
+Tools/modora catalog --module "$PRODUCT_MODULE_NAME" Sources/*.swift \
+    --report "$CATALOG_DIR/$PRODUCT_MODULE_NAME.json"
+
+Tools/modora audit "$CATALOG_DIR"/*.json --actual actual.txt \
+    --complete --strict --report audit.json
+```
+
+允许各 Target 使用不同编译条件。重复模块、混用配置、架构或平台会被拒绝。文件序号按输入顺序从 0 开始，行号和 UTF-8 列号从 1 开始。源码路径只在本地诊断中显示。单份目录成功只表示扫描完成，最终注册身份由汇总检查核对。
+
+只有在静态服务目录和参与模块均齐全，且未限定的同名包装器确属 Modora 时，才使用 `--complete`。可确认缺失的必选服务会导致失败。可选和延迟使用点分别记录。无法确定的短名、动态注册和泛型必选服务保留为待核实。未声明完整目录时检查保持不完整，严格模式下不完整返回 3。使用点不会新增工厂依赖边。匹配成功也不能保证工厂执行成功或访问时作用域仍然有效，这些情况需要运行时测试。
 
 ### 注册检查与诊断
 
@@ -1148,6 +1191,8 @@ modora.setNavigationFallback { _ in PublicHome() }
 - 页面激活权限在离开时失效。框架可识别的回调能向普通子任务传递来源，外部任务仍需显式使用 `router.task`。取消不会撤销业务已完成的外部写入。用 `diagnosticSnapshot()` 的 `cancelledPageTaskCount`、`rejectedPageInputCount` 和 `isRecoveringNavigation` 排查异常。
 
 ### 分享与测试
+
+多个入站链接对应同一路由时，出站显式指定一条路径。`linkParameters` 只返回允许分享的外部字段。[订单示例](../ModoraTests/Routing/LinkFlowTests.swift)将 `id` 映射为 `orderID`，省略空值并排除本地令牌。往返校验只比较公开参数。
 
 显式遵循 `DeepLinkExportable`，用 `canonicalPath` 指定已注册模板，`linkParameters` 只列可公开的字符串字段。调用 `try resolver.url(for: route, origin: origin)` 时，多来源必须明确选择一个允许的来源。导出会复用入站解析并校验字段，请保持映射纯净。不要导出凭据、回调或本地状态。
 

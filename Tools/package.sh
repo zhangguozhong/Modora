@@ -16,7 +16,7 @@ mkdir -p "$distribution/Tools" "$distribution/Examples"
 # 仅打包可复用源码和构建清单。排除本机依赖锁、工作区缓存和示例构建产物。
 cp -R "${optional[@]}" ModoraMacros "${modora_modules[@]}" ModoraSwiftUI ModoraUIKit "$name" "${specs[@]}" ModoraTests Package.swift "$distribution/"
 cp Tools/modora Tools/check-toolchains.sh Tools/public-api.py Tools/compare-api.py Tools/check-api.sh Tools/check-spm.py Tools/check-pods.py Tools/check-product.py Tools/CheckGraph.swift Tools/check.sh "$distribution/Tools/"
-cp -R Examples/Shared Examples/Native Examples/verify.sh "$distribution/Examples/"
+cp -R Examples/Targets Examples/Shared Examples/Native Examples/verify.sh "$distribution/Examples/"
 for project in Examples/*/*.xcodeproj/project.pbxproj; do
     projectDir=$(dirname "$project")
     exampleDir=$(dirname "$projectDir")
@@ -38,7 +38,7 @@ cp -R Tests/Navigation Tests/Callbacks Tests/api-check.sh Tests/Linkage Tests/co
     Tests/{RouteStress.swift,route-stress.sh,RoutePerformance.swift,route-performance.sh,compare-routes.py} \
     "$distribution/Tests/"
 cp -R Documentation README.md README.en.md LICENSE .swift-format "$distribution/"
-cp -R Tests/LinkHost Tests/LinkUI Tests/InjectionStress.swift Tests/ReviewStress.swift Tests/RequestStress.swift Tests/RegistrationIdentity.sh Tests/Fixtures Tests/{StaticChecks.sh,Verify.swift,Archive.swift,Regression.swift,BadRecord.swift} "$distribution/Tests/"
+cp -R Tests/LinkHost Tests/LinkUI Tests/InjectionStress.swift Tests/ReviewStress.swift Tests/RequestStress.swift Tests/RegistrationIdentity.sh Tests/TargetCatalog.{py,sh} Tests/Fixtures Tests/{StaticChecks.sh,Verify.swift,Archive.swift,Regression.swift,BadRecord.swift} "$distribution/Tests/"
 cp -R App UITests DemoInfo.plist project.yml verify.sh verify-ios.sh "$distribution/"
 mkdir -p "$distribution/ModoraDemo.xcodeproj/xcshareddata/xcschemes"
 cp ModoraDemo.xcodeproj/project.pbxproj "$distribution/ModoraDemo.xcodeproj/"

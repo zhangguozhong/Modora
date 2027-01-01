@@ -31,6 +31,7 @@ Tools/modora manifest --module ArchiveFeature Tests/Archive.swift --output "$tmp
 Tools/modora verify --strict "$tmp/expected" "$tmp/actual"
 Tools/modora doctor --strict --module ArchiveFeature --actual "$tmp/actual" Tests/Archive.swift
 bash Tests/RegistrationIdentity.sh
+bash Tests/TargetCatalog.sh
 Tools/check.sh --binary "$tmp/regression" Tests/Archive.swift
 bash Tests/StaticChecks.sh "${DERIVED_FILE_DIR:-$PWD/.work}/ModoraChecks/checkGraph"
 build -parse-as-library -lModoraRegistry Tests/BadRecord.swift -o "$tmp/bad"

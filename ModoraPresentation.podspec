@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'ModoraPresentation'
-  s.version = '2.4.0'
+  s.version = '2.5.0'
   s.summary = 'Shared presentation and navigation infrastructure for Modora.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'

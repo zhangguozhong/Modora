@@ -66,3 +66,19 @@ struct ServiceExample: View {
         }
     }
 }
+
+#if DEBUG
+/// Preview 独立创建窗口和工厂，不读取当前应用的注册快照，也不影响实际窗口的缓存。
+@MainActor
+struct ServiceExamplePreview: PreviewProvider {
+    static var previews: some View {
+        let preview = ModoraManager(
+            types: [],
+            services: [ServiceFactory(WindowIdentity.self, scope: .scene) { WindowIdentity() }]
+        )
+        return Form {
+            ServiceExample(manager: preview)
+        }
+    }
+}
+#endif

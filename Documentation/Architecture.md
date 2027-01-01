@@ -1,4 +1,4 @@
-# Modora 2.4.0 内部结构
+# Modora 2.5.0 内部结构
 
 每个窗口创建一个 `ModoraManager`。同一个宿主应用的窗口可以共享 `ApplicationContext`，窗口的实例表、命令队列、导航历史和作用域索引分别创建。同一个窗口的模块、路由和服务使用同一份管理器状态。
 
@@ -254,3 +254,9 @@ Core 为每次访问记录值策略。访问标识用于定位历史，激活回
 - 日常运行 `bash verify.sh` 和 `bash verify-ios.sh`。合并前使用 `MODORA_RELEASE_CHECKS=core bash verify-ios.sh` 补充核心导航专项。
 - 发布前运行 `MODORA_RELEASE_CHECKS=1 bash verify-ios.sh`。可用 `SIMULATOR_ID`、`IPAD_SIMULATOR_ID` 指定已安装的模拟器。双窗口需要能激活第二场景的 iPad，缺失时本轮不能判为通过。示例工程已有依赖缓存和锁文件时可设 `MODORA_OFFLINE=1`。
 - 全量模式串行运行原生导航、双窗口、SwiftPM 和 Pod 示例及外部 UIKit 契约检查。工作流在版本标签和手动触发时选择全量模式，备用注册路径不重复跑导航。
+
+## 2.5 使用点与测试观察
+
+构建工具复用同一棵已过滤条件分支的语法树。每个 Target 独立收集使用点和注册身份，最终产品只合并声明事实。使用点不参与工厂创建顺序、作用域推导或事务调度。多 Target 检查保留原来的单 Target 命令。
+
+管理器弱引用包内观察入口。可选的 ModoraTesting 持有每个管理器独立的弱订阅集合。请求首次进入终态时选择接收者，在主执行器投递前再次核对会话代次和订阅状态。生命周期和事务只复制值。没有观察者时不建立集合，也不启用额外的事件投递。

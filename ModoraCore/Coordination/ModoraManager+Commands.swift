@@ -105,7 +105,7 @@ extension ModoraManager {
             await beginActivation(item, intent: .prewarm)
         case .lifecycle(let change, let generation):
             await apply(change, generation: generation)
-            lifecycleObserver?(lifecycleSnapshot)
+            testSink?.record(lifecycleSnapshot)
         case .event(let delivery): await delivery.execute(in: self)
         case .open(let item):
             guard item.isSubApp else {

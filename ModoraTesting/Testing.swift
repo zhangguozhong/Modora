@@ -100,20 +100,75 @@ public final class TestRecorder {
     public private(set) var requests: [RequestEvent] = []
     public private(set) var modules: [(ModuleLifecycleEvent, String)] = []
     public private(set) var lifecycle: [LifecycleSnapshot] = []
+
+    private var hub: Hub?
+
+    /// 同一管理器的多个记录器共享弱订阅列表，不占用或串联宿主的公开回调。
+    /// 生命周期从当前快照开始，其他事件只记录订阅后的变化。
     public init(_ manager: ModoraManager) {
-        let diagnostic = manager.onDiagnosticEvent
-        let request = manager.onRequestEvent
-        manager.onDiagnosticEvent = { [weak self] event in
-            self?.transactions.append(event.phase)
-            diagnostic?(event)
-        }
-        manager.onRequestEvent = { [weak self] event in
-            self?.requests.append(event)
-            request?(event)
-        }
-        manager.moduleObserver = { [weak self] event, name in self?.modules.append((event, name)) }
+        let shared = manager.testSink as? Hub ?? Hub()
+        hub = shared
         lifecycle.append(manager.lifecycleSnapshot)
-        manager.lifecycleObserver = { [weak self] state in self?.lifecycle.append(state) }
+        shared.prune()
+        shared.entries.append(Entry(self))
+        manager.testSink = shared
+    }
+
+    /// 停止接收新事件以及已排队但尚未投递的请求，保留历史供断言。可重复调用。
+    public func stop() {
+        let previous = hub
+        hub = nil
+        previous?.prune()
+    }
+
+    private final class Entry {
+        weak var owner: TestRecorder?
+        init(_ owner: TestRecorder) {
+            self.owner = owner
+        }
+    }
+
+    /// 记录器强持有 Hub，反向只保存弱引用。析构不需要回到主线程注销。
+    @MainActor
+    private final class Hub: TestSink {
+        var entries: [Entry] = []
+
+        func prune() {
+            entries.removeAll { $0.owner?.hub !== self }
+        }
+
+        private func each(_ record: (TestRecorder) -> Void) {
+            prune()
+            for entry in entries {
+                if let owner = entry.owner {
+                    record(owner)
+                }
+            }
+        }
+
+        func record(_ event: ModuleLifecycleEvent, _ name: String) {
+            each { $0.modules.append((event, name)) }
+        }
+
+        func record(_ state: LifecycleSnapshot) {
+            each { $0.lifecycle.append(state) }
+        }
+
+        func record(_ phase: DiagnosticEvent.Phase) {
+            each { $0.transactions.append(phase) }
+        }
+
+        /// 数组使用写时复制。异步投递前再次核对订阅，既不保活记录器，也不补发给新订阅者。
+        func delivery() -> @MainActor (RequestEvent) -> Void {
+            { [weak self, entries] event in
+                guard let self else { return }
+                for entry in entries {
+                    if let owner = entry.owner, owner.hub === self {
+                        owner.requests.append(event)
+                    }
+                }
+            }
+        }
     }
 }
 
