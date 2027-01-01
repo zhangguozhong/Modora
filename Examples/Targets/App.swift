@@ -14,6 +14,8 @@ struct Host {
         // 检查漏链时只导出实际身份，不能在确认注册完整前强制读取必选服务。
         if CommandLine.arguments.contains("--manifest") { return }
         let manager = ModoraManager()
+        // 静态目录无法证明动态工厂的行为。独立宿主在创建页面前再检查一次实际装配。
+        try manager.validateServiceGraph()
         let profile = try manager.withServiceScope { Profile() }
         let login = try await profile.deferred.value
         precondition(profile.login === login && profile.avatar == nil)

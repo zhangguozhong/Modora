@@ -46,13 +46,13 @@ Manual binding blocks reads during asynchronous preparation and revokes access i
 
 ## Installation
 
-The examples use Modora 2.5.0. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 2.6.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `2.5.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `2.6.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -61,7 +61,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.5.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.6.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -78,25 +78,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.5.0'
+  pod 'Modora', '2.6.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '2.5.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '2.6.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '2.5.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '2.5.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 2.5.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '2.6.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '2.6.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 2.6.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '2.5.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '2.6.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '2.5.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '2.6.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.
@@ -282,7 +282,7 @@ final class OrderViewModel {
 
 ### Session changes, cancellation and migration
 
-| Scenario | Behavior and guidance for 2.5.0 |
+| Scenario | Behavior and guidance for 2.6.0 |
 | --- | --- |
 | Account switch | `resetSession()` immediately hides the previous session cache from new models. Cleanup follows in queue order. Optional reads can return nil during this interval. If the next operation needs the new service, wait for `await modora.waitUntilIdle()` in the host before reading from the new model. |
 | Cancellation | Cleanup in a cancelled task can still synchronously read committed entries from a valid source. Creating a service or loading asynchronously requires an active task. Use optional properties or throwing projections across cancellation and sign-out boundaries. |
@@ -867,9 +867,15 @@ let manager = ModoraManager.testing(types: [ProfileRoutes.self], navigator: navi
 let recorder = TestRecorder(manager)
 defer { recorder.stop() }
 let token = try await manager.openAndWait(ShowProfile())
+let event = try await recorder.waitForRequest(timeout: 3) {
+    $0.destinationPresentationID == token
+}
+XCTAssertTrue(event.succeeded)
 XCTAssertEqual(navigation.tokens, [token])
 XCTAssertEqual(recorder.transactions.last, .committed)
 ```
+
+`waitForRequest` checks recorded events first, then waits without consuming the event. The timeout is in seconds and throws `TestRecorder.WaitError.timedOut`. Cancellation or stopping a pending wait throws `CancellationError`. Match a specific identity when requests overlap. To start a separate phase, stop the recorder and create another one. For release assertions, close the page, await the appropriate completion and check a weak reference after dropping test-owned references. An event alone does not prove release.
 
 Multiple recorders can share a manager without replacing host callbacks. Each starts with a lifecycle snapshot. Request recipients are selected at termination. A recorder created inside completion receives no earlier request. Delivery is asynchronous, so wait for a request event when asserting requests. Calling `stop()` repeatedly is safe and preserves history. Stopping or releasing a recorder suppresses pending delivery. Release long-lived recorders when done to bound history.
 
@@ -905,6 +911,23 @@ Tools/modora catalog --module "$PRODUCT_MODULE_NAME" Sources/*.swift \
 
 Tools/modora audit "$CATALOG_DIR"/*.json --actual actual.txt \
     --complete --strict --report audit.json
+```
+
+#### Upgrading from 2.5
+
+No business changes or additional runtime dependencies are required. Regenerate all catalogs with the same tool. The outer JSON version remains 1. Catalogs without `graphVersion: 2` cannot prove cross-target correctness and yield an incomplete audit. Use one directory for catalogs only, separate from compiler output.
+
+The tool follows explicit `ServiceFactory.typed` parameters, propagates lifetime restrictions through transient factories and checks module ownership. Use module-qualified contract names for cross-target references. Swift aliases, dynamic factories, conditional registration and runtime-only mappings need runtime tests. Keep `try manager.validateServiceGraph()` in the integration host.
+
+Use `--combined` **only** when the static service catalog is complete and all declared routes and URL templates are active together. It implies `--complete`. For separate resolvers or filters, use `--complete` alone. Possible route or URL overlaps then remain unverified. A product manifest cannot establish resolver policy.
+
+For Xcode, reuse one local UTF-8 list per module, one absolute Swift path per line in compiler input order. Keep lists separate from JSON output. Missing lists or mismatched counts are rejected. Paths are printed locally and omitted from reports.
+
+```sh
+Tools/modora catalog --module "$PRODUCT_MODULE_NAME" "@$LISTS/$PRODUCT_MODULE_NAME.txt" \
+    --report "$CATALOG_DIR/$PRODUCT_MODULE_NAME.json"
+Tools/modora audit "$CATALOG_DIR"/*.json --actual actual.txt \
+    --combined --strict --source-lists "$LISTS" --report audit.json
 ```
 
 Targets may use different flags. Duplicate modules and mixed configurations, architectures or platforms are rejected. Locations use a zero-based file index in input order and one-based lines and UTF-8 columns. Only local diagnostics include source paths. A catalog records scan success. Only an audit checks the linked identities.

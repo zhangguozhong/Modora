@@ -231,69 +231,14 @@ public final class ModoraManager: ObservableObject {
     package var navigationHostClosed = false
     /// 保留策略按窗口固定；上限同时受轻量历史容量约束。
     package private(set) var retainDepth: Int
-    // 同一窗口只在调度器空闲时切换展示栈。模块、服务和命令队列仍由窗口管理器持有。
-    private struct Parked {
-        var top: PresentationEntry?
-        let standalone: ModuleDescriptor?
-        var history: NavigationHistory
-        let host: AnyObject
-        let nav: any ModuleNavigator
-        let cleanup: @MainActor () -> Void
-        var pages: [PresentationEntry] {
-            history.entries.compactMap(\.live) + (top.map { [$0] } ?? [])
-        }
-        @MainActor
-        func release() {
-            cleanup()
-            for page in pages.reversed() {
-                page.reply?.cancel()
-                page.scope?.release()
-            }
-        }
-    }
-    private var parked = [ObjectIdentifier: Parked]()
+    private var inactive = InactiveNavigationStore()
     private var moving = false
-    /// 只接纳普通历史的保序删除。存在接收关系或保护策略时不得猜测新的回调目标。
+
+    /// 先完成存储变更，再从栈顶开始取消回调、释放页面作用域。
     package func trimHidden(_ holder: AnyObject, keeping ids: [ObjectIdentifier]) -> Bool {
-        let key = ObjectIdentifier(holder)
-        guard var state = parked[key], let top = state.top, exitGuard == nil,
-            top.view.generation == contextGeneration,
-            state.pages.count == state.history.entries.count + 1,
-            top.view.navigationPolicy == .standard,
-            state.pages.allSatisfy({ $0.view.navigationPolicy == .standard && $0.receiver == nil })
+        guard exitGuard == nil,
+            let removed = inactive.trim(holder, keeping: ids, generation: contextGeneration)
         else { return false }
-        let keep = Set(ids)
-        let physical = state.pages.compactMap {
-            $0.view.page.map { ObjectIdentifier($0 as AnyObject) }
-        }
-        guard !ids.isEmpty, physical.count == state.pages.count, keep.count == ids.count,
-            physical.filter(keep.contains) == ids
-        else { return false }
-        // 隐藏栈发生原生返回，保留最后仍在物理栈中的原始访问。
-        // 此处只迁移同一入口的普通页面，不合成页面、不触发激活。
-        if ids.last != physical.last {
-            guard physical.starts(with: ids), let next = state.history.entries[ids.count - 1].live,
-                next.view.id == top.view.id
-            else { return false }
-            let victims = state.pages.dropFirst(ids.count)
-            state.history.entries.removeSubrange((ids.count - 1)...)
-            state.top = next
-            parked[key] = state
-            for page in victims.reversed() {
-                page.reply?.cancel()
-                page.scope?.release()
-            }
-            return true
-        }
-        var removed = [PresentationEntry]()
-        state.history.entries.removeAll { row in
-            guard let entry = row.live, let page = entry.view.page,
-                !keep.contains(ObjectIdentifier(page as AnyObject))
-            else { return false }
-            removed.append(entry)
-            return true
-        }
-        parked[key] = state
         for page in removed.reversed() {
             page.reply?.cancel()
             page.scope?.release()
@@ -310,26 +255,26 @@ public final class ModoraManager: ObservableObject {
         } catch { return false }
     }
     package var laneDepth: Int { retainDepth }
-    package var inactivePages: [PresentationEntry] { parked.values.flatMap(\.pages) }
+    package var inactivePages: [PresentationEntry] { inactive.pages }
     func purgeInactive(_ victims: Set<ObjectIdentifier>? = nil) {
-        let old = parked.filter { pair in
+        let routes = catalog.routes
+        let old = inactive.extract { stack in
             guard let victims else { return true }
-            return pair.value.pages.contains {
+            return stack.pages.contains {
                 $0.uses(victims)
                     || ($0.view.route.flatMap {
-                        catalog.routes.source(for: ObjectIdentifier(Swift.type(of: $0)))
+                        routes.source(for: ObjectIdentifier(Swift.type(of: $0)))
                     }.map { victims.contains($0) } ?? false)
             }
         }
-        for key in old.keys { parked[key] = nil }
-        for value in old.values { value.release() }
+        for value in old { value.release() }
     }
     package func retireHiddenSession(_ session: any ModuleNavigator) {
-        guard let value = parked.first(where: { $0.value.nav === session })?.value else { return }
-        evict(value.host)
+        guard let host = inactive.host(for: session) else { return }
+        evict(host)
     }
     package func evict(_ host: AnyObject) {
-        guard let old = parked.removeValue(forKey: ObjectIdentifier(host)) else { return }
+        guard let old = inactive.take(host) else { return }
         let protected = old.pages.contains { $0.view.navigationPolicy != .standard }
         old.release()
         if protected { reportExternalExit() }
@@ -352,7 +297,7 @@ public final class ModoraManager: ObservableObject {
         if host === target { return true }
         moving = true
         defer { moving = false }
-        let next = parked.removeValue(forKey: ObjectIdentifier(target))
+        let next = inactive.take(target)
         let top = presentation.map {
             PresentationEntry(
                 view: $0,
@@ -361,13 +306,15 @@ public final class ModoraManager: ObservableObject {
                 receiver: receiver
             )
         }
-        parked[ObjectIdentifier(host)] = Parked(
-            top: top,
-            standalone: standalonePresentation,
-            history: history,
-            host: host,
-            nav: previous,
-            cleanup: cleanup
+        inactive.save(
+            .init(
+                top: top,
+                standalone: standalonePresentation,
+                history: history,
+                host: host,
+                nav: previous,
+                cleanup: cleanup
+            )
         )
         pageCompletion = nil
         hostAttachment = target

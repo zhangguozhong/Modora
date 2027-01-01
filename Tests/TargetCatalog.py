@@ -128,3 +128,72 @@ assert audit()["sites"][0]["status"] == "matched"
 collect("Provider", provider.replace("@Service(Contracts.Login.self)", "@Service"))
 assert audit(1)["unverified"]
 print("PASS: ordinary injection, conditional branches, qualified identities and multi-target linking")
+
+# 旧目录允许继续核对注册身份，但不能把缺少构造边的目录当成完整产品图。
+collect("Caller")
+collect("Provider")
+legacy = json.loads(files[1].read_text())
+for key in ("graphVersion", "fileCount", "facts"):
+    del legacy[key]
+files[1].write_text(json.dumps(legacy))
+assert any("legacy" in item for item in audit(3)["unverified"])
+collect("Provider")
+broken = json.loads(files[1].read_text())
+broken["facts"].pop()
+files[1].write_text(json.dumps(broken))
+assert "invalid dependency graph" in audit(2)["errors"][0]
+collect("Provider")
+
+# 多级临时工厂继承实际调用者约束。即使已从无约束的根访问过，也要复查会话持有者。
+collect("Contracts", "public struct A {}\npublic struct B {}\npublic struct C {}\npublic struct Z {}")
+collect("Provider", """
+@BizModule final class Cache {
+    static var factories: [ServiceFactory] {
+        [.typed(Contracts.Z.self, scope: .session, constructor: { (_: Contracts.A) in Contracts.Z() })]
+    }
+}
+@Service(Contracts.C.self, scope: .page) final class Backend {}
+""")
+collect("Caller", """
+@BizModule final class Cache {
+    static var factories: [ServiceFactory] {
+        [.typed(Contracts.A.self, scope: .transient, constructor: { (_: Contracts.B) in Contracts.A() }),
+         .typed(Contracts.B.self, scope: .transient, constructor: { (_: Contracts.C) in Contracts.B() })]
+    }
+}
+""")
+# 先确认模块归属本身就会阻止长寿命缓存持有临时工厂。再隔离验证非模块工厂的寿命传播。
+assert any("session -> transient" in e for e in audit(1)["errors"])
+variant = json.loads(files[2].read_text())
+for fact in variant["facts"]:
+    fact["moduleProvider"] = False
+files[2].write_text(json.dumps(variant))
+assert any("Contracts.Z -> Contracts.A -> Contracts.B -> Contracts.C" in e for e in audit(1)["errors"])
+print("PASS: legacy catalogs, graph integrity and inherited lifetime")
+
+# 运行时列表、同名实例属性都不能伪装成已生效的注册项。
+collect("Provider", """
+@BizModule final class Cache {
+    static var factories: [ServiceFactory] {
+        if enabled { return [.typed(Contracts.Z.self, scope: .session, constructor: { (_: Contracts.B) in Contracts.Z() })] }
+        return []
+    }
+    static var provides: [Any.Type] { externalList }
+}
+@Service final class Backend {
+    var factories: [ServiceFactory] { [.typed(Contracts.A.self, scope: .session, constructor: Contracts.A.init)] }
+}
+""")
+dynamic = json.loads(files[1].read_text())
+assert dynamic["opaque"] and dynamic["providers"] == ["Backend"]
+# 手写映射若需要运行时求值，不能假定没有路径。
+collect("Provider", '@Registered final class Cache: DeepLinkMapping { static var pattern: String { dynamicPath } }')
+assert json.loads(files[1].read_text())["opaque"]
+for absent in (True, False):
+    collect("App")
+    source_list = root / "empty-list.txt"
+    if not absent:
+        source_list.write_text("")
+    run("catalog", "--module", "App", "@" + str(source_list), "--report", files[-1], expected=2)
+    assert json.loads(files[-1].read_text())["status"] == "failed"
+print("PASS: conditional providers, unrelated instance members, manual links and stale reports")

@@ -376,6 +376,9 @@ private struct ExampleRoot: View {
                 modora.enable(target)
                 // 等待这一次导航提交，避免误用整个窗口的空闲状态判定请求是否成功。
                 do {
+                    // 等待启用命令更新目录，再校验实际注册的显式构造依赖。
+                    await modora.waitUntilIdle()
+                    try modora.validateServiceGraph()
                     let token = try await modora.openAndWait(Welcome())
                     precondition(token == modora.presentationID)
                 } catch {

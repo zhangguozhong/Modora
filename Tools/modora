@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """构建端检查。声明和运行清单按模块限定名逐项核对，不能用记录数量代替类型身份。"""
 import argparse
+import hashlib
 from collections import Counter
 import json
 import os
@@ -21,7 +22,22 @@ parser.add_argument("--partial", action="store_true", help="输入只是部分�
 parser.add_argument("--strict", action="store_true", help="未完整验证时也返回非零退出码")
 parser.add_argument("--actual", type=Path, help="doctor 或 audit 核对同一产品运行时导出的注册清单")
 parser.add_argument("--complete", action="store_true", help="确认 audit 输入包含完整静态服务目录和本产品的全部 Target")
+parser.add_argument("--combined", action="store_true", help="确认完整服务目录及全部静态路由和链接同时启用")
+parser.add_argument("--source-lists", type=Path, help="读取与 catalog 相同的模块名.txt，在本机显示 Xcode 路径")
 args = parser.parse_args()
+if args.combined or args.source_lists:
+    if args.command != "audit":
+        parser.error("--combined 和 --source-lists 只用于 audit")
+    args.complete |= args.combined
+# 清单也属于输入，不能被 --report 覆盖。摘要只用于核对本机诊断位置的顺序。
+source_list = None
+if args.command == "catalog" and len(args.files) == 1 and str(args.files[0]).startswith("@"):
+    source_list = Path(str(args.files[0])[1:])
+    try:
+        args.files = [Path(line) for line in source_list.read_text(encoding="utf-8").splitlines()]
+    except (OSError, ValueError):
+        # 进入 main 的正常失败流程，覆盖上一次成功报告。不得将错误路径写入 JSON。
+        args.files = []
 doctor = args.command == "doctor"
 
 
@@ -112,6 +128,10 @@ def inspect(report):
     return 0
 
 
+def path_digest(files):
+    return hashlib.sha256("\0".join(str(Path(p)) for p in files).encode()).hexdigest()
+
+
 def catalog(report):
     """收集单个 Target，保留目标内部编译条件。零注册的协议库和调用方也是有效输入。"""
     if not args.module or not report["target"] or not report["configuration"]:
@@ -124,6 +144,7 @@ def catalog(report):
     if result.returncode:
         raise ValueError("target scan failed: " + args.module)
     report.update(json.loads(result.stdout))
+    report["fileOrder"] = path_digest(args.files)
     # 文件序号对应命令行顺序。只在本机标准错误流给出 Xcode 可点击的位置。
     for site in report["sites"]:
         path = args.files[site["file"]]
@@ -158,6 +179,133 @@ def read_catalog(path):
                            for k in ("file", "line", "column"))):
             raise invalid
     return item
+
+
+def check_graph(units, qualified, opaque, report):
+    """以声明所在 Target 解析短名。运行清单只证明已链接，不能证明不同解析器采用相同策略。"""
+    services, routes, links = {}, {}, {}
+    paths = {}
+    issues = set()
+    checked_edges = set()
+    can_prove_missing = args.complete and not opaque and all("graphVersion" in u for u in units.values())
+    for module, unit in units.items():
+        if "graphVersion" not in unit:
+            report["unverified"].append(f"{module}: regenerate legacy catalog")
+            continue
+        invalid = ValueError(f"invalid dependency graph: {module}")
+        count = unit.get("fileCount")
+        facts = unit.get("facts")
+        if (unit["graphVersion"] != 2 or type(count) is not int or count <= 0
+                or not isinstance(facts, list)):
+            raise invalid
+        if args.source_lists:
+            if not module.isidentifier():
+                raise invalid
+            paths[module] = (args.source_lists / (module + ".txt")).read_text().splitlines()
+            if len(paths[module]) != count or path_digest(paths[module]) != unit.get("fileOrder"):
+                raise ValueError("source list does not match " + module)
+        names = []
+        for row in facts:
+            if (not isinstance(row, dict) or not isinstance(row.get("owner"), str)
+                    or module + "." + row["owner"] not in unit["registrations"]
+                    or not all(type(row.get(k)) is int and row[k] >= (0 if k == "file" else 1)
+                               for k in ("file", "line", "column")) or row["file"] >= count):
+                raise invalid
+            row["module"] = module
+            kind = row.get("kind")
+            if kind == "link":
+                parts = row.get("segments")
+                if not isinstance(parts, list) or not all(isinstance(p, str) and p for p in parts):
+                    raise invalid
+                links.setdefault(len(parts), []).append(row)
+                continue
+            name = row.get("contract")
+            if not isinstance(name, str) or kind not in ("route", "service"):
+                raise invalid
+            key = qualified(module, name)
+            if kind == "service":
+                names.append(name)
+                if (type(row.get("moduleProvider")) is not bool
+                        or row.get("scope") not in ("", "application", "scene", "session", "module", "page", "transient")
+                        or not isinstance(row.get("dependencies"), list)
+                        or not all(isinstance(d, str) for d in row["dependencies"])):
+                    raise invalid
+                if key:
+                    services[key] = row
+            elif key:
+                routes.setdefault(key, []).append(row)
+            else:
+                report["unverified"].append(f"{module}: unresolved route {name}")
+        if sorted(names) != sorted(unit["providers"]):
+            raise invalid
+
+    def diagnose(row, message, uncertain=False):
+        module, index = row["module"], row["file"]
+        suffix = f':{row["line"]}:{row["column"]}'
+        label = f"{module}[{index}]" + suffix
+        text = f"{label}: {message}"
+        if text in issues:
+            return
+        issues.add(text)
+        report["unverified" if uncertain else "errors"].append(text)
+        if module in paths:
+            level = "warning" if uncertain else "error"
+            print(f"{paths[module][index]}{suffix}: {level}: {message}", file=sys.stderr)
+
+    for key, entries in routes.items():
+        for entry in entries[1:]:
+            diagnose(entry, f'duplicate route {key} ({entries[0]["module"]}.{entries[0]["owner"]})',
+                     not args.combined)
+    for bucket in links.values():
+        for i, entry in enumerate(bucket):
+            for prior in bucket[:i]:
+                if all(a == b or "*" in (a, b) for a, b in zip(prior["segments"], entry["segments"])):
+                    diagnose(entry, f'ambiguous DeepLink {prior["module"]}.{prior["owner"]} / '
+                             f'{entry["module"]}.{entry["owner"]}', not args.combined)
+                    break
+
+    # 与 ServiceScope.permits 对齐。缓存不能持有可卸载模块，瞬时工厂继承实际持有者。
+    # 同一瞬时服务从不同寿命的根进入时必须分别检查，不能只按服务名去重。
+    allowed = {"application": (), "scene": ("scene",), "session": ("scene", "session"),
+               "module": ("scene", "session", "module")}
+    done = set()
+    for root in sorted(services):
+        active, chain = set(), []
+        stack = [(root, None, False)]
+        while stack:
+            key, parent, leaving = stack.pop()
+            if leaving:
+                done.add((key, parent))
+                active.remove(key)
+                chain.pop()
+                continue
+            row = services[key]
+            scope = row["scope"]
+            if key in active:
+                diagnose(row, "cycle: " + " -> ".join(chain + [key]))
+                continue
+            if parent and scope and (
+                    (row["moduleProvider"] and parent in ("application", "scene", "session"))
+                    or (parent in allowed and scope not in ("transient", "application", *allowed[parent]))):
+                diagnose(services[chain[-1]], f"lifetime ({parent} -> {scope}): " + " -> ".join(chain + [key]))
+            lifetime = parent if scope == "transient" else scope
+            if (key, lifetime) in done:
+                continue
+            chain.append(key)
+            active.add(key)
+            stack.append((key, lifetime, True))
+            for name in reversed(row["dependencies"]):
+                checked_edges.add((row["module"], name))
+                child = qualified(row["module"], name)
+                if child in services:
+                    stack.append((child, lifetime, False))
+                elif child and can_prove_missing:
+                    diagnose(row, "missing service " + child + ": " + " -> ".join(chain + [child]))
+                else:
+                    diagnose(row, "unresolved dependency " + (name or "unknown"), True)
+
+
+    return checked_edges
 
 
 def audit(report):
@@ -203,10 +351,12 @@ def audit(report):
         if count > 1:
             report["errors"].append("duplicate service " + name)
     report["complete"] = args.complete
+    report["combined"] = args.combined
+    checked_edges = check_graph(units, qualified, opaque, report)
     report["sites"] = []
     for module, unit in units.items():
         for dependency in unit["external"]:
-            if qualified(module, dependency) not in providers:
+            if (module, dependency) not in checked_edges and qualified(module, dependency) not in providers:
                 report["unverified"].append(f"{module}: external dependency {dependency or 'unknown'}")
         for site in unit["sites"]:
             kind, name = site["kind"], site["contract"]
@@ -262,6 +412,10 @@ def main():
     if args.output and doctor:
         parser.error("请用 --report 保存校验结果")
     sources = list(args.files)
+    if source_list:
+        sources.append(source_list)
+    if args.source_lists and args.report and args.report.resolve().parent == args.source_lists.resolve() and args.report.suffix == ".txt":
+        parser.error("报告不能覆盖本地模块清单")
     if args.actual:
         sources.append(args.actual)
     if args.baseline:
@@ -287,6 +441,8 @@ def main():
     if args.output and args.command != "verify" and args.output.exists():
         args.output.unlink()
     try:
+        if source_list and not args.files:
+            raise ValueError("missing, unreadable or empty source list")
         for path in sources:
             if not path.is_file():
                 raise ValueError("missing input: " + path.name)

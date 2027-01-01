@@ -42,6 +42,10 @@ final class TestRecorderTests: XCTestCase {
         }
         let recorder = TestRecorder(manager)
         let token = try await manager.openAndWait(ShowProfile())
+        let completed = try await recorder.waitForRequest(timeout: 3) {
+            $0.destinationPresentationID == token
+        }
+        XCTAssertTrue(completed.succeeded)
         XCTAssertEqual(manager.currentPage as? String, "Preview")
         XCTAssertEqual(navigation.tokens, [token])
         XCTAssertEqual(recorder.transactions.last, .committed)
@@ -164,10 +168,97 @@ final class TestRecorderTests: XCTestCase {
         XCTAssertEqual(observer.transactions, [.committed])
         let request = ScheduledRequest(manager, cancellation: nil, page: nil, completion: nil)
         request.reject(RequestFailure.unavailable)
-        let limit = Date().addingTimeInterval(3)
-        while observer.requests.isEmpty && Date() < limit { await Task.yield() }
+        _ = try await observer.waitForRequest(timeout: 3) { $0.id == request.id }
         XCTAssertEqual(observer.requests.map(\.id), [request.id])
         observer.stop()
         XCTAssertNil(manager.testSink)
+    }
+
+    func testWaitHistoryConcurrentWindowsAndStop() async throws {
+        let manager = ModoraManager.testing(types: [])
+        let other = ModoraManager.testing(types: [])
+        let observer = TestRecorder(manager)
+        let isolated = TestRecorder(other)
+        let request = ScheduledRequest(manager, cancellation: nil, page: nil, completion: nil)
+        let tasks = (0..<100).map { _ in
+            Task { @MainActor in
+                try await observer.waitForRequest(timeout: 5) { $0.id == request.id }
+            }
+        }
+        request.reject(RequestFailure.unavailable)
+        for task in tasks {
+            let event = try await task.value
+            XCTAssertEqual(event.id, request.id)
+        }
+        XCTAssertTrue(isolated.requests.isEmpty)
+        observer.stop()
+        let past = try await observer.waitForRequest(timeout: 0) { _ in true }
+        XCTAssertEqual(past.id, request.id)
+        do {
+            _ = try await observer.waitForRequest(timeout: 1) { _ in false }
+            XCTFail("已停止的记录器不得继续等待")
+        } catch is CancellationError {}
+    }
+
+    func testWaitTimeoutCancelAndReentrantStop() async throws {
+        let manager = ModoraManager.testing(types: [])
+        let observer = TestRecorder(manager)
+        do {
+            _ = try await observer.waitForRequest(timeout: 0.005) { _ in true }
+            XCTFail("空记录应超时")
+        } catch TestRecorder.WaitError.timedOut {}
+        let cancelled = Task { @MainActor in
+            try await observer.waitForRequest(timeout: 5) { _ in false }
+        }
+        await Task.yield()
+        cancelled.cancel()
+        do {
+            _ = try await cancelled.value
+            XCTFail("取消必须唤醒等待者")
+        } catch is CancellationError {}
+        // 先登记，随后主执行器异步投递，在匹配回调内停止，验证续体不会恢复两次。
+        let request = ScheduledRequest(manager, cancellation: nil, page: nil, completion: nil)
+        request.reject(RequestFailure.unavailable)
+        do {
+            _ = try await observer.waitForRequest(timeout: 5) { _ in
+                observer.stop()
+                return true
+            }
+            XCTFail("停止应优先结束尚未完成的等待")
+        } catch is CancellationError {}
+        XCTAssertNil(manager.testSink)
+    }
+
+    func testWaiterReleasesPredicateAndTemporaryRecorder() async throws {
+        let manager = ModoraManager.testing(types: [])
+        weak var payload: ProfileName?
+        do {
+            let value = ProfileName("capture")
+            payload = value
+            _ = try await TestRecorder(manager).waitForRequest(timeout: 0.005) { _ in
+                value.name.isEmpty
+            }
+            XCTFail("临时记录器仍应正常超时")
+        } catch TestRecorder.WaitError.timedOut {}
+        XCTAssertNil(payload)
+        XCTAssertNil(manager.testSink)
+    }
+
+    func testPredicateResetCannotInterruptHostDelivery() async throws {
+        let manager = ModoraManager.testing(types: [])
+        let first = TestRecorder(manager)
+        let second = TestRecorder(manager)
+        let original = manager.contextGeneration
+        var hostGeneration: UUID?
+        manager.onRequestEvent = { [weak manager] _ in hostGeneration = manager?.contextGeneration }
+        let request = ScheduledRequest(manager, cancellation: nil, page: nil, completion: nil)
+        request.reject(RequestFailure.unavailable)
+        _ = try await first.waitForRequest(timeout: 3) { event in
+            XCTAssertEqual(hostGeneration, original)
+            XCTAssertEqual(second.requests.map(\.id), [event.id])
+            manager.resetSession()
+            return true
+        }
+        XCTAssertNotEqual(manager.contextGeneration, original)
     }
 }

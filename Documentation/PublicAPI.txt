@@ -869,12 +869,15 @@ ModoraTesting | TestEnvironment.configuration | @MainActor var configuration: Mo
 ModoraTesting | TestEnvironment.disable(_:) | @MainActor mutating func disable(_ type: any Any.Type)
 ModoraTesting | TestEnvironment.override(_:) | @MainActor mutating func override(_ factory: ServiceFactory)
 ModoraTesting | TestRecorder | @MainActor final class TestRecorder
+ModoraTesting | TestRecorder.WaitError | enum WaitError
+ModoraTesting | TestRecorder.WaitError.timedOut | case timedOut
 ModoraTesting | TestRecorder.init(_:) | @MainActor init(_ manager: ModoraManager)
 ModoraTesting | TestRecorder.lifecycle | @MainActor var lifecycle: [LifecycleSnapshot] { get }
 ModoraTesting | TestRecorder.modules | @MainActor var modules: [(ModuleLifecycleEvent, String)] { get }
 ModoraTesting | TestRecorder.requests | @MainActor var requests: [RequestEvent] { get }
 ModoraTesting | TestRecorder.stop() | @MainActor func stop()
 ModoraTesting | TestRecorder.transactions | @MainActor var transactions: [DiagnosticEvent.Phase] { get }
+ModoraTesting | TestRecorder.waitForRequest(timeout:matching:) | @MainActor func waitForRequest(timeout: TimeInterval, matching predicate: @escaping @MainActor (RequestEvent) -> Bool) async throws -> RequestEvent
 ModoraUIKit | @_exported import ModoraCore
 ModoraUIKit | @_exported import ModoraModule
 ModoraUIKit | @_exported import ModoraRouter

@@ -68,6 +68,7 @@
 		3B668DEC380FF26BF95C22A7 /* ModuleRelease.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE4BD5936974EC7FD907CBA8 /* ModuleRelease.swift */; };
 		3B67534963AAA46D00A4AA4E /* RouteInterception.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BA0B50BBB594BAF05EFE65D /* RouteInterception.swift */; };
 		3BAEB733F74252F96EFEE7C3 /* ModoraApplicationAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B69DF6FF7F2BE1ECF2F62315 /* ModoraApplicationAdapter.swift */; };
+		3D753D5703AD6E469CD24145 /* InactiveNavigationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6D8B9AF2E8410632FCDB5F0 /* InactiveNavigationStore.swift */; };
 		3E4537D37CBB1E85A9A7D221 /* TypedRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E4274AF55E33054A3832DC /* TypedRoute.swift */; };
 		3E8E235231192816AD024114 /* ServiceAccessContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9456E29F07D8A9C029F4DE6 /* ServiceAccessContext.swift */; };
 		40507034DDCB947EA6BEE38B /* ModoraCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 49EABD916F9B5DAAA9042537 /* ModoraCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -608,6 +609,7 @@
 		C422C638F7D89BFCC219FA84 /* DeepLinkMacro.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLinkMacro.swift; sourceTree = "<group>"; };
 		C49F55D5E0465E8501F9A079 /* ServiceDeclarations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceDeclarations.swift; sourceTree = "<group>"; };
 		C4ED0B0A6A8557696CD5F2FE /* ModoraTypeRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModoraTypeRegistry.swift; sourceTree = "<group>"; };
+		C6D8B9AF2E8410632FCDB5F0 /* InactiveNavigationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InactiveNavigationStore.swift; sourceTree = "<group>"; };
 		C7FD61B0E741B2D6D4F8FCA9 /* UIKitExports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIKitExports.swift; sourceTree = "<group>"; };
 		C9F4C734A09D02E40C36A0DB /* RouteMacro.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteMacro.swift; sourceTree = "<group>"; };
 		CA94FAA4AD99885B85946ABE /* ModoraRegistry.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ModoraRegistry.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1379,6 +1381,7 @@
 		F34D56E2172F6AB0BBD080B0 /* Management */ = {
 			isa = PBXGroup;
 			children = (
+				C6D8B9AF2E8410632FCDB5F0 /* InactiveNavigationStore.swift */,
 				03E4A669006FC2F41A178E0D /* ModoraConfiguration.swift */,
 				F431F89CD75D8559530050C6 /* ModoraManager.swift */,
 				66D7B4F713F8057D2C2C5811 /* ModuleStorage.swift */,
@@ -1873,6 +1876,7 @@
 				D23CA91B7FB18B6095D2870D /* EventResult.swift in Sources */,
 				186942AD482301C9F194E1FA /* Exports.swift in Sources */,
 				50CB3372882BE08715AB4726 /* FIFOQueue.swift in Sources */,
+				3D753D5703AD6E469CD24145 /* InactiveNavigationStore.swift in Sources */,
 				E4279ED3AEF20C6038F0C1E5 /* InjectionContext.swift in Sources */,
 				77D16503BEE71C0BFE7BB2A1 /* LifecycleProtocols.swift in Sources */,
 				C5E917C2CC5EE884AE1269E6 /* LifecycleSnapshot.swift in Sources */,
@@ -2646,7 +2650,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 2.5.0;
+				MARKETING_VERSION = 2.6.0;
 				MODORA_HOST_PLUGIN = "$(MODORA_PLUGIN_BASE).dylib";
 				MODORA_PLUGIN_BASE = "$(BUILD_DIR)/ModoraPlugins/$(XCODE_VERSION_ACTUAL)/libModoraMacros";
 				MTL_ENABLE_DEBUG_INFO = NO;
@@ -2730,7 +2734,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 2.5.0;
+				MARKETING_VERSION = 2.6.0;
 				MODORA_HOST_PLUGIN = "$(MODORA_PLUGIN_BASE).dylib";
 				MODORA_PLUGIN_BASE = "$(BUILD_DIR)/ModoraPlugins/$(XCODE_VERSION_ACTUAL)/libModoraMacros";
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;

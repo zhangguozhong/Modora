@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftParser
 import SwiftSyntax
@@ -49,7 +50,22 @@ func explicitParameters(_ expression: ExprSyntax) -> [String]? {
     return choices[0]
 }
 
+/// 仅接受静态数组、单表达式 getter 或单条 return。运行时分支、拼接和外部列表
+/// 都不能保证某个元素会出现在实际注册结果中，不能遍历所有分支后取并集。
+func declaredArray(_ binding: PatternBindingSyntax) -> ArrayExprSyntax? {
+    if let initial = binding.initializer { return initial.value.as(ArrayExprSyntax.self) }
+    guard let block = binding.accessorBlock,
+        case .getter(let body) = block.accessors, body.count == 1,
+        let item = body.first?.item
+    else { return nil }
+    return item.as(ArrayExprSyntax.self)
+        ?? item.as(ReturnStmtSyntax.self)?.expression?.as(ArrayExprSyntax.self)
+}
+
 final class Uses: SyntaxVisitor {
+    // 只导出可以证明的强构造边。普通注入属性、运行时 resolve 调用不等同于构造参数。
+    var typed = Set<String>()
+    var positions = [String: AbsolutePosition]()
     var services: [String] = []
     var routes: [String] = []
     var factories: [String] = []
@@ -94,6 +110,7 @@ final class Uses: SyntaxVisitor {
                 unverified.insert("factory: " + key)
                 return .skipChildren
             }
+            positions[key] = call.positionAfterSkippingLeadingTrivia
             factories.append(key)
             #if compiler(>=5.10)
             let arguments = call.arguments
@@ -110,6 +127,7 @@ final class Uses: SyntaxVisitor {
                     arguments.first(where: { $0.label?.text == "constructor" })?.expression
                     ?? call.trailingClosure.map { ExprSyntax($0) }
                 if let constructor, let parameters = explicitParameters(constructor) {
+                    typed.insert(key)
                     factoryRequests[key] = parameters.map(contractName)
                 } else {
                     unverified.insert("constructor: " + key)
@@ -123,7 +141,9 @@ final class Uses: SyntaxVisitor {
             nested.walk(call)
             factoryRequests[key] = nested.dependencies
             return .skipChildren
-        case ("destinations", "init"), ("destinations", "ModuleDestination"): routes.append(key)
+        case ("destinations", "init"), ("destinations", "ModuleDestination"):
+            positions[key] = call.positionAfterSkippingLeadingTrivia
+            routes.append(key)
         default: break
         }
         return .visitChildren
@@ -248,7 +268,12 @@ if environment["MODORA_GRAPH_REPORT"] != nil {
         reportPaths[path] = String(index) + "/" + URL(fileURLWithPath: path).lastPathComponent
     }
 }
-for (file, tree) in inputs {
+// 目录只保留文件序号和位置。绝对路径、源码、URL 常量均不写入共享报告。
+// 静态段按 Swift 字符串的规范等价规则比较，动态段只需要保留通配语义。
+var facts = [[String: Any]]()
+for (index, input) in inputs.enumerated() {
+    let (file, tree) = input
+    let locations = mode == "catalog" ? SourceLocationConverter(fileName: "", tree: tree) : nil
     for statement in tree.statements {
         // 路由提供者可以是结构体或枚举，每组只有一个注册锚点。普通页面无需注册锚点。
         let record = statement.item.as(ClassDeclSyntax.self)
@@ -281,7 +306,36 @@ for (file, tree) in inputs {
             [environment["MODORA_GRAPH_MODULE"], name].compactMap { $0 }.joined(separator: ".")
         )
         if mode == "manifest" { continue }
-        // 清单按声明计数，冲突按每一条路径检查，包含跨文件的固定路径和占位路径交叉。
+        func fact(_ kind: String, _ position: AbsolutePosition, _ fields: [String: Any]) {
+            guard let location = locations?.location(for: position) else { return }
+            var row = fields
+            row["kind"] = kind
+            row["owner"] = name
+            row["file"] = index
+            row["line"] = location.line
+            row["column"] = location.column
+            facts.append(row)
+        }
+        // 手写映射和宏声明共用模板检查。非字面量、扩展遵循或动态注册只标记待核实。
+        var templates: [ExprSyntax] = []
+        if mode == "catalog", markers.contains("Registered") {
+            let inheritance =
+                record?.inheritanceClause ?? group?.inheritanceClause
+                ?? enumeration?.inheritanceClause
+            let protocols =
+                inheritance?.trimmedDescription.split(whereSeparator: { ":,. ".contains($0) }) ?? []
+            if protocols.contains("DeepLinkMapping"),
+                let binding = members.compactMap({ $0.decl.as(VariableDeclSyntax.self) })
+                    .first(where: { property in
+                        property.modifiers.contains { $0.name.text == "static" }
+                            && property.bindings.first?.pattern.trimmedDescription == "pattern"
+                    })?.bindings.first, let expression = binding.initializer?.value
+            {
+                templates.append(expression)
+            } else {
+                unverified.insert("manual registration: " + name)
+            }
+        }
         if markers.contains("DeepLink") || markers.contains("DeepLinkProvider") {
             let groups =
                 [attributes]
@@ -293,45 +347,61 @@ for (file, tree) in inputs {
                             == "DeepLink",
                         case .argumentList(let args) = attr.arguments
                     else { continue }
-                    for arg in args where arg.label == nil {
-                        guard
-                            let literal = arg.expression.as(StringLiteralExprSyntax.self),
-                            literal.segments.count == 1,
-                            let path = literal.segments.first?.as(StringSegmentSyntax.self)?.content
-                                .text,
-                            !path.contains("\\")
-                        else {
-                            // 字符串插值和转义必须由编译器求值。只检查首段会误报路径冲突。
-                            unverified.insert("dynamic DeepLink: " + name)
-                            continue
-                        }
-                        let parts = path.split(separator: "/")
-                        let fields = parts.filter { $0.hasPrefix(":") }.map {
-                            String($0.dropFirst())
-                        }
-                        guard path.hasPrefix("/"), !path.contains("//"), !path.contains("?"),
-                            !path.contains("%"), !path.contains("#"),
-                            path == "/" || !path.hasSuffix("/"),
-                            !parts.contains("."), !parts.contains(".."), !fields.contains(""),
-                            Set(fields).count == fields.count
-                        else {
-                            errors.append("invalid DeepLink pattern in " + name)
-                            continue
-                        }
-                        for other in links.keys {
-                            let pattern = other.split(separator: "/")
-                            if parts.count == pattern.count
-                                && zip(parts, pattern).allSatisfy({
-                                    $0 == $1 || $0.hasPrefix(":") || $1.hasPrefix(":")
-                                })
-                            {
-                                errors.append("ambiguous DeepLink " + other + " / " + path)
-                            }
-                        }
-                        links[path] = name
-                    }
+                    templates += args.filter { $0.label == nil }.map { $0.expression }
                 }
             }
+        }
+        for expression in templates {
+            guard
+                let literal = expression.as(StringLiteralExprSyntax.self),
+                literal.segments.count == 1,
+                let path = literal.segments.first?.as(StringSegmentSyntax.self)?.content
+                    .text,
+                !path.contains("\\")
+            else {
+                // 字符串插值和转义必须由编译器求值。只检查首段会误报路径冲突。
+                unverified.insert("dynamic DeepLink: " + name)
+                continue
+            }
+            let parts = path.split(separator: "/")
+            let fields = parts.filter { $0.hasPrefix(":") }.map {
+                String($0.dropFirst())
+            }
+            guard path.hasPrefix("/"), !path.contains("//"), !path.contains("?"),
+                !path.contains("%"), !path.contains("#"),
+                path == "/" || !path.hasSuffix("/"),
+                !parts.contains("."), !parts.contains(".."), !fields.contains(""),
+                Set(fields).count == fields.count
+            else {
+                errors.append("invalid DeepLink pattern in " + name)
+                continue
+            }
+            if mode == "catalog" {
+                let segments = parts.map { part -> String in
+                    if part.hasPrefix(":") { return "*" }
+                    let text = String(part).precomposedStringWithCanonicalMapping
+                    return Data(SHA256.hash(data: Data(text.utf8)))
+                        .base64EncodedString()
+                }
+                fact(
+                    "link",
+                    literal.positionAfterSkippingLeadingTrivia,
+                    ["segments": segments]
+                )
+                // 同一产品可能按策略创建多个解析器，汇总时才知道是否同时生效。
+                continue
+            }
+            for other in links.keys {
+                let pattern = other.split(separator: "/")
+                if parts.count == pattern.count
+                    && zip(parts, pattern).allSatisfy({
+                        $0 == $1 || $0.hasPrefix(":") || $1.hasPrefix(":")
+                    })
+                {
+                    errors.append("ambiguous DeepLink " + other + " / " + path)
+                }
+            }
+            links[path] = name
         }
         // 同一构建可能含有多个同名文件。脱敏后仍按完整输入路径的稳定顺序区分它们。
         let owner = (reportPaths[file] ?? file) + "/" + name
@@ -374,7 +444,9 @@ for (file, tree) in inputs {
                     ).last == "Route"
                 }), let request = method.signature.parameterClause.parameters.first
             {
-                uses.routes.append(request.type.trimmedDescription)
+                let key = contractName(request.type.trimmedDescription)
+                uses.positions[key] = request.positionAfterSkippingLeadingTrivia
+                uses.routes.append(key)
             }
             if let property = decl.as(VariableDeclSyntax.self),
                 let wrapper = property.attributes.compactMap({ $0.as(AttributeSyntax.self) }).first(
@@ -413,6 +485,46 @@ for (file, tree) in inputs {
             uses.section =
                 decl.as(VariableDeclSyntax.self)?.bindings.first?.pattern.trimmedDescription
                 ?? function ?? ""
+            if mode == "catalog", ["factories", "provides", "destinations"].contains(uses.section) {
+                let module = markers.contains("BizModule") || markers.contains("SubApp")
+                guard (uses.section == "destinations" ? markers.contains("SubApp") : module),
+                    let property = decl.as(VariableDeclSyntax.self),
+                    property.modifiers.contains(where: {
+                        ["static", "class"].contains($0.name.text)
+                    }),
+                    let binding = property.bindings.first
+                else { continue }
+                guard let array = declaredArray(binding) else {
+                    unverified.insert("dynamic list: " + name)
+                    continue
+                }
+                for element in array.elements {
+                    let expression = element.expression
+                    if uses.section == "provides" {
+                        guard let ref = expression.as(MemberAccessExprSyntax.self),
+                            ref.trimmedDescription.hasSuffix(".self"), let base = ref.base
+                        else {
+                            unverified.insert("dynamic provided type: " + name)
+                            continue
+                        }
+                        uses.services.append(contractName(base.trimmedDescription))
+                    } else if let call = expression.as(FunctionCallExprSyntax.self),
+                        [
+                            ".init", ".typed", "ServiceFactory", "ServiceFactory.typed",
+                            "ModoraService.ServiceFactory.typed", "ModuleDestination"
+                        ].contains(call.calledExpression.trimmedDescription)
+                    {
+                        let previous = uses.factories.count + uses.routes.count
+                        uses.walk(call)
+                        if previous == uses.factories.count + uses.routes.count {
+                            unverified.insert("dynamic registration: " + name)
+                        }
+                    } else {
+                        unverified.insert("dynamic registration: " + name)
+                    }
+                }
+                continue
+            }
             let previousCount = uses.factories.count
             uses.walk(decl)
             // 计算属性可直接返回外部列表，语法树中没有任何调用节点可供访问器识别。
@@ -432,6 +544,20 @@ for (file, tree) in inputs {
         scopes.merge(uses.scopes) { _, value in value }
         factoryEdges.merge(uses.factoryRequests) { _, value in value }
         for key in uses.services + uses.factories {
+            if mode == "catalog" {
+                let edges = uses.typed.contains(key) ? uses.factoryRequests[key] ?? [] : []
+                let scope = scopes[key] ?? ""
+                fact(
+                    "service",
+                    uses.positions[key] ?? statement.positionAfterSkippingLeadingTrivia,
+                    [
+                        "contract": catalogName(key),
+                        "scope": knownScopes.contains(scope) ? scope : "",
+                        "moduleProvider": moduleProviders.contains(key),
+                        "dependencies": edges.map(catalogName)
+                    ]
+                )
+            }
             if let prior = providers[key] {
                 errors.append("duplicate service \(key) in \(prior), \(owner)")
             }
@@ -444,6 +570,11 @@ for (file, tree) in inputs {
             }
         }
         for key in uses.routes {
+            fact(
+                "route",
+                uses.positions[key] ?? statement.positionAfterSkippingLeadingTrivia,
+                ["contract": catalogName(key)]
+            )
             if let prior = routes[key] {
                 errors.append("duplicate route \(key) in \(prior), \(owner)")
             }
@@ -569,6 +700,7 @@ func catalog() -> [String: Any] {
         }
     }
     return [
+        "graphVersion": 2, "facts": facts, "fileCount": inputs.count,
         "sites": sites, "types": types.sorted(),
         "providers": providers.keys.sorted().map(catalogName),
         "external": externalDependencies.sorted().map(catalogName),

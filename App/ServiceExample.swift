@@ -68,13 +68,23 @@ struct ServiceExample: View {
 }
 
 #if DEBUG
+/// 普通 Swift 替身也可用于 Preview，无需注册宏或改写生产环境的服务。
+private struct PreviewSubtitle: SubtitleProviding {
+    let subtitle: String
+}
+
 /// Preview 独立创建窗口和工厂，不读取当前应用的注册快照，也不影响实际窗口的缓存。
 @MainActor
 struct ServiceExamplePreview: PreviewProvider {
     static var previews: some View {
         let preview = ModoraManager(
             types: [],
-            services: [ServiceFactory(WindowIdentity.self, scope: .scene) { WindowIdentity() }]
+            services: [
+                ServiceFactory(WindowIdentity.self, scope: .scene) { WindowIdentity() },
+                ServiceFactory((any SubtitleProviding).self, scope: .scene) {
+                    PreviewSubtitle(subtitle: "预览窗口")
+                }
+            ]
         )
         return Form {
             ServiceExample(manager: preview)

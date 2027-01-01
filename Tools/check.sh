@@ -5,26 +5,28 @@ here=$(cd "$(dirname "$0")" && pwd)
 cache="${DERIVED_FILE_DIR:-$here/../.work}/ModoraChecks"
 mkdir -p "$cache"
 host="$(dirname "$(xcrun -f swiftc)")/../lib/swift/host"
-checker="$cache/checkGraph"
-toolchain=$(xcrun swiftc --version 2>&1)
-if [[ ! -f "$cache/toolchain" || "$(cat "$cache/toolchain")" != "$toolchain" ]]; then
-    rebuild=1
-else
-    rebuild=0
-fi
-if [[ "$rebuild" = 1 || ! -x "$checker" || "$here/CheckGraph.swift" -nt "$checker" || "$host/libSwiftSyntax.dylib" -nt "$checker" ]]; then
+# 源码切换分支可能保留旧时间戳。按实际源码和宿主工具链区分缓存，
+# 避免并行构建不同版本时互相覆盖检查器或读到不匹配的目录格式。
+identity=$({
+    xcrun swiftc --version 2>&1
+    printf '%s\n' "$host"
+    stat -f '%z:%m' "$host/libSwiftSyntax.dylib"
+    cat "$here/CheckGraph.swift"
+} | shasum -a 256 | cut -d' ' -f1)
+checker="$cache/checkGraph-$identity"
+if [[ ! -x "$checker" ]]; then
     # 多个 Target 可能同时启动检查。每个进程独立编译后再原子替换，避免执行半份文件。
     temporary=$(mktemp "$cache/check.XXXXXX")
     trap 'rm -f "$temporary"' EXIT
     SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" xcrun --sdk macosx swiftc -I "$host" -L "$host" \
         -Xlinker -rpath -Xlinker "$host" "$here/CheckGraph.swift" -o "$temporary"
     mv "$temporary" "$checker"
-    echo "$toolchain" > "$cache/toolchain"
 fi
 export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path)}"
 mode=$1
 shift
 case "$mode" in
+    --checker) echo "$checker"; exit 0 ;;
     --binary) binary=$1; shift ;;
     --graph) ;;
     *) exit 2 ;;

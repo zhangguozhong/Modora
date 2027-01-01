@@ -31,3 +31,48 @@ modora_compile_probe "$d" -module-name App -I "$tmp" Examples/Targets/App.swift 
 "$tmp/short" > "$tmp/short.txt"
 diff "$tmp/full.txt" "$tmp/short.txt"
 python3 Tests/TargetCatalog.py "$tmp"
+
+# 使用相同的编译条件和源码校验工具与真实运行时，不靠拼接 Swift 文件模拟跨模块身份。
+xcrun swiftc -package-name Modora -parse-as-library -I "$d" -load-plugin-library "$d/libModoraMacros.dylib" \
+    -module-name ModoraDeepLink -emit-module -emit-module-path "$tmp/ModoraDeepLink.swiftmodule" \
+    -emit-library -static ModoraDeepLink/*.swift -o "$tmp/libModoraDeepLink.a"
+for scenario in VALID CYCLE MISSING LIFETIME ROUTE LINK LEGACY; do
+    echo "Product parity: $scenario"
+    folder="$tmp/$scenario"
+    mkdir "$folder"
+    export SWIFT_ACTIVE_COMPILATION_CONDITIONS="$scenario"
+    for module in Contracts First Second App; do
+        file="$PWD/Tests/Fixtures/Product/$module.swift"
+        echo "$file" > "$folder/$module.txt"
+        Tools/modora catalog --module "$module" "@$folder/$module.txt" --report "$folder/$module.json"
+        if [[ $module != App ]]; then
+            xcrun swiftc -parse-as-library -D "$scenario" -I "$folder" -I "$d" -I "$tmp" \
+                -load-plugin-library "$d/libModoraMacros.dylib" -emit-module -emit-object \
+                -module-name "$module" -emit-module-path "$folder/$module.swiftmodule" "$file" -o "$folder/$module.o"
+        fi
+    done
+    modora_compile_probe "$d" -D "$scenario" -module-name App -I "$folder" -I "$tmp" \
+        Tests/Fixtures/Product/App.swift "$folder"/*.o "$tmp/libModoraDeepLink.a" -o "$folder/host"
+    "$folder/host" > "$folder/actual"
+    status=0
+    Tools/modora audit "$folder"/{Contracts,First,Second,App}.json --strict --combined --source-lists "$folder" \
+        --actual "$folder/actual" --report "$tmp/result.json" 2>"$folder/log" || status=$?
+    cat "$folder/log"
+    case "$scenario" in
+        VALID) test "$status" -eq 0; continue ;;
+        CYCLE) expected='cycle: Contracts.A -> Contracts.B -> Contracts.A' ;;
+        MISSING) expected='missing service Contracts.B' ;;
+        LIFETIME) expected='lifetime (session -> page)' ;;
+        ROUTE) expected='duplicate route Contracts.Page' ;;
+        LINK|LEGACY) expected='ambiguous DeepLink' ;;
+    esac
+    test "$status" -eq 1
+    grep -Fq "$expected" "$folder/log"
+    grep -Eq 'swift:[0-9]+:[0-9]+: error:' "$folder/log"
+    if grep -Fq "$PWD" "$tmp/result.json"; then exit 1; fi
+    if [[ $scenario == LINK || $scenario == ROUTE ]]; then
+        status=0
+        Tools/modora audit "$folder"/{Contracts,First,Second,App}.json --strict --complete --actual "$folder/actual" || status=$?
+        test "$status" -eq 3
+    fi
+done

@@ -33,7 +33,7 @@ Tools/modora doctor --strict --module ArchiveFeature --actual "$tmp/actual" Test
 bash Tests/RegistrationIdentity.sh
 bash Tests/TargetCatalog.sh
 Tools/check.sh --binary "$tmp/regression" Tests/Archive.swift
-bash Tests/StaticChecks.sh "${DERIVED_FILE_DIR:-$PWD/.work}/ModoraChecks/checkGraph"
+bash Tests/StaticChecks.sh "$(Tools/check.sh --checker)"
 build -parse-as-library -lModoraRegistry Tests/BadRecord.swift -o "$tmp/bad"
 "$tmp/bad"
 build -parse-as-library -Xlinker -dead_strip "${modora_libs[@]}" -lFeature Tests/Regression.swift -o "$tmp/without-objc"

@@ -30,3 +30,15 @@ for api in "${features[@]}"; do
     grep -Fq "cannot find type '$api' in scope" "$tmp/errors" || { cat "$tmp/errors"; exit 1; }
 done
 echo "PASS: Core 共享契约及功能包边界"
+# 符号图无法完整表达 package(set)。以外部使用方身份验证可读且不可篡改窗口代次。
+for version in 5 6; do
+    echo 'import ModoraCore
+@MainActor func read(_ manager: ModoraManager) { _ = manager.contextGeneration }' > "$tmp/Client.swift"
+    "$compiler" "${flags[@]}" -swift-version "$version" "$tmp/Client.swift"
+    echo '@MainActor func write(_ manager: ModoraManager) { manager.contextGeneration = .init() }' >> "$tmp/Client.swift"
+    if "$compiler" "${flags[@]}" -swift-version "$version" "$tmp/Client.swift" >"$tmp/errors" 2>&1; then
+        echo "外部工程能修改窗口代次" >&2
+        exit 1
+    fi
+    grep -Eq 'setter is inaccessible|get-only property' "$tmp/errors" || { cat "$tmp/errors"; exit 1; }
+done

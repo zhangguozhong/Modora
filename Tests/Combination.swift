@@ -143,6 +143,10 @@ struct Client {
         await manager.waitUntilIdle()
         precondition(live.lifecycle.count > 1 && stopped.lifecycle.count == 1)
         live.stop()
+        do {
+            _ = try await live.waitForRequest(timeout: 0) { _ in false }
+            preconditionFailure("停止后不能再登记等待")
+        } catch is CancellationError {}
         #else
         let manager = ModoraManager()
         #endif
