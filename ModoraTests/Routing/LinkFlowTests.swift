@@ -373,7 +373,7 @@ extension LinkFlowTests {
 extension LinkFlowTests {
     func testDeferredReviewAndUnload() async throws {
         let manager = ModoraManager.testing(types: [InvoiceRoutes.self]) {
-            $0.configuration.navigationTiming = .whenActive
+            $0.configuration.navigation.timing = .whenActive
         }
         let access = CheckAccess()
         var ticket: RouteSuspension?
@@ -432,7 +432,7 @@ extension LinkFlowTests {
 extension LinkFlowTests {
     func testManagerRetirementSettlesActivationWait() async throws {
         var manager: ModoraManager? = ModoraManager.testing(types: [InvoiceRoutes.self]) {
-            $0.configuration.navigationTiming = .whenActive
+            $0.configuration.navigation.timing = .whenActive
         }
         manager?.connect(SceneContext())
         manager?.transition(to: .background)

@@ -49,7 +49,7 @@ final class ReleaseIsolationTests: XCTestCase {
     func testRepeatedTimeoutHasBoundedRetirement() async {
         let manager = ModoraManager(
             types: [NeverReturns.self, Ready.self],
-            configuration: .init(entryValidationTimeout: 0.03)
+            configuration: .init(timeout: .init(entryValidation: 0.03))
         )
         for _ in 0..<12 {
             manager.open(manager.modules[0])
@@ -67,7 +67,7 @@ final class ReleaseIsolationTests: XCTestCase {
         let target = ModoraManager(types: [Blocked.self, Ready.self])
         let caller = ModoraManager(
             types: [Forward.self],
-            configuration: .init(entryValidationTimeout: 0.04)
+            configuration: .init(timeout: .init(entryValidation: 0.04))
         )
         let started = expectation(description: "目标暂停")
         Barrier.onStart = {
@@ -138,7 +138,7 @@ extension ReleaseIsolationTests {
         let target = ModoraManager(types: [Blocked.self, Ready.self])
         let caller = ModoraManager(
             types: [Forward.self],
-            configuration: .init(entryValidationTimeout: 0.06)
+            configuration: .init(timeout: .init(entryValidation: 0.06))
         )
         let watchdog = watchdogTask()
         Forward.submit = {
@@ -159,14 +159,14 @@ extension ReleaseIsolationTests {
     }
 
     func testWindowCapacityAndConfigWriteback() async {
-        var configuration = ModoraConfiguration(entryValidationTimeout: 0.03)
+        var configuration = ModoraConfiguration(timeout: .init(entryValidation: 0.03))
         configuration.taskLimits.perWindow = 1
         configuration.timeout.systemEvent = 1
         configuration.navigation.maximumHistoryCount = 4
         configuration.diagnostics.isEnabled = false
-        XCTAssertEqual(configuration.eventTimeout, 1)
-        XCTAssertEqual(configuration.maximumHistoryCount, 4)
-        XCTAssertFalse(configuration.isLoggingEnabled)
+        XCTAssertEqual(configuration.timeout.systemEvent, 1)
+        XCTAssertEqual(configuration.navigation.maximumHistoryCount, 4)
+        XCTAssertFalse(configuration.diagnostics.isEnabled)
         XCTAssertEqual(configuration.timeout.entryValidation, 0.03)
         let manager = ModoraManager(
             types: [NeverReturns.self, Ready.self],
@@ -236,14 +236,14 @@ extension ReleaseIsolationTests {
         for active in [true, false] {
             let target = ModoraManager(
                 types: [Ready.self],
-                configuration: .init(navigationTiming: .whenActive)
+                configuration: .init(navigation: .init(timing: .whenActive))
             )
             target.connect(SceneContext())
             target.transition(to: active ? .foregroundActive : .background)
             await target.waitUntilIdle()
             let source = ModoraManager(
                 types: [Forward.self],
-                configuration: .init(entryValidationTimeout: 0.1)
+                configuration: .init(timeout: .init(entryValidation: 0.1))
             )
             Forward.submit = {
                 target.open(target.modules[0])

@@ -33,7 +33,7 @@ final class RequestTests: XCTestCase {
 
     func testResultDoesNotBlockWindow() async throws {
         let manager = ModoraManager(types: [Picker.self])
-        let task = Task { try await manager.present(Select()) }
+        let task = Task { try await manager.openForResult(Select()) }
         for _ in 0..<1000 where manager.currentPage == nil { await Task.yield() }
         await manager.waitUntilIdle()
         let router = try XCTUnwrap(manager.currentPage as? ModuleRouter)
@@ -62,7 +62,7 @@ final class RequestTests: XCTestCase {
 
 extension RequestTests {
     func testDeferredReplacementResumeAndTimeout() async throws {
-        var config = ModoraConfiguration(navigationTiming: .whenActive)
+        var config = ModoraConfiguration(navigation: .init(timing: .whenActive))
         config.timeout.navigationDeferral = 0.4
         let manager = ModoraManager(types: [Picker.self], configuration: config)
         manager.connect(SceneContext())
@@ -113,8 +113,8 @@ extension RequestTests {
             left.connect(SceneContext())
             // 创建请求前保存基线；断言按窗口隔离，不能用全局归零代替。
             let baseline = left.diagnosticSnapshot()
-            let a = Task { try await left.present(Select()) }
-            let b = Task { try await right.present(Select()) }
+            let a = Task { try await left.openForResult(Select()) }
+            let b = Task { try await right.openForResult(Select()) }
             for _ in 0..<1000 where left.currentPage == nil || right.currentPage == nil {
                 await Task.yield()
             }

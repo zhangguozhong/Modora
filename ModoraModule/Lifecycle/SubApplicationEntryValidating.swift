@@ -27,10 +27,10 @@ extension ModoraManager {
         (@MainActor (ModuleDescriptor, EntryValidationFailure) -> Void)?
     {
         get {
-            moduleEngine.validationFailure
+            moduleWindowState.validationFailure
         }
         set {
-            moduleEngine.validationFailure = newValue
+            moduleWindowState.validationFailure = newValue
         }
     }
 
@@ -45,7 +45,7 @@ extension ModoraManager {
             return
         }
         try transaction.beginValidation()
-        let deadline = configuration.entryValidationTimeout.map(OperationDeadline.init)
+        let deadline = configuration.timeout.entryValidation.map(OperationDeadline.init)
         do {
             try await runModuleWork(app, item: item, transaction: transaction, deadline: deadline) {
                 try await validator.validateEntry()

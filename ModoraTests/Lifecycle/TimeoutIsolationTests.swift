@@ -52,7 +52,7 @@ final class TimeoutIsolationTests: XCTestCase {
         }
         let manager = ModoraManager(
             types: [Home.self, Suspended.self, Other.self],
-            configuration: .init(entryValidationTimeout: 0.05)
+            configuration: .init(timeout: .init(entryValidation: 0.05))
         )
         let second = ModoraManager(types: [Home.self])
         manager.open(manager.modules[0])
@@ -113,7 +113,7 @@ extension TimeoutIsolationTests {
     func testCachedInstanceCannotReenterUntilCleanup() async {
         let manager = ModoraManager(
             types: [Suspended.self, Home.self],
-            configuration: .init(entryValidationTimeout: 0.05)
+            configuration: .init(timeout: .init(entryValidation: 0.05))
         )
         manager.open(manager.modules[0])
         await manager.waitUntilIdle()
@@ -231,7 +231,7 @@ extension TimeoutIsolationTests {
         }
         let manager = ModoraManager(
             types: [Home.self, Suspended.self],
-            configuration: .init(entryValidationTimeout: 0.03)
+            configuration: .init(timeout: .init(entryValidation: 0.03))
         )
         manager.open(manager.modules[0])
         await manager.waitUntilIdle()

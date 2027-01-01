@@ -21,7 +21,7 @@ private final class RouteGroup<P: RouteProviding>: ApplicationModule, ModoraRegi
     @MainActor
     static var modoraRegistration: ModoraRegistration {
         ModoraRegistration(
-            ModuleDescriptor(type: Self.self, route: P.self, install: RouterEngine.install)
+            ModuleDescriptor(type: Self.self, route: P.self, install: RouterInstaller.install)
         )
     }
     nonisolated static var registrationName: String {

@@ -6,23 +6,23 @@ final class AppNav: UINavigationController {
     var afterPush: (() -> Void)?
 
     override func popToRootViewController(animated: Bool) -> [UIViewController]? {
-        guard modora?.navigation.pop(to: viewControllers.first, in: self) != false else {
+        guard modora?.navigation.shouldPop(to: viewControllers.first, in: self) != false else {
             return nil
         }
         return super.popToRootViewController(animated: animated)
     }
     override func popToViewController(_ vc: UIViewController, animated: Bool) -> [UIViewController]?
     {
-        guard modora?.navigation.pop(to: vc, in: self) != false else { return nil }
+        guard modora?.navigation.shouldPop(to: vc, in: self) != false else { return nil }
         return super.popToViewController(vc, animated: animated)
     }
     override func pushViewController(_ vc: UIViewController, animated: Bool) {
-        guard modora?.navigation.push(vc, in: self) != false else { return }
+        guard modora?.navigation.shouldPush(vc, in: self) != false else { return }
         super.pushViewController(vc, animated: animated)
         afterPush?()
     }
     override func popViewController(animated: Bool) -> UIViewController? {
-        guard modora?.navigation.pop(in: self) != false else { return nil }
+        guard modora?.navigation.shouldPop(in: self) != false else { return nil }
         return super.popViewController(animated: animated)
     }
 }

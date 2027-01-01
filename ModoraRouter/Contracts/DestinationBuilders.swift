@@ -19,7 +19,7 @@ extension ModuleDestination {
             owner: owner,
             output: Output.self,
             services: action?.requiredServices,
-            install: RouterEngine.install,
+            install: RouterInstaller.install,
             direct: invoke
         ) { _, request, _, _ in
             try invoke(request)
@@ -41,7 +41,7 @@ extension ModuleDestination {
             services: action.map {
                 $0.requiredServices + dependencies
             },
-            install: RouterEngine.install
+            install: RouterInstaller.install
         ) { module, request, router, context in
             guard let route = request as? R else {
                 throw ModoraError.invalidDestination(module: owner, route: R.self)
@@ -64,7 +64,7 @@ extension ModuleDestination {
             owner: M.self,
             output: Output.self,
             services: action?.requiredServices,
-            install: RouterEngine.install
+            install: RouterInstaller.install
         ) { module, route, router, _ in
             guard let target = module as? M, let request = route as? R else {
                 throw ModoraError.invalidDestination(module: M.self, route: R.self)

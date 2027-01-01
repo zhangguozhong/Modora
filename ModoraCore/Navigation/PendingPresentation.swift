@@ -21,14 +21,14 @@ package final class PendingPresentation {
     var work: Task<Void, Never>?
     var timer: Task<Void, Never>?
     package var waiting: Bool { waiter != nil }
-    init(_ m: ModoraManager, _ t: OperationTransaction, timeout: TimeInterval) {
+    init(_ manager: ModoraManager, _ transaction: OperationTransaction, timeout: TimeInterval) {
         deadline = OperationDeadline(timeout)
-        nativeReceipt = m.pendingNative
-        confirmedPop = m.lastConfirmedPop
-        owner = t
-        stamp = m.contextGeneration
-        activation = m.activation
-        history = m.history.entries.map { $0.token }
+        nativeReceipt = manager.pendingNative
+        confirmedPop = manager.lastConfirmedPop
+        owner = transaction
+        stamp = manager.contextGeneration
+        activation = manager.activation
+        history = manager.history.entries.map { $0.token }
     }
     func settle(_ outcome: Result<Finish, Error>) {
         guard let w = waiter else {
@@ -65,62 +65,68 @@ extension ModoraManager {
     /// 先登记等待者再启动宿主。取消、超时与正常完成争用同一个续体，迟到的宿主只允许撤销自己的候选页。
     package func awaitHost(
         _ page: Any,
-        _ t: OperationTransaction,
+        _ transaction: OperationTransaction,
         projected: [Any]? = nil,
         path: [UUID],
         policy: NavigationPolicy
     ) async throws {
         guard let host = navigator as? HostCheckpoint else { return }
-        try t.validate(in: self)
-        let timeout = min(host.hostTimeout, t.deadline?.remaining ?? host.hostTimeout)
-        let p = PendingPresentation(self, t, timeout: timeout)
-        p.projected = projected
-        p.path = path
+        try transaction.validate(in: self)
+        let timeout = min(host.hostTimeout, transaction.deadline?.remaining ?? host.hostTimeout)
+        let pendingPresentation = PendingPresentation(self, transaction, timeout: timeout)
+        pendingPresentation.projected = projected
+        pendingPresentation.path = path
         // 原栈中的受保护页面仍可能通过返回菜单被跨过，提交前沿用更严格的一侧。
-        p.controlsReturn = policy.backBehavior == .reviewFirst || requiresControlledBoundary
+        pendingPresentation.controlsReturn =
+            policy.backBehavior == .reviewFirst || requiresControlledBoundary
         guard pendingUI == nil else { throw RequestFailure.unavailable }
-        pendingUI = p
-        t.interrupt = { [weak p] in p?.abort() }
-        defer { t.interrupt = nil }
+        pendingUI = pendingPresentation
+        transaction.interrupt = { [weak pendingPresentation] in pendingPresentation?.abort() }
+        defer { transaction.interrupt = nil }
         do {
             try await withCheckedThrowingContinuation {
                 (waiter: CheckedContinuation<Void, Error>) in
-                p.waiter = waiter
+                pendingPresentation.waiter = waiter
                 scheduler.resumeIndependent(self)
-                guard p.waiting else { return }
-                p.work = Task { @MainActor in
+                guard pendingPresentation.waiting else { return }
+                pendingPresentation.work = Task { @MainActor in
                     do {
                         try Task.checkCancellation()
                         let finish = try await host.stage(page)
-                        p.settle(.success(finish))
-                    } catch { p.settle(.failure(error)) }
+                        pendingPresentation.settle(.success(finish))
+                    } catch { pendingPresentation.settle(.failure(error)) }
                 }
-                p.timer = Task { @MainActor in
+                pendingPresentation.timer = Task { @MainActor in
                     do {
-                        try await Task.sleep(nanoseconds: UInt64(p.deadline.remaining * 1e9))
+                        try await Task.sleep(
+                            nanoseconds: UInt64(pendingPresentation.deadline.remaining * 1e9)
+                        )
                     } catch { return }
-                    p.work?.cancel()
-                    p.settle(.failure(OperationFailure.timedOut))
+                    pendingPresentation.work?.cancel()
+                    pendingPresentation.settle(.failure(OperationFailure.timedOut))
                 }
             }
         } catch {
             host.abandonStage()
-            settlePresentation(t)
+            settlePresentation(transaction)
             throw error
         }
     }
     /// 只在发布调用栈退出时消费一次。先摘除记录，再通知允许重入的宿主。
-    package func settlePresentation(_ t: OperationTransaction) {
-        guard let p = pendingUI, p.owner === t else { return }
+    package func settlePresentation(_ transaction: OperationTransaction) {
+        guard let pendingPresentation = pendingUI, pendingPresentation.owner === transaction else {
+            return
+        }
         pendingUI = nil
-        let finish = p.finish
-        p.finish = nil
+        let finish = pendingPresentation.finish
+        pendingPresentation.finish = nil
         let published =
-            t.hasCommittedPresentation && p.stamp == contextGeneration && p.target != nil
-            && presentation?.token == p.target && !navigationHostClosed
-        if published, let r = scheduler.running, !r.done {
-            let activated = r.hostSettlement
-            r.hostSettlement = { ok in
+            transaction.hasCommittedPresentation && pendingPresentation.stamp == contextGeneration
+            && pendingPresentation.target != nil
+            && presentation?.token == pendingPresentation.target && !navigationHostClosed
+        if published, let request = scheduler.running, !request.done {
+            let activated = request.hostSettlement
+            request.hostSettlement = { ok in
                 finish?(ok)
                 activated?(ok)
             }
@@ -130,23 +136,26 @@ extension ModoraManager {
     }
     /// 最后一次可重入的宿主检查仍在可撤销阶段。此后复核事务、窗口、访问和历史，
     /// 任何失败都由外层 defer 撤销，不能在这里提前交付成功回执。
-    package func finishPresentation(_ t: OperationTransaction) throws {
-        guard let p = pendingUI else {
+    package func finishPresentation(_ transaction: OperationTransaction) throws {
+        guard let pendingPresentation = pendingUI else {
             if navigator is HostCheckpoint { throw RequestFailure.replaced }
             return
         }
-        guard p.owner === t, p.finish != nil, let host = navigator as? HostCheckpoint,
+        guard pendingPresentation.owner === transaction, pendingPresentation.finish != nil,
+            let host = navigator as? HostCheckpoint,
             host.canConfirm
         else { throw RequestFailure.replaced }
-        try t.checkBudget()
-        try t.validate(in: self)
+        try transaction.checkBudget()
+        try transaction.validate(in: self)
         // 主执行器被同步宿主占用时，计时任务可能尚未执行，提交仍须服从原截止点。
-        guard p.deadline.remaining > 0 else { throw OperationFailure.timedOut }
+        guard pendingPresentation.deadline.remaining > 0 else { throw OperationFailure.timedOut }
         // 宿主校验可以重入并确认原生返回。即便尚未切换激活周期，也不能再提交旧候选。
-        guard pendingNative == p.nativeReceipt, lastConfirmedPop == p.confirmedPop,
-            pendingUI === p, p.stamp == contextGeneration, p.activation == activation,
-            p.history == history.entries.map({ $0.token }), !navigationHostClosed,
-            navigator === host, t.isCurrent(in: self)
+        guard pendingNative == pendingPresentation.nativeReceipt,
+            lastConfirmedPop == pendingPresentation.confirmedPop,
+            pendingUI === pendingPresentation, pendingPresentation.stamp == contextGeneration,
+            pendingPresentation.activation == activation,
+            pendingPresentation.history == history.entries.map({ $0.token }), !navigationHostClosed,
+            navigator === host, transaction.isCurrent(in: self)
         else { throw RequestFailure.replaced }
     }
 }

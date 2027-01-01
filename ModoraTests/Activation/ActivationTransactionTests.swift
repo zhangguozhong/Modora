@@ -90,7 +90,7 @@ final class ActivationTransactionTests: XCTestCase {
     }
 
     @MainActor
-    func testRollbackForgetsDurationsAndSupportsRetry() async {
+    func testRollbackForgetsMetricsAndSupportsRetry() async {
         let m = ModoraManager(types: [TransactionProvider.self, TransactionPage.self])
         TransactionProvider.releases = 0
         TransactionPage.fail = true
@@ -102,7 +102,6 @@ final class ActivationTransactionTests: XCTestCase {
         await m.waitForCleanup()
         XCTAssertNotNil(m.lastError)
         XCTAssertTrue(m.instances.isEmpty)
-        XCTAssertTrue(m.startupDurations.isEmpty)
         XCTAssertTrue(m.startupMetrics.isEmpty)
         XCTAssertEqual(TransactionProvider.releases, 1)
         XCTAssertNil(m.currentOperation)
@@ -110,6 +109,7 @@ final class ActivationTransactionTests: XCTestCase {
         m.open(m.modules[1])
         await m.waitUntilIdle()
         XCTAssertEqual(m.instances.count, 2)
+        XCTAssertEqual(Set(m.startupMetrics.keys), Set(m.instances.keys))
         XCTAssertNil(m.lastError)
         m.destroyAllInstances()
         await m.waitForCleanup()

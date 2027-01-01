@@ -379,7 +379,7 @@ private extension Scenario {
         let sent = await child!.value
         XCTAssertTrue(!sent && events.isEmpty)
         if keep {
-            let result = Task { try await m.present(Pick()) }
+            let result = Task { try await m.openForResult(Pick()) }
             await waitForGate { m.currentPage as? Int == 77 }
             var start = false, late = false
             let saved = m.currentRouter!

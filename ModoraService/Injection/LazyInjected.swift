@@ -10,8 +10,8 @@ public final class LazyInjected<Value> {
     private weak var pageBinding: ResourceScope?
     private var cached: Value?
     // 加载与缓存均在主执行器完成，避免旧编译器要求业务服务跨隔离域传递。
-    private var load: (@MainActor (LazyDemand) async throws -> Value)?
-    private var pending: LazyDemand?
+    private var load: (@MainActor (LazyServiceDemand) async throws -> Value)?
+    private var pending: LazyServiceDemand?
     private weak var manager: ModoraManager?
     private weak var recipient: AnyObject?
     private var lease: ScopeLease?
@@ -133,7 +133,7 @@ public final class LazyInjected<Value> {
         }
         // 独立组件由租约管理，不依附当前展示。保留页面则必须在同一次激活期内完成入队和交付。
         let activation: UUID? =
-            pageBinding?.scopeID == nil && pageBinding != nil && manager.retainDepth > 0
+            pageBinding?.scopeID == nil && pageBinding != nil && manager.retentionDepth > 0
             ? manager.activation : nil
         if let activation {
             guard manager.pageScope === pageBinding,
@@ -179,9 +179,9 @@ public final class LazyInjected<Value> {
                         finish(.failure(ModoraError.injectionEnded))
                     }
                     listeners[id] = continuation
-                    let demand = pending ?? LazyDemand()
+                    let demand = pending ?? LazyServiceDemand()
                     demand.activation = activation
-                    demand.waiters[id] = LazyDemand.Waiter(
+                    demand.waiters[id] = LazyServiceDemand.Waiter(
                         cancellation: cancellation,
                         origin: source
                     )

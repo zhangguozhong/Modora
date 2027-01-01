@@ -18,9 +18,11 @@ final class App: SubApplication {}
 struct Bench {
     @MainActor
     static func main() async throws {
+        var benchmarkConfiguration = ModoraConfiguration()
+        benchmarkConfiguration.diagnostics.isEnabled = false
         let m = ModoraManager(
             types: [Actions.self, App.self],
-            configuration: .init(isLoggingEnabled: false)
+            configuration: benchmarkConfiguration
         )
         let item = m.descriptor(for: App.self)!
         let id = SceneContext().id

@@ -131,9 +131,11 @@ ModoraCore | LifecycleSnapshot.scene | let scene: SceneContext?
 ModoraCore | LifecycleSnapshot.sceneState | let sceneState: SceneActivationState
 ModoraCore | ModoraConfiguration | struct ModoraConfiguration
 ModoraCore | ModoraConfiguration.Diagnostics | struct Diagnostics
+ModoraCore | ModoraConfiguration.Diagnostics.init(isEnabled:maximumLogCount:) | init(isEnabled: Bool = true, maximumLogCount: Int = 100)
 ModoraCore | ModoraConfiguration.Diagnostics.isEnabled | var isEnabled: Bool
 ModoraCore | ModoraConfiguration.Diagnostics.maximumLogCount | var maximumLogCount: Int
 ModoraCore | ModoraConfiguration.Navigation | struct Navigation
+ModoraCore | ModoraConfiguration.Navigation.init(maximumHistoryCount:maximumNavigationHops:timing:retention:) | init(maximumHistoryCount: Int = 128, maximumNavigationHops: Int = 128, timing: NavigationTimingPolicy = .automatic, retention: ModoraConfiguration.PageRetention = .rebuild)
 ModoraCore | ModoraConfiguration.Navigation.maximumHistoryCount | var maximumHistoryCount: Int
 ModoraCore | ModoraConfiguration.Navigation.maximumNavigationHops | var maximumNavigationHops: Int
 ModoraCore | ModoraConfiguration.Navigation.retention | var retention: ModoraConfiguration.PageRetention
@@ -147,26 +149,20 @@ ModoraCore | ModoraConfiguration.TaskLimits.perModule | var perModule: Int
 ModoraCore | ModoraConfiguration.TaskLimits.perWindow | var perWindow: Int
 ModoraCore | ModoraConfiguration.Timeout | struct Timeout
 ModoraCore | ModoraConfiguration.Timeout.entryValidation | var entryValidation: Double?
+ModoraCore | ModoraConfiguration.Timeout.init(queueWait:total:navigationDeferral:modulePreparation:entryValidation:operation:systemEvent:) | init(queueWait: Double? = nil, total: Double? = nil, navigationDeferral: Double? = nil, modulePreparation: Double? = nil, entryValidation: Double? = nil, operation: Double? = nil, systemEvent: Double = 25)
 ModoraCore | ModoraConfiguration.Timeout.modulePreparation | var modulePreparation: Double?
 ModoraCore | ModoraConfiguration.Timeout.navigationDeferral | var navigationDeferral: Double?
 ModoraCore | ModoraConfiguration.Timeout.operation | var operation: Double?
 ModoraCore | ModoraConfiguration.Timeout.queueWait | var queueWait: Double?
 ModoraCore | ModoraConfiguration.Timeout.systemEvent | var systemEvent: Double
 ModoraCore | ModoraConfiguration.Timeout.total | var total: Double?
-ModoraCore | ModoraConfiguration.diagnostics | var diagnostics: ModoraConfiguration.Diagnostics { get set }
-ModoraCore | ModoraConfiguration.entryValidationTimeout | var entryValidationTimeout: Double?
-ModoraCore | ModoraConfiguration.eventTimeout | var eventTimeout: Double
-ModoraCore | ModoraConfiguration.init(maximumNavigationHops:maximumHistoryCount:maximumLogCount:isLoggingEnabled:eventTimeout:notificationHistoryLimit:navigationTiming:entryValidationTimeout:) | init(maximumNavigationHops: Int = 128, maximumHistoryCount: Int = 128, maximumLogCount: Int = 100, isLoggingEnabled: Bool = true, eventTimeout: Double = 25, notificationHistoryLimit: Int = 128, navigationTiming: NavigationTimingPolicy = .automatic, entryValidationTimeout: Double? = nil)
-ModoraCore | ModoraConfiguration.isLoggingEnabled | var isLoggingEnabled: Bool
-ModoraCore | ModoraConfiguration.maximumHistoryCount | var maximumHistoryCount: Int
-ModoraCore | ModoraConfiguration.maximumLogCount | var maximumLogCount: Int
-ModoraCore | ModoraConfiguration.maximumNavigationHops | var maximumNavigationHops: Int
+ModoraCore | ModoraConfiguration.diagnostics | var diagnostics: ModoraConfiguration.Diagnostics
+ModoraCore | ModoraConfiguration.init(navigation:diagnostics:timeout:taskLimits:maximumPendingRequests:notificationHistoryLimit:) | init(navigation: ModoraConfiguration.Navigation = .init(), diagnostics: ModoraConfiguration.Diagnostics = .init(), timeout: ModoraConfiguration.Timeout = .init(), taskLimits: ModoraConfiguration.TaskLimits = .init(), maximumPendingRequests: Int? = nil, notificationHistoryLimit: Int = 128)
 ModoraCore | ModoraConfiguration.maximumPendingRequests | var maximumPendingRequests: Int?
-ModoraCore | ModoraConfiguration.navigation | var navigation: ModoraConfiguration.Navigation { get set }
-ModoraCore | ModoraConfiguration.navigationTiming | var navigationTiming: NavigationTimingPolicy
+ModoraCore | ModoraConfiguration.navigation | var navigation: ModoraConfiguration.Navigation
 ModoraCore | ModoraConfiguration.notificationHistoryLimit | var notificationHistoryLimit: Int
 ModoraCore | ModoraConfiguration.taskLimits | var taskLimits: ModoraConfiguration.TaskLimits
-ModoraCore | ModoraConfiguration.timeout | var timeout: ModoraConfiguration.Timeout { get set }
+ModoraCore | ModoraConfiguration.timeout | var timeout: ModoraConfiguration.Timeout
 ModoraCore | ModoraError | enum ModoraError
 ModoraCore | ModoraError.alreadyBound(_:) | case alreadyBound(any Any.Type)
 ModoraCore | ModoraError.circularDependency(_:) | case circularDependency([any Any.Type])
@@ -238,7 +234,6 @@ ModoraCore | ModoraManager.startSession() | @MainActor func startSession()
 ModoraCore | ModoraManager.submitIndependently(_:) | @MainActor func submitIndependently(_ submit: @MainActor () -> Void)
 ModoraCore | ModoraManager.transition(to:) | @MainActor func transition(to state: SceneActivationState)
 ModoraCore | ModoraManager.unload(_:policy:) | @MainActor func unload(_ item: ModuleDescriptor, policy: ModuleUnloadPolicy = .safe)
-ModoraCore | ModoraManager.validate() | @MainActor func validate() -> ValidationReport
 ModoraCore | ModoraManager.validateOrThrow() | @MainActor func validateOrThrow() throws
 ModoraCore | ModoraManager.waitUntilIdle() | @MainActor func waitUntilIdle() async
 ModoraCore | ModoraRegistration | struct ModoraRegistration
@@ -384,9 +379,6 @@ ModoraCore | SubApplicationLifecycle.subAppDidEnter() | @MainActor func subAppDi
 ModoraCore | SubApplicationLifecycle.subAppDidExit() | @MainActor func subAppDidExit()
 ModoraCore | SubApplicationLifecycle.subAppWillEnter() | @MainActor func subAppWillEnter()
 ModoraCore | SubApplicationLifecycle.subAppWillExit() | @MainActor func subAppWillExit()
-ModoraCore | ValidationReport | struct ValidationReport
-ModoraCore | ValidationReport.isValid | var isValid: Bool { get }
-ModoraCore | ValidationReport.issues | let issues: [ModoraError]
 ModoraDeepLink | @_exported import ModoraRouter
 ModoraDeepLink | DeepLink(_:aliases:) | @attached(peer, names: prefixed(__modoraLinks_), prefixed(__modoraEntry_)) macro DeepLink(_ paths: String..., aliases: [String : String] = [:])
 ModoraDeepLink | DeepLinkDecodable | protocol DeepLinkDecodable
@@ -467,7 +459,6 @@ ModoraModule | ModoraManager.open(_:) | @MainActor func open(_ item: ModuleDescr
 ModoraModule | ModoraManager.receiveNotificationResponse(requestID:deliveredAt:action:payload:completion:) | @MainActor func receiveNotificationResponse(requestID: String, deliveredAt: Date, action: String, payload: [AnyHashable : Any], completion: @escaping (EventResult) -> Void = { _ in })
 ModoraModule | ModoraManager.send(_:timeout:completion:) | @discardableResult @MainActor func send(_ event: SystemEvent, timeout: TimeInterval? = nil, completion: @escaping (EventResult) -> Void = { _ in }) -> UUID
 ModoraModule | ModoraManager.start(_:) | @MainActor func start<M>(_ type: M.Type) where M : BizModule
-ModoraModule | ModoraManager.startupDurations | @MainActor var startupDurations: [ModuleDescriptor.ID : TimeInterval] { get set }
 ModoraModule | ModoraManager.startupMetrics | @MainActor var startupMetrics: [ModuleDescriptor.ID : ModuleStartupMetrics] { get set }
 ModoraModule | ModoraManager.subApps | @MainActor var subApps: [ModuleDescriptor] { get }
 ModoraModule | ModoraManager.waitForCleanup() | @MainActor func waitForCleanup() async
@@ -589,8 +580,8 @@ ModoraRouter | ModoraManager.descriptor(for:) | @MainActor func descriptor<P>(fo
 ModoraRouter | ModoraManager.open(_:) | @MainActor func open(_ route: any ModuleRoute)
 ModoraRouter | ModoraManager.open(_:callbacks:) | @discardableResult @MainActor func open<R>(_ route: R, callbacks: R.Callbacks) -> NavigationRequest where R : CallbackRoute
 ModoraRouter | ModoraManager.openAndWait(_:) | @MainActor func openAndWait(_ route: any ModuleRoute) async throws -> UUID
+ModoraRouter | ModoraManager.openForResult(_:) | @MainActor func openForResult<R>(_ route: R) async throws -> R.Result where R : ResultRoute
 ModoraRouter | ModoraManager.perform(_:) | @MainActor func perform<R>(_ route: R) async throws where R : ActionRoute
-ModoraRouter | ModoraManager.present(_:) | @MainActor func present<R>(_ route: R) async throws -> R.Result where R : ResultRoute
 ModoraRouter | ModoraManager.resolve(_:) | @MainActor func resolve<R>(_ route: R) async throws -> R.Output where R : TypedRoute
 ModoraRouter | ModoraManager.resolve(_:as:) | @MainActor func resolve<T>(_ route: any ModuleRoute, as type: T.Type) async throws -> T
 ModoraRouter | ModoraManager.resolveScoped(_:) | @MainActor func resolveScoped<R>(_ route: R) async throws -> ScopedValue<R.Output> where R : TypedRoute
@@ -883,7 +874,6 @@ ModoraUIKit | @_exported import ModoraModule
 ModoraUIKit | @_exported import ModoraRouter
 ModoraUIKit | @_exported import ModoraService
 ModoraUIKit | ModoraApplicationAdapter | @MainActor final class ModoraApplicationAdapter
-ModoraUIKit | ModoraApplicationAdapter.backgroundSession(_:completion:) | @MainActor func backgroundSession(_ identifier: String, completion: @escaping () -> Void)
 ModoraUIKit | ModoraApplicationAdapter.beginBackgroundSession(_:completion:) | @discardableResult @MainActor func beginBackgroundSession(_ identifier: String, completion: @escaping () -> Void) -> UUID
 ModoraUIKit | ModoraApplicationAdapter.didFinishLaunching(_:) | @MainActor func didFinishLaunching(_ application: UIApplication)
 ModoraUIKit | ModoraApplicationAdapter.didRegister(_:) | @MainActor func didRegister(_ token: Data)
@@ -901,7 +891,7 @@ ModoraUIKit | ModoraApplicationAdapter.significantTimeDidChange() | @MainActor f
 ModoraUIKit | ModoraApplicationAdapter.willFinishLaunching() | @MainActor func willFinishLaunching()
 ModoraUIKit | ModoraApplicationAdapter.willTerminate() | @MainActor func willTerminate()
 ModoraUIKit | ModoraManager.attach(_:) | @discardableResult @MainActor func attach(_ n: UINavigationController) -> Bool
-ModoraUIKit | ModoraManager.attach(_:observingHostEvents:) | @discardableResult @MainActor func attach(_ navigationController: UINavigationController, observingHostEvents: Bool) -> Bool
+ModoraUIKit | ModoraManager.attach(_:synchronization:) | @discardableResult @MainActor func attach(_ navigationController: UINavigationController, synchronization: NavigationSynchronization) -> Bool
 ModoraUIKit | ModoraManager.detach() | @MainActor func detach() async
 ModoraUIKit | ModoraManager.navigation | @MainActor var navigation: NavigationGate { get }
 ModoraUIKit | ModoraSceneAdapter | @MainActor final class ModoraSceneAdapter
@@ -927,10 +917,13 @@ ModoraUIKit | ModuleHostController.init(_:) | @MainActor init(_ modora: ModoraMa
 ModoraUIKit | ModuleHostController.modora | @MainActor let modora: ModoraManager
 ModoraUIKit | ModuleHostController.viewDidLoad() | @MainActor override func viewDidLoad()
 ModoraUIKit | NavigationGate | @MainActor struct NavigationGate
-ModoraUIKit | NavigationGate.changed(in:) | @MainActor func changed(in navigationController: UINavigationController)
-ModoraUIKit | NavigationGate.pop(in:) | @MainActor func pop(in n: UINavigationController) -> Bool
-ModoraUIKit | NavigationGate.pop(to:in:) | @MainActor func pop(to destination: UIViewController?, in n: UINavigationController) -> Bool
-ModoraUIKit | NavigationGate.push(_:in:) | @MainActor func push(_ page: UIViewController, in n: UINavigationController) -> Bool
+ModoraUIKit | NavigationGate.didChangeStack(in:) | @MainActor func didChangeStack(in navigationController: UINavigationController)
+ModoraUIKit | NavigationGate.shouldPop(in:) | @MainActor func shouldPop(in navigationController: UINavigationController) -> Bool
+ModoraUIKit | NavigationGate.shouldPop(to:in:) | @MainActor func shouldPop(to destination: UIViewController?, in navigationController: UINavigationController) -> Bool
+ModoraUIKit | NavigationGate.shouldPush(_:in:) | @MainActor func shouldPush(_ page: UIViewController, in navigationController: UINavigationController) -> Bool
+ModoraUIKit | NavigationSynchronization | enum NavigationSynchronization
+ModoraUIKit | NavigationSynchronization.automatic | case automatic
+ModoraUIKit | NavigationSynchronization.hostEvents | case hostEvents
 ModoraUIKit | UIKitNavigationAdapter | @MainActor final class UIKitNavigationAdapter
 ModoraUIKit | UIKitNavigationAdapter.attach(_:to:) | @discardableResult @MainActor func attach(_ controller: UINavigationController, to manager: ModoraManager) -> Bool
 ModoraUIKit | UIKitNavigationAdapter.close() | @MainActor func close()

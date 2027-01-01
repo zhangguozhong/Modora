@@ -12,14 +12,14 @@ extension ModoraManager {
         case .unconnected: return true
         case .disconnected: return false
         case .connected:
-            return configuration.navigationTiming == .automatic
+            return configuration.navigation.timing == .automatic
                 ? !phase.isBackground : phase.isActive
         }
     }
 
     /// 打开、路由、返回共用一格等待位。请求在执行时再次校验来源，不能让旧页面覆盖新页面。
     func deferNavigation(_ command: OperationCommand) {
-        guard configuration.navigationTiming == .whenActive, !isPaused,
+        guard configuration.navigation.timing == .whenActive, !isPaused,
             sceneConnectionState.isConnected,
             lifecycle.scene?.attachment === requestedSceneContext?.attachment
         else {

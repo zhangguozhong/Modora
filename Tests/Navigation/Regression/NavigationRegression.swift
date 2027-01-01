@@ -1,3 +1,4 @@
+import ModoraCore
 import UIKit
 import SwiftUI
 import ModoraRouter
@@ -223,7 +224,7 @@ func tabs(_ w: UIWindow) async throws {
     await m.waitUntilIdle()
     a.modora = m
     b.modora = m
-    guard m.attach(a, observingHostEvents: true) else { throw CancellationError() }
+    guard m.attach(a, synchronization: .hostEvents) else { throw CancellationError() }
     m.navigationAttachment?.animate = false
     _ = try await m.openAndWait(Visit())
     let oldSession = m.navigationAttachment!.session, oldKey = m.navigationAttachment!.key!
@@ -235,7 +236,28 @@ func tabs(_ w: UIWindow) async throws {
     SDK.kind = ""
     t.selectedIndex = 1
     await settle(220)
-    guard m.attach(b, observingHostEvents: true) else { throw CancellationError() }
+    // 绑定到 A 的适配器不能在返回 false 前偷偷激活 B。
+    let competitor = ModoraManager(types: [], navigator: oldSession)
+    let bridge = UIKitNavigationAdapter(oldSession)
+    check(
+        !bridge.attach(b, to: competitor) && competitor.navigator === oldSession
+            && competitor.navigationAttachment == nil && oldSession.manager === m
+            && NavigationAttachment.owners.object(forKey: b) == nil,
+        "rejected foreign session preserves injected navigator and leaves stack unclaimed"
+    )
+    let original = m.navigationAttachment
+    let visit = m.presentationID
+    let forbidden = SceneOrigin.$reviewing.withValue(true) { m.attach(b) }
+    check(
+        !forbidden && m.navigationAttachment === original && m.presentationID == visit,
+        "review cannot switch stack or change strategy"
+    )
+    check(
+        !bridge.attach(b, to: m) && m.navigationAttachment === original && m.presentationID == visit
+            && m.navigator === oldSession,
+        "failed attach preserves host and visit"
+    )
+    guard m.attach(b, synchronization: .hostEvents) else { throw CancellationError() }
     m.navigationAttachment?.animate = false
     var hits = 0
     _ = m.open(Notice(), callbacks: { hits += 1 })
@@ -249,6 +271,24 @@ func tabs(_ w: UIWindow) async throws {
     check(
         releases == 1 && Counts.live == 2 && a.viewControllers.count == 2,
         "hidden A pop preserves prefix"
+    )
+    t.selectedIndex = 0
+    await settle(220)
+    check(
+        m.attach(a) && m.navigationAttachment?.boundary.synchronization == .automatic,
+        "restored stack switches to automatic"
+    )
+    check(
+        m.attach(a, synchronization: .hostEvents)
+            && m.navigationAttachment?.boundary.synchronization == .hostEvents,
+        "same stack switches to host events"
+    )
+    t.selectedIndex = 1
+    await settle(220)
+    check(
+        m.attach(b) && m.navigationAttachment?.boundary.synchronization == .automatic
+            && m.presentationID == bid,
+        "restored B keeps visit and updates strategy"
     )
     oldSession.close(oldKey)
     oldSession.close(oldKey)
@@ -354,7 +394,7 @@ func results(_ w: UIWindow) async throws {
     let baseline = m.diagnosticSnapshot()
     let t = Task { @MainActor in
         defer { ended += 1 }
-        return try? await m.present(Choice())
+        return try? await m.openForResult(Choice())
     }
     // 等待真正发布页面，不能以主线程恰好在固定毫秒数内完成作为成功条件。
     try await awaitState { m.currentRouter != nil && Counts.live == 1 }
@@ -411,7 +451,7 @@ func native(_ w: UIWindow) async throws {
         m.connect(SceneContext())
         m.transition(to: .foregroundActive)
         await m.waitUntilIdle()
-        guard m.attach(n, observingHostEvents: true), let l = m.navigationAttachment else {
+        guard m.attach(n, synchronization: .hostEvents), let l = m.navigationAttachment else {
             throw CancellationError()
         }
 
@@ -490,7 +530,7 @@ func hooks(_ window: UIWindow) async throws {
             let token = try? await manager.openAndWait(Visit(release: { drops += 1 }))
             SDK.kind = ""
             await settle(650)
-            manager.navigation.changed(in: nav)
+            manager.navigation.didChangeStack(in: nav)
             await settle(120)
             check(
                 token == nil && manager.presentationID == original && drops == 1,
@@ -561,8 +601,8 @@ func hostLifecycle(_ window: UIWindow) async throws {
         "resume original instance"
     )
     nav.setViewControllers([root, prefix], animated: false)
-    manager.navigation.changed(in: nav)
-    manager.navigation.changed(in: nav)
+    manager.navigation.didChangeStack(in: nav)
+    manager.navigation.didChangeStack(in: nav)
     for _ in 0..<100 where exits == 0 { await settle(10) }
     await manager.waitUntilIdle()
     check(

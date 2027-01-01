@@ -68,7 +68,10 @@ final class ManagerTests: XCTestCase {
     func testPlainSwiftAndIndependentLimits() async throws {
         let modora = ModoraManager(
             types: [Plain.self],
-            configuration: .init(maximumHistoryCount: 1, maximumLogCount: 2)
+            configuration: .init(
+                navigation: .init(maximumHistoryCount: 1),
+                diagnostics: .init(maximumLogCount: 2)
+            )
         )
         modora.open(modora.modules[0])
         await modora.waitUntilIdle()
@@ -96,9 +99,8 @@ final class ManagerTests: XCTestCase {
         let modora = ModoraManager(
             types: [Headless.self, Plain.self],
             configuration: .init(
-                maximumNavigationHops: 0,
-                maximumHistoryCount: -1,
-                maximumLogCount: 0
+                navigation: .init(maximumHistoryCount: -1, maximumNavigationHops: 0),
+                diagnostics: .init(maximumLogCount: 0)
             )
         )
         modora.open(modora.modules[0])
@@ -120,7 +122,7 @@ final class ManagerTests: XCTestCase {
     func testErrorsRetainCauseAndLoggingCanBeDisabled() async {
         let modora = ModoraManager(
             types: [Failing.self, Missing.self, Plain.self],
-            configuration: .init(isLoggingEnabled: false)
+            configuration: .init(diagnostics: .init(isEnabled: false))
         )
         modora.open(modora.modules[0])
         await modora.waitUntilIdle()
@@ -266,7 +268,9 @@ extension ManagerTests {
         let modora = ModoraManager(types: [
             Plain.self, Counter.self, OtherCounter.self, BrokenScreen.self
         ])
-        XCTAssertEqual(modora.configurationIssues.count, 2)
+        let originalIssues = modora.configurationIssues
+        XCTAssertEqual(originalIssues.count, 2)
+        XCTAssertThrowsError(try modora.validateOrThrow())
         modora.open(Request(value: "conflict"))
         await modora.waitUntilIdle()
         guard case .duplicateRoute = modora.lastError else {
@@ -277,6 +281,8 @@ extension ManagerTests {
         modora.open(Request(value: "resolved"))
         await modora.waitUntilIdle()
         XCTAssertTrue(modora.configurationIssues.isEmpty)
+        XCTAssertNoThrow(try modora.validateOrThrow())
+        XCTAssertEqual(originalIssues.count, 2)
         XCTAssertEqual(modora.currentPage as? String, "resolved")
     }
 
@@ -294,5 +300,67 @@ extension ManagerTests {
         XCTAssertEqual(modora.activeModuleID, original.id)
         XCTAssertEqual(Array(modora.instances.keys), [original.id])
         XCTAssertFalse(modora.canGoBack)
+    }
+}
+
+extension ManagerTests {
+    @MainActor
+    func testGroupedConfigurationPreservesDefaultsAndIndependentBudgets() {
+        var config = ModoraConfiguration()
+        XCTAssertEqual(config.navigation.maximumHistoryCount, 128)
+        XCTAssertEqual(config.navigation.maximumNavigationHops, 128)
+        XCTAssertEqual(config.navigation.timing, .automatic)
+        XCTAssertEqual(config.navigation.retention, .rebuild)
+        XCTAssertEqual(config.diagnostics.maximumLogCount, 100)
+        XCTAssertTrue(config.diagnostics.isEnabled)
+        XCTAssertEqual(config.notificationHistoryLimit, 128)
+        XCTAssertEqual(config.timeout.systemEvent, 25)
+        XCTAssertNil(config.timeout.entryValidation)
+        config.timeout = .init(
+            queueWait: 1,
+            total: 2,
+            navigationDeferral: 3,
+            modulePreparation: 4,
+            entryValidation: 0,
+            operation: 5,
+            systemEvent: 6
+        )
+        config.navigation = .init(
+            maximumHistoryCount: -1,
+            maximumNavigationHops: 0,
+            timing: .whenActive
+        )
+        config.diagnostics = .init(isEnabled: false, maximumLogCount: -1)
+        config.taskLimits.perWindow = -1
+        let manager = ModoraManager(types: [], configuration: config)
+        config.timeout.entryValidation = nil
+        XCTAssertEqual(manager.configuration.timeout.entryValidation, 0)
+        config.timeout.entryValidation = 0
+        XCTAssertEqual(manager.configuration.timeout, config.timeout)
+        XCTAssertEqual(
+            manager.configuration.navigation,
+            .init(maximumHistoryCount: 0, maximumNavigationHops: 1, timing: .whenActive)
+        )
+        XCTAssertEqual(
+            manager.configuration.diagnostics,
+            .init(isEnabled: false, maximumLogCount: 0)
+        )
+        XCTAssertEqual(manager.configuration.taskLimits.perWindow, 1)
+        XCTAssertTrue(manager.configurationIssues.isEmpty)
+        XCTAssertNoThrow(try manager.validateOrThrow())
+    }
+
+    @MainActor
+    func testMetricsTrackSuccessfulInstanceAndUnload() async throws {
+        let manager = ModoraManager(types: [Counter.self])
+        let descriptor = try XCTUnwrap(manager.descriptor(for: Counter.self))
+        XCTAssertNil(manager.startupMetrics[descriptor.id])
+        manager.start(Counter.self)
+        await manager.waitUntilIdle()
+        let metrics = try XCTUnwrap(manager.startupMetrics[descriptor.id])
+        XCTAssertGreaterThanOrEqual(metrics.totalDuration, 0)
+        manager.unload(descriptor)
+        await manager.waitUntilIdle()
+        XCTAssertNil(manager.startupMetrics[descriptor.id])
     }
 }

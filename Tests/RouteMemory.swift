@@ -46,9 +46,12 @@ struct RouteMemory {
             fatalError("请输入正数组件数与批次")
         }
         let start = heap()
+        var benchmarkConfiguration = ModoraConfiguration()
+        benchmarkConfiguration.diagnostics.isEnabled = false
+        benchmarkConfiguration.navigation.maximumHistoryCount = 0
         let manager = ModoraManager(
             types: [Factory.self],
-            configuration: .init(maximumHistoryCount: 0, isLoggingEnabled: false)
+            configuration: benchmarkConfiguration
         )
         let initial = heap() - start
         // 预热元数据、调度器及第一次注册，循环中只保留一批组件。

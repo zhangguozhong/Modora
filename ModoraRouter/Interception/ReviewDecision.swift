@@ -55,7 +55,7 @@ extension RoutePolicy {
                 request.reject(RouteAccessError.redirectLoop)
                 return
             }
-            guard request.depth < manager.configuration.maximumNavigationHops - 1 else {
+            guard request.depth < manager.configuration.navigation.maximumNavigationHops - 1 else {
                 request.reject(RouteAccessError.limitExceeded)
                 return
             }
@@ -83,7 +83,7 @@ extension RoutePolicy {
             case .route: allowed = true
             case .back:
                 allowed =
-                    request.destinationID != nil && manager.retainDepth > 0
+                    request.destinationID != nil && manager.retentionDepth > 0
                     && request.nativeReceipt == nil
             default: allowed = false
             }
@@ -97,7 +97,7 @@ extension RoutePolicy {
                 request.reject(RouteAccessError.denied)
                 return
             }
-            guard flow.resumptions < manager.configuration.maximumNavigationHops else {
+            guard flow.resumptions < manager.configuration.navigation.maximumNavigationHops else {
                 request.reject(RouteAccessError.limitExceeded)
                 return
             }

@@ -21,7 +21,10 @@ struct RequestStress {
         let windows = Int(CommandLine.arguments[2])!
         precondition(count > 0 && windows > 0)
         let managers = (0..<windows).map { _ in
-            ModoraManager(types: [Screens.self], configuration: .init(maximumHistoryCount: 0))
+            ModoraManager(
+                types: [Screens.self],
+                configuration: .init(navigation: .init(maximumHistoryCount: 0))
+            )
         }
         for i in 0..<count {
             let manager = managers[i % windows]
@@ -34,7 +37,7 @@ struct RequestStress {
                 precondition(request.isFinished)
             }
             precondition(probe == nil)
-            let task = Task { try await manager.present(Select()) }
+            let task = Task { try await manager.openForResult(Select()) }
             let previous = manager.presentationID
             while previous == manager.presentationID { await Task.yield() }
             let router = manager.currentPage as! ModuleRouter

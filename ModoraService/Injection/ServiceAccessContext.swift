@@ -117,7 +117,7 @@ public enum InjectionError: Error {
 
 /// 单个属性的同步绑定状态。解析器可能同步回调业务工厂，必须在进入工厂之前占用属性。
 /// 失败或清理后只允许显式事务重新绑定，不能自动采用另一个窗口的默认环境。
-enum BindingState {
+enum InjectionBindingState {
     case unbound
     case resolving
     case bound

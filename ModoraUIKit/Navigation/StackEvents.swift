@@ -9,11 +9,11 @@ final class StackEvents: NSObject, UINavigationControllerDelegate {
     private weak var observedTransition: AnyObject?
     private var bindingObserver: AttachmentProbe?
     func navigationController(
-        _ n: UINavigationController,
-        didShow vc: UIViewController,
+        _ navigationController: UINavigationController,
+        didShow viewController: UIViewController,
         animated: Bool
     ) {
-        if n === owner?.nav { changed() }
+        if navigationController === owner?.nav { changed() }
     }
     private var ticket = UUID()
     private var drain: Task<Void, Never>?
@@ -49,12 +49,12 @@ final class StackEvents: NSObject, UINavigationControllerDelegate {
         )
     }
     @objc
-    private func wake(_ n: Notification) {
-        if n.name == UIScene.didDisconnectNotification {
+    private func wake(_ notification: Notification) {
+        if notification.name == UIScene.didDisconnectNotification {
             owner?.close()
             return
         }
-        if n.name == UIApplication.didReceiveMemoryWarningNotification,
+        if notification.name == UIApplication.didReceiveMemoryWarningNotification,
             owner?.needsStackObservation != true
         {
             return
@@ -94,28 +94,36 @@ final class StackEvents: NSObject, UINavigationControllerDelegate {
         let attempts = 0...3
         for attempt in attempts {
             if attempt > 0 { await Task.yield() }
-            guard epoch == ticket, !Task.isCancelled, let l = owner, l.active else { return }
+            guard epoch == ticket, !Task.isCancelled, let attachment = owner, attachment.active
+            else { return }
             // 不跨等待保留宿主。控制器本身消失也必须清理原会话，close 按原绑定标识校验。
-            guard let n = l.nav else {
-                l.close()
+            guard let navigationController = attachment.nav else {
+                attachment.close()
                 return
             }
-            guard l.owns else { return }
-            if let m = l.manager, m.navigationAttachment !== l, l.valid, let w = l.window,
-                VisibleController.locate(w)?.navigationController === n
+            guard attachment.owns else { return }
+            if let ownerManager = attachment.manager,
+                ownerManager.navigationAttachment !== attachment, attachment.valid,
+                let hostWindow = attachment.window,
+                VisibleControllerResolver.locate(hostWindow)?.navigationController
+                    === navigationController
             {
-                _ = m.focus(n, limit: l.limit, automatic: l.boundary.enabled)
+                _ = ownerManager.activateNavigationStack(
+                    navigationController,
+                    limit: attachment.limit,
+                    synchronization: attachment.boundary.synchronization
+                )
             }
-            if !l.hasHost {
-                l.close()
+            if !attachment.hasHost {
+                attachment.close()
                 return
             }
-            if !l.session.canInspect, let key = l.key,
-                l.session.whenSettled(key, notify: { [weak self] in self?.signal(epoch) })
+            if !attachment.session.canInspect, let key = attachment.key,
+                attachment.session.whenSettled(key, notify: { [weak self] in self?.signal(epoch) })
             {
                 return
             }
-            if let coordinator = n.transitionCoordinator {
+            if let coordinator = navigationController.transitionCoordinator {
                 if observedTransition === coordinator { continue }
                 let accepted = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
                     Task { @MainActor in self?.signal(epoch) }
@@ -127,8 +135,8 @@ final class StackEvents: NSObject, UINavigationControllerDelegate {
                 continue
             }
             observedTransition = nil
-            guard l.session.canInspect, !l.pending else { continue }
-            l.audit()
+            guard attachment.session.canInspect, !attachment.pending else { continue }
+            attachment.reconcileStack()
             return
         }
     }

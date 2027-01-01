@@ -105,11 +105,8 @@ public final class ModoraApplicationAdapter {
     }
 
     private let sessions = BackgroundSessionCoordinator()
-    public func backgroundSession(_ identifier: String, completion: @escaping () -> Void) {
-        _ = beginBackgroundSession(identifier, completion: completion)
-    }
 
-    /// 现有按标识转发的入口仍可使用。同一标识可能重叠时，保存此令牌并在排空时传回。
+    /// 每次登记都返回独立令牌。同一标识可能重叠时，保存令牌并在排空时传回。
     @discardableResult
     public func beginBackgroundSession(
         _ identifier: String,

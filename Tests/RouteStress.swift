@@ -58,9 +58,12 @@ struct PressureTest {
         else {
             fatalError("需要非负组件数量和正数打开次数")
         }
+        var benchmarkConfiguration = ModoraConfiguration()
+        benchmarkConfiguration.diagnostics.isEnabled = false
+        benchmarkConfiguration.navigation.maximumHistoryCount = 0
         let m = ModoraManager(
             types: [Components.self, Screens.self, Provider.self],
-            configuration: .init(maximumHistoryCount: 0, isLoggingEnabled: false)
+            configuration: benchmarkConfiguration
         )
         var live: [Component] = []
         var released = 0

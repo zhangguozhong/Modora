@@ -60,9 +60,9 @@ private struct DemoRoot: View {
 
     /// 示例直接沿用宿主历史预算。实际项目可按编辑页的内存占用降低保留数量。
     private static var navigationConfiguration: ModoraConfiguration {
-        var configuration = ModoraConfiguration(navigationTiming: .whenActive)
+        var configuration = ModoraConfiguration(navigation: .init(timing: .whenActive))
         configuration.navigation.retention = .retained(
-            maximumDepth: configuration.maximumHistoryCount
+            maximumDepth: configuration.navigation.maximumHistoryCount
         )
         return configuration
     }

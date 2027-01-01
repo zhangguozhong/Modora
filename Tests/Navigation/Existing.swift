@@ -226,7 +226,7 @@ func adapterStack(_ win: UIWindow, _ strict: Bool) async throws {
     )
     _ = try await m.openAndWait(NativeScreen(page: c, navigationPolicy: .standard))
     try check(
-        nav.viewControllers.count == 4 && m.navigation.pop(to: a, in: nav) != strict,
+        nav.viewControllers.count == 4 && m.navigation.shouldPop(to: a, in: nav) != strict,
         "multi-level permission"
     )
     if !strict {

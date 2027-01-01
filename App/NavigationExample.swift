@@ -30,8 +30,10 @@ struct NavigationExample: View {
     }
 
     private static func manager(for adapter: SwiftUINavigationAdapter<Entry>) -> ModoraManager {
-        var options = ModoraConfiguration(navigationTiming: .whenActive)
-        options.navigation.retention = .retained(maximumDepth: options.maximumHistoryCount)
+        var options = ModoraConfiguration(navigation: .init(timing: .whenActive))
+        options.navigation.retention = .retained(
+            maximumDepth: options.navigation.maximumHistoryCount
+        )
         let modora = ModoraManager(configuration: options, navigator: adapter.session)
         adapter.attach(modora)
         return modora

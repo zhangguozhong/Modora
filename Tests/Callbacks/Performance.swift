@@ -22,9 +22,12 @@ private enum Pages {
 struct Measure {
     @MainActor
     static func main() async throws {
+        var benchmarkConfiguration = ModoraConfiguration()
+        benchmarkConfiguration.diagnostics.isEnabled = false
+        benchmarkConfiguration.navigation.maximumHistoryCount = 0
         let manager = ModoraManager(
             types: [Pages.self],
-            configuration: ModoraConfiguration(maximumHistoryCount: 0, isLoggingEnabled: false)
+            configuration: benchmarkConfiguration
         )
         let iterations = CommandLine.arguments.dropFirst().first.flatMap(Int.init) ?? 1000
         precondition(iterations > 0)

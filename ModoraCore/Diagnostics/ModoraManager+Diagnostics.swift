@@ -8,14 +8,14 @@ extension ModoraManager {
     }
 
     package func appendLog(for item: ModuleDescriptor, message: @autoclosure () -> String) {
-        guard configuration.isLoggingEnabled else {
+        guard configuration.diagnostics.isEnabled else {
             return
         }
         logSequence += 1
         let line = "\(logSequence)  \(item.name)  \(message())"
-        if configuration.maximumLogCount > 0 {
+        if configuration.diagnostics.maximumLogCount > 0 {
             logs.insert(line, at: 0)
-            if logs.count > configuration.maximumLogCount {
+            if logs.count > configuration.diagnostics.maximumLogCount {
                 logs.removeLast()
             }
         }

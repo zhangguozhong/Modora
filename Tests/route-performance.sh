@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
-revision=${1:-0.5.0}
+# 默认比较最近的本地发布标签，避免使用还没有分组配置的早期探针接口。
+revision=${1:-$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' HEAD)}
 rounds=${2:-21}
 
 mkdir -p .work

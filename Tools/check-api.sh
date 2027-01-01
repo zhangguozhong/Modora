@@ -69,5 +69,5 @@ baseline=Documentation/PublicAPI.txt
 if [[ "${MODORA_WRITE_API:-0}" == 1 ]]; then
     python3 Tools/public-api.py "$tmp/new" "$PWD" "$baseline" --write
 else
-    python3 Tools/public-api.py "$tmp/new" "$PWD" "$baseline"
+    python3 Tools/public-api.py "$tmp/new" "$PWD" "$baseline" --exact
 fi

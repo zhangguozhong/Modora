@@ -85,7 +85,7 @@ private struct ReleaseBoundaryStress {
             ModoraManager(
                 types: [Resident.self, Unexpected.self],
                 services: services,
-                configuration: .init(isLoggingEnabled: false),
+                configuration: .init(diagnostics: .init(isEnabled: false)),
                 applicationContext: context
             )
         }

@@ -21,11 +21,9 @@
 
 `Modora` 包含前三项和 UI 适配层。DeepLink 和 Testing 需单独添加。
 
-2.7 新增[跨 Target 路由归属检查](Documentation/Guide.md#多-target-注入检查)，区分未知服务提供者与动态链接模板。现有 Swift API 保持不变。
+3.0 统一了分组配置、启动指标与注册校验入口，并明确 UIKit 同步策略。结果路由改用 `openForResult`。导航校验、变更通知及后台会话的迁移见[迁移到 3.0](Documentation/Guide.md#迁移到-30)。
 
 Modora 支持接入[已有 UIKit 和 SwiftUI 导航](Documentation/Guide.md#uikit)，每个窗口独立管理访问。异步 Hook、静默改栈和 SwiftUI 编辑状态的处理方式见[接入注意事项与最佳实践](Documentation/Guide.md#接入注意事项与最佳实践)。
-
-升级前请查看[迁移到 2.0](Documentation/Guide.md#迁移到-20)，了解预建对象绑定与异步属性的变化。
 
 ## 安装
 
@@ -34,7 +32,7 @@ Modora 支持接入[已有 UIKit 和 SwiftUI 导航](Documentation/Guide.md#uiki
 在 Xcode 中添加下方仓库并选择所需产品，或在 `Package.swift` 中声明依赖。
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.7.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.0.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraService", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -49,7 +47,7 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.7.0'
+  pod 'Modora', '3.0.0'
 end
 ```
 
@@ -58,7 +56,7 @@ end
 只需三项功能时，将上面的 Pod 声明换成
 
 ```ruby
-pod 'Modora', '2.7.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '3.0.0', :subspecs => %w[Module Router Service]
 ```
 
 ## 按需注入服务

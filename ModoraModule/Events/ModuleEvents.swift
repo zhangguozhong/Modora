@@ -27,11 +27,11 @@ extension ModoraManager {
         return dispatcher
     }
     var reclamationTimer: IdleReclamationTimer {
-        if let timer = moduleEngine.timer {
+        if let timer = moduleWindowState.timer {
             return timer
         }
         let timer = IdleReclamationTimer()
-        moduleEngine.timer = timer
+        moduleWindowState.timer = timer
         return timer
     }
 }

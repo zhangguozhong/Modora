@@ -30,7 +30,9 @@ struct RetentionProbe {
         let iterations = CommandLine.arguments.dropFirst().first.flatMap(Int.init) ?? 1000
         precondition(iterations > 0)
         for retain in [false, true] {
-            var configuration = ModoraConfiguration(isLoggingEnabled: false)
+            var configuration = ModoraConfiguration()
+            configuration.diagnostics.isEnabled = false
+
             if retain {
                 configuration.navigation.retention = .retained(maximumDepth: 1)
             }

@@ -92,7 +92,7 @@ func stack(_ w: UIWindow, _ automatic: Bool) async throws {
     await settle(180)
     for round in 0..<40 {
         try check(
-            m.attach(n, observingHostEvents: !automatic),
+            m.attach(n, synchronization: automatic ? .automatic : .hostEvents),
             "attach stack \(round) automatic=\(automatic)"
         )
         m.navigationAttachment?.animate = false
@@ -109,7 +109,7 @@ func stack(_ w: UIWindow, _ automatic: Bool) async throws {
             "covered page suspended"
         )
         n.setViewControllers([host, original!, n.topViewController!], animated: false)
-        if !automatic { m.navigation.changed(in: n) }
+        if !automatic { m.navigation.didChangeStack(in: n) }
         // 便捷模式在主循环休眠前采样，不能假定机器繁忙时 55 ms 内一定经过完整一轮。
         // 这里只读取账本，不能通过调用导航入口主动触发核对，否则会掩盖监听遗漏。
         guard let budget = m.navigationAttachment?.transitionBudget else {
@@ -128,7 +128,7 @@ func stack(_ w: UIWindow, _ automatic: Bool) async throws {
         try check(m.currentRouter?.task({}) == nil, "host cover revokes authority")
         n.popViewController(animated: false)
         n.popToRootViewController(animated: false)
-        if !automatic { m.navigation.changed(in: n) }
+        if !automatic { m.navigation.didChangeStack(in: n) }
         await settle(75)
         await m.waitUntilIdle()
         await m.detach()

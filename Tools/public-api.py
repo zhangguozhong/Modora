@@ -32,7 +32,9 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("root", type=Path)
 parser.add_argument("source", type=Path)
 parser.add_argument("baseline", type=Path)
-parser.add_argument("--write", action="store_true")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--write", action="store_true")
+mode.add_argument("--exact", action="store_true", help="冻结当前版本，同时拒绝未经审核的新增声明")
 parser.add_argument("--migration", type=Path)
 args = parser.parse_args()
 items = inventory(args.root, args.source)
@@ -41,12 +43,20 @@ if args.migration:
     if not args.write:
         parser.error("迁移仅用于生成上一版本的对照清单")
     rules = json.loads(args.migration.read_text())
+    # 与符号图的跨版本规则一致。存储属性不会显示显式可写访问器。
+    items = {re.sub(r" \{ get set \}$", "", line)
+             if line.split(" | ")[1] in rules.get(line.split(" | ")[0], {}).get("storedProperties", [])
+             else line for line in items}
     items = {line for line in items if line.split(" | ")[1] not in
              rules.get(line.split(" | ")[0], {}).get("removed", [])}
 if args.write:
     args.baseline.write_text("".join(line + "\n" for line in sorted(items)))
 else:
-    missing = set(args.baseline.read_text().splitlines()) - items
+    expected = set(args.baseline.read_text().splitlines())
+    missing = expected - items
     if missing:
         raise SystemExit("冻结清单中的 API 缺失或改变\n" + "\n".join(sorted(missing)))
+    # 跨版本允许兼容扩展，候选版本则要防止内部符号意外公开。
+    if args.exact and items - expected:
+        raise SystemExit("冻结清单之外的新增 API\n" + "\n".join(sorted(items - expected)))
 print(f"PASS public API inventory: {len(items)}")

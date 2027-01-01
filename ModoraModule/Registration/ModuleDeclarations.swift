@@ -44,7 +44,7 @@ public func modoraSubAppType<T: SubApplication>(
     launch: (any ApplicationLaunchRegistration.Type)?
 ) -> AnyClass {
     RegisteredModuleTypes.shared.remember(
-        ModuleEngine.descriptor(type, app: type, event: event, launch: launch)
+        ModuleInstaller.descriptor(type, app: type, event: event, launch: launch)
     )
     return type
 }
@@ -56,7 +56,7 @@ public func modoraBizType<T: BizModule>(
     launch: (any ApplicationLaunchRegistration.Type)?
 ) -> AnyClass {
     RegisteredModuleTypes.shared.remember(
-        ModuleEngine.descriptor(type, event: event, launch: launch)
+        ModuleInstaller.descriptor(type, event: event, launch: launch)
     )
     return type
 }

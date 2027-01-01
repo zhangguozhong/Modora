@@ -54,7 +54,7 @@ public struct DeepLinkResolver {
                 }
         }
     }
-    fileprivate let group = UUID()
+    let group = UUID()
     private let origins: Set<Origin>
     private let policy: DeepLinkPolicy
     // 固定路径直接查表。动态模板只扫描同段数的候选，初始化时拒绝所有交叉规则。
@@ -215,23 +215,6 @@ public struct DeepLinkResolver {
 
         }
         throw DeepLinkError.noMatch
-    }
-}
-
-public extension ModoraManager {
-    @discardableResult
-    func open(_ url: URL, using resolver: DeepLinkResolver) async throws -> UUID {
-        try Task.checkCancellation()
-        guard acceptsInput else { throw ModoraError.injectionEnded }
-        let request = NavigationRequest(
-            self,
-            route: try resolver.route(for: url),
-            sourceGroup: resolver.group
-        )
-        do { return try await request.value() } catch {
-            request.cancel()
-            throw error
-        }
     }
 }
 

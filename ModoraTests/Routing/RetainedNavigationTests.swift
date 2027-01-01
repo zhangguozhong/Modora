@@ -59,7 +59,7 @@ private enum Fixture {
     }
     static func pick(_ m: ModoraManager) async -> Task<Int, Error> {
         let old = m.presentationID
-        let t = Task { try await m.present(Pick()) }
+        let t = Task { try await m.openForResult(Pick()) }
         for _ in 0..<1000 {
             await Task.yield()
             await m.waitUntilIdle()

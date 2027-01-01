@@ -6,12 +6,12 @@ import ModoraCore
 final class WindowRoutingState {
     let checks = ReviewTaskBudget()
     let requirements = ReviewTaskBudget()
-    lazy var navigation = NavigationPool()
+    lazy var requestCoalescer = RouteRequestCoalescer()
 
     static func shared(in manager: ModoraManager) -> WindowRoutingState {
-        if let state = manager.sharedNavigation as? WindowRoutingState { return state }
+        if let state = manager.windowRoutingState as? WindowRoutingState { return state }
         let state = WindowRoutingState()
-        manager.sharedNavigation = state
+        manager.windowRoutingState = state
         return state
     }
 }

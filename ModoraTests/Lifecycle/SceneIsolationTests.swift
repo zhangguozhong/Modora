@@ -74,7 +74,7 @@ final class SceneIsolationTests: XCTestCase {
     ) -> ModoraManager {
         ModoraManager(
             types: [WindowApp.self],
-            configuration: .init(navigationTiming: timing),
+            configuration: .init(navigation: .init(timing: timing)),
             navigator: observer ?? WindowObserver()
         )
     }

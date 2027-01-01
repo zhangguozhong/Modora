@@ -20,6 +20,12 @@ def load(folder):
             symbols[key] = {field: symbol.get(field) for field in (
                 "accessLevel", "declarationFragments", "availability", "swiftGenerics", "swiftExtension"
             )}
+            # 同模块内把成员移动到原类型的无约束扩展，只改变声明位置。
+            # 使用原类型的精确身份匹配，跨模块扩展、where 条件和未知字段仍按完整签名比较。
+            ext = symbol.get("swiftExtension")
+            if ext and ext.get("extendedModule") == folder.name and set(ext) == {"extendedModule", "typeKind"}:
+                if ext["typeKind"] in ("swift.class", "swift.struct", "swift.enum"):
+                    symbols[key]["swiftExtension"] = None
             # 存储属性 private(set) 与计算属性在客户端都显示为只读 { get }。
             # Swift 会把后者的 get 单列为 keyword。只合并这一种等价尾缀，
             # 保留 set、async、throws 和类型标识等所有其它片段。
@@ -74,6 +80,12 @@ if __name__ == "__main__":
             for symbol in json.loads(graph.read_text())["symbols"]:
                 name = ".".join(symbol["pathComponents"])
                 key = symbol["identifier"]["precise"]
+                # 仅对审核过的可写计算属性转存储属性进行比较。只移除旧图明确的
+                # 同步 get/set 后缀，若新属性丢失 setter 或改变类型仍会报告差异。
+                if name in rules.get("storedProperties", []):
+                    parts = old[0][key]["declarationFragments"]
+                    if [part["spelling"] for part in parts[-5:]] == [" { ", "get", " ", "set", " }"]:
+                        del parts[-5:]
                 if name in rules.get("removed", []) or (
                     key in defaults and name in rules.get("removedDefaults", [])
                 ):

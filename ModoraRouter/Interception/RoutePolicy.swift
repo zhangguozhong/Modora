@@ -150,7 +150,7 @@ final class RoutePolicy: CommandReview {
             request.reject(RequestFailure.unavailable)
             return false
         }
-        guard request.depth < manager.configuration.maximumNavigationHops else {
+        guard request.depth < manager.configuration.navigation.maximumNavigationHops else {
             request.reject(RouteAccessError.limitExceeded)
             return false
         }

@@ -59,14 +59,14 @@ final class TransactionParticipantTests: XCTestCase {
         XCTAssertNil(operation.moduleParticipant)
         XCTAssertNil(operation.serviceParticipant)
         let first = try XCTUnwrap(
-            manager.buildInitializationPlan(for: manager.modules[0], transaction: operation)
+            manager.resolveModuleInstance(for: manager.modules[0], transaction: operation)
                 as? FirstBatch
         )
         XCTAssertTrue(operation.hasPendingInstances)
         try await operation.prepare(in: manager)
         XCTAssertFalse(operation.hasPendingInstances)
         let second = try XCTUnwrap(
-            manager.buildInitializationPlan(for: manager.modules[1], transaction: operation)
+            manager.resolveModuleInstance(for: manager.modules[1], transaction: operation)
                 as? SecondBatch
         )
         try await operation.prepare(in: manager)
@@ -100,11 +100,11 @@ final class TransactionParticipantTests: XCTestCase {
         defer {
             manager.currentOperation = nil
         }
-        _ = try manager.buildInitializationPlan(for: manager.modules[0], transaction: operation)
+        _ = try manager.resolveModuleInstance(for: manager.modules[0], transaction: operation)
         try await operation.prepare(in: manager)
         let item = manager.modules[1]
         let instance = try XCTUnwrap(
-            manager.buildInitializationPlan(for: item, transaction: operation) as? FirstBatch
+            manager.resolveModuleInstance(for: item, transaction: operation) as? FirstBatch
         )
         instance.onPrepare = { [weak operation] in
             operation?.cancelIfAffected(by: item.id, policy: .safe, graph: DependencyGraph())
@@ -136,7 +136,7 @@ final class TransactionParticipantTests: XCTestCase {
         let probe = ServiceProbe()
         operation.serviceParticipant = probe
         let instance = try XCTUnwrap(
-            manager.buildInitializationPlan(for: manager.modules[0], transaction: operation)
+            manager.resolveModuleInstance(for: manager.modules[0], transaction: operation)
                 as? FirstBatch
         )
         instance.onDestroy = {

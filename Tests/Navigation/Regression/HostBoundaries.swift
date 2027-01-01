@@ -41,7 +41,7 @@ func visitModels(_ window: UIWindow) async throws {
         }
     )
     var config = ModoraConfiguration()
-    config.navigation.retention = .retained(maximumDepth: config.maximumHistoryCount)
+    config.navigation.retention = .retained(maximumDepth: config.navigation.maximumHistoryCount)
     let m = ModoraManager(
         types: [Pages.self, VisitDraft.self],
         configuration: config,
@@ -102,7 +102,7 @@ func hostSignals(_ window: UIWindow) async throws {
         await settle(200)
         let m = await makeManager(NavigationSession())
         nav.modora = m
-        guard m.attach(nav, observingHostEvents: true) else { throw CancellationError() }
+        guard m.attach(nav, synchronization: .hostEvents) else { throw CancellationError() }
         m.navigationAttachment?.animate = false
         var releases = 0
         _ = try await m.openAndWait(Visit(release: { releases += 1 }))
@@ -143,7 +143,8 @@ func hostSignals(_ window: UIWindow) async throws {
         guard let old = nav.topViewController else { throw CancellationError() }
         await m.detach()
         check(
-            !m.navigation.push(old, in: nav) && m.navigation.push(UIViewController(), in: nav),
+            !m.navigation.shouldPush(old, in: nav)
+                && m.navigation.shouldPush(UIViewController(), in: nav),
             "detached gate rejects retired instance only"
         )
     }

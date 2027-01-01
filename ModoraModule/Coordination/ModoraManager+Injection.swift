@@ -5,7 +5,7 @@ import Foundation
 extension ModoraManager {
     // 先沿实际服务请求递归解析依赖。必须先检查当前路径，再复用待发布的实例，
     // 否则循环依赖可能被误判为共享依赖。退出注入时立即使解析器失效。
-    package func buildInitializationPlan(
+    package func resolveModuleInstance(
         for item: ModuleDescriptor,
         transaction: OperationTransaction
     ) throws -> any ApplicationModule {

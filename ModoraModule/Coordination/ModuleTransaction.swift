@@ -120,7 +120,6 @@ final class ModuleTransaction: ModuleTransactionParticipant {
             totalDuration: Double(end - start) / 1e9
         )
         manager.startupMetrics[entry.id] = metrics
-        manager.startupDurations[entry.id] = metrics.totalDuration
         try transaction.validate(in: manager)
     }
 
@@ -154,7 +153,6 @@ final class ModuleTransaction: ModuleTransactionParticipant {
         manager.releaseBatch(manager.dependencies.graph.releaseOrder(created))
         for entry in created {
             manager.startupMetrics[entry.id] = priorMetrics[entry.id]
-            manager.startupDurations[entry.id] = priorMetrics[entry.id]?.totalDuration
         }
     }
 }

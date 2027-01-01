@@ -45,6 +45,32 @@ import ModoraService
 @MainActor final class EmptyHook: ServiceInjectable {}
 SWIFT
 
+# 逐项拒绝旧接口，不能让前一个诊断掩盖其余迁移遗漏。
+for field in maximumNavigationHops maximumHistoryCount navigationTiming isLoggingEnabled maximumLogCount eventTimeout entryValidationTimeout; do
+    reject_client "no member '$field'" <<SWIFT
+import ModoraCore
+func retired(_ config: ModoraConfiguration) { _ = config.$field }
+SWIFT
+done
+reject_client "no member 'startupDurations'" <<'SWIFT'
+import ModoraModule
+@MainActor func retired(_ manager: ModoraManager) { _ = manager.startupDurations }
+SWIFT
+reject_client "no member 'present'" <<'SWIFT'
+import ModoraCore
+import ModoraRouter
+@MainActor func retired<R: ResultRoute>(_ manager: ModoraManager, _ route: R) async throws {
+    _ = try await manager.present(route)
+}
+SWIFT
+reject_client "no member 'validate'" <<'SWIFT'
+import ModoraCore
+@MainActor func retired(_ manager: ModoraManager) { _ = manager.validate() }
+SWIFT
+reject_client "cannot find type 'ValidationReport'" <<'SWIFT'
+import ModoraCore
+typealias Retired = ValidationReport
+SWIFT
 modes=(5)
 if (( ${v%%.*} >= 6 )); then modes+=(6); fi
 for mode in "${modes[@]}"; do

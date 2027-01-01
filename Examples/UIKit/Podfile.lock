@@ -1,28 +1,28 @@
 PODS:
-  - Modora/Module (2.7.0):
-    - ModoraModule (= 2.7.0)
-  - Modora/Router (2.7.0):
-    - ModoraRouter (= 2.7.0)
-  - Modora/Service (2.7.0):
-    - ModoraService (= 2.7.0)
-  - Modora/UIKit (2.7.0):
+  - Modora/Module (3.0.0):
+    - ModoraModule (= 3.0.0)
+  - Modora/Router (3.0.0):
+    - ModoraRouter (= 3.0.0)
+  - Modora/Service (3.0.0):
+    - ModoraService (= 3.0.0)
+  - Modora/UIKit (3.0.0):
     - Modora/Module
     - Modora/Router
     - Modora/Service
-    - ModoraPresentation (= 2.7.0)
-  - ModoraCore (2.7.0):
-    - ModoraRegistry (= 2.7.0)
-  - ModoraModule (2.7.0):
-    - ModoraCore (= 2.7.0)
-    - ModoraPresentation (= 2.7.0)
-  - ModoraPresentation (2.7.0):
-    - ModoraCore (= 2.7.0)
-  - ModoraRegistry (2.7.0)
-  - ModoraRouter (2.7.0):
-    - ModoraCore (= 2.7.0)
-    - ModoraPresentation (= 2.7.0)
-  - ModoraService (2.7.0):
-    - ModoraCore (= 2.7.0)
+    - ModoraPresentation (= 3.0.0)
+  - ModoraCore (3.0.0):
+    - ModoraRegistry (= 3.0.0)
+  - ModoraModule (3.0.0):
+    - ModoraCore (= 3.0.0)
+    - ModoraPresentation (= 3.0.0)
+  - ModoraPresentation (3.0.0):
+    - ModoraCore (= 3.0.0)
+  - ModoraRegistry (3.0.0)
+  - ModoraRouter (3.0.0):
+    - ModoraCore (= 3.0.0)
+    - ModoraPresentation (= 3.0.0)
+  - ModoraService (3.0.0):
+    - ModoraCore (= 3.0.0)
 
 DEPENDENCIES:
   - Modora/UIKit (from `../..`)
@@ -50,13 +50,13 @@ EXTERNAL SOURCES:
     :path: "../.."
 
 SPEC CHECKSUMS:
-  Modora: 4d67f0f420eb0bf4c63fbab16fe41135f906b0ce
-  ModoraCore: ca1d1cfe628fdc4e5f08860c08c594e752a5f7c0
-  ModoraModule: 71b8c5b568d75b76ab9820ff31d19290b4b07d4e
-  ModoraPresentation: b37292a0c048ff640f40135002ec74e5f87b4803
-  ModoraRegistry: c4f6ebce5d4196ce0bf73ad7731948dc2bdff627
-  ModoraRouter: 4208b3f3cb63fc236d614b4174978320bf9679c5
-  ModoraService: 20bfa2789e2e0396ab88307abbd42c7f08f28db0
+  Modora: 44bfdd436971eb39d456fe13defc85ff2210bea5
+  ModoraCore: 35d0e374649fe6aac08f81aebe9d33aa2ac3195a
+  ModoraModule: a18afee135a4a5b631d35d804cea85b8d8b991f6
+  ModoraPresentation: 04992bc03eab0a83c0b664d2a7593b648473c0c7
+  ModoraRegistry: a3d2c6e0c555cd736e8523b43069f6656b94e6b1
+  ModoraRouter: 71aaced78691a1144f869667982c0790995a932b
+  ModoraService: ad38f1555ca07c5605f52c7a8692bed1634cfee7
 
 PODFILE CHECKSUM: 4b000e6f600fdc392fcbd40164a8649345f41349
 

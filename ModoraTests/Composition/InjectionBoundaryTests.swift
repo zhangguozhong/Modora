@@ -349,3 +349,57 @@ final class InjectionBoundaryTests: XCTestCase {
         XCTAssertEqual(pending, 0)
     }
 }
+
+/// 服务最后一个引用由属性包装器持有。失效时析构回读必须得到明确的失效错误，不能发生独占访问冲突。
+private final class ReentrantTransient {
+    var onRelease: (@MainActor @Sendable () -> Void)?
+    deinit {
+        MainActor.assumeIsolated { onRelease?() }
+    }
+}
+
+@MainActor
+private final class ReentrantOwner {
+    @Injected
+    var required: ReentrantTransient
+    @OptionalInjected
+    var optional: ReentrantTransient?
+    var ended = 0
+
+    func verifyRelease() throws {
+        required.onRelease = { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try self.$required.value()
+                XCTFail("必选属性未撤权")
+            } catch ModoraError.injectionEnded { self.ended += 1 } catch { XCTFail("必选属性返回错误类型不符") }
+        }
+        try XCTUnwrap(optional).onRelease = { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try self.$optional.value()
+                XCTFail("可选属性未撤权")
+            } catch ModoraError.injectionEnded { self.ended += 1 } catch { XCTFail("可选属性返回错误类型不符") }
+        }
+    }
+}
+
+extension InjectionBoundaryTests {
+    @MainActor
+    func testTransientDeinitCanReadInvalidatedWrappers() async throws {
+        let manager = ModoraManager(
+            types: [],
+            services: [
+                ServiceFactory(ReentrantTransient.self, scope: .transient) { _ in
+                    ReentrantTransient()
+                }
+            ]
+        )
+        let owner = try await manager.make { ReentrantOwner() }
+        try owner.value.verifyRelease()
+        manager.resetSession()
+        await manager.waitForCleanup()
+        XCTAssertFalse(owner.isValid)
+        XCTAssertEqual(owner.value.ended, 2)
+    }
+}

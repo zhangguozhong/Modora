@@ -2,6 +2,7 @@
 
 [README](../README.en.md) · [简体中文](Guide.md)
 
+- [Migrating to 3.0](#migrating-to-30)
 - [Migrating to 2.0](#migrating-to-20)
 - [Installation](#installation)
 - [Standalone services and composition](#standalone-services-and-composition)
@@ -13,6 +14,50 @@
 - [Integrating existing navigation](#integrating-existing-navigation)
 - [Running the demos](#running-the-demos)
 - [Timeouts and diagnostics](#timeouts-and-diagnostics)
+
+## Migrating to 3.0
+
+The SwiftPM products, Pod names and imports are unchanged. Update initializer labels, property access and key paths. In 2.7 you can already create a default configuration and assign the grouped properties. In 3.0 you can also pass the groups directly.
+
+| 2.7 | 3.0 |
+|---|---|
+| `maximumHistoryCount` | `navigation.maximumHistoryCount` |
+| `maximumNavigationHops` | `navigation.maximumNavigationHops` |
+| `navigationTiming` | `navigation.timing` |
+| `isLoggingEnabled` | `diagnostics.isEnabled` |
+| `maximumLogCount` | `diagnostics.maximumLogCount` |
+| `eventTimeout` | `timeout.systemEvent` |
+| `entryValidationTimeout` | `timeout.entryValidation` |
+| `modora.startupDurations[id]` | `modora.startupMetrics[id]?.totalDuration` |
+| `modora.validate().isValid` | `modora.configurationIssues.isEmpty` |
+| `modora.validate().issues` | `modora.configurationIssues` |
+| `ValidationReport` | `[ModoraError]` |
+| `modora.attach(nav, observingHostEvents: true)` | `modora.attach(nav, synchronization: .hostEvents)` |
+| `modora.attach(nav, observingHostEvents: false)` | `modora.attach(nav)` |
+| `try await modora.present(route)` | `try await modora.openForResult(route)` |
+| `gate.push(page, in: nav)` | `gate.shouldPush(page, in: nav)` |
+| `gate.pop(in: nav)` | `gate.shouldPop(in: nav)` |
+| `gate.pop(to: page, in: nav)` | `gate.shouldPop(to: page, in: nav)` |
+| `gate.changed(in: nav)` | `gate.didChangeStack(in: nav)` |
+| `adapter.backgroundSession(id, completion: done)` | `adapter.beginBackgroundSession(id, completion: done)` |
+
+Only rename calls on Modora types. Leave UIKit’s `present(_:animated:completion:)` unchanged. Use `openForResult` for a single business result and `openAndWait` for a presentation token. Keep `ApplicationEntry`, `ModuleRoute`, `ModuleDestination` and `ModuleRouter` as written.
+
+With `let gate = modora.navigation`, check the actual destination immediately before changing the stack. A positive decision does not perform the operation. Report the change afterwards, including stack replacements in host event mode.
+
+You can ignore the batch UUID. For overlapping sessions with the same identifier, pass it to `finishBackgroundSession(_:batch:)`. To adapt a stored method reference returning `Void`, use a closure such as `{ id, done in _ = adapter.beginBackgroundSession(id, completion: done) }`.
+
+```swift
+let configuration = ModoraConfiguration(
+    navigation: .init(maximumHistoryCount: 50, timing: .whenActive),
+    diagnostics: .init(isEnabled: false),
+    timeout: .init(entryValidation: 5, systemEvent: 15)
+)
+```
+
+- Defaults are unchanged. A nil entry validation timeout means unlimited time. Zero rejects immediately. Disabling ordinary logs keeps error diagnostics active.
+- Use `modora.startupMetrics.mapValues(\.totalDuration)` only for bulk export. Capture `configurationIssues` once if you want a snapshot. `validateOrThrow()` throws the first known registration error. Service graph validation remains separate.
+- For a dynamic flag use `synchronization: flag ? .hostEvents : .automatic`. In host mode keep calling `modora.navigation.didChangeStack(in: nav)` after mutations. Check the return value. A UIKit adapter is bound to a single session. Switch stacks with the manager and specify the desired policy when returning to a stack.
 
 ## Migrating to 2.0
 
@@ -46,13 +91,13 @@ Manual binding blocks reads during asynchronous preparation and revokes access i
 
 ## Installation
 
-The examples use Modora 2.7.0. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 3.0.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `2.7.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `3.0.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -61,7 +106,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.7.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.0.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -78,25 +123,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.7.0'
+  pod 'Modora', '3.0.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '2.7.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '3.0.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '2.7.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '2.7.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 2.7.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '3.0.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '3.0.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 3.0.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '2.7.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '3.0.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '2.7.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '3.0.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.
@@ -215,7 +260,7 @@ final class ProfileStore {
 4. Application factories shared within an `ApplicationContext` must use consistent transitive dependencies. Reuse manual factory values. Give windows separate `ApplicationContext` instances when their configurations differ. Inconsistent lookups throw `incompatibleServiceConfiguration`. Handle this new case in exhaustive switches over `ModoraError`.
 5. `service` reads committed standalone cache entries on the window queue. Waiting for services or routes on the same window during preparation or creating a cross-window wait cycle triggers `serviceInitializing`. Once preparation finishes, child tasks that inherited the context can access a valid window. The host owns cancellation and origin tracking for detached work.
 6. Standalone actions taking only a request and requiring no services skip screen allocation while retaining access and cancellation checks. Only direct action lookups consume prefetched values. Calling `destroyInstance` on a visible standalone route exits the screen and clears history. Separately resolved components retain their own scopes. Call `unload` to disable registration.
-7. `startupDurations` reports seconds from preparation through the end of the creation event. Look up the same module ID in `startupMetrics` for preparation, creation, lifecycle synchronization and total durations. These exclude screen rendering.
+7. `startupMetrics[id]?.totalDuration` reports seconds from preparation through the end of the creation event. Look up the same module ID in `startupMetrics` for preparation, creation, lifecycle synchronization and total durations. These exclude screen rendering.
 
 ### Sub-application entry validation
 
@@ -246,7 +291,7 @@ The example represents sign-in state with a Boolean. In a real project, read it 
 - Validation runs on first presentation, entry from another sub-application and back navigation. It skips page changes within the same sub-application, prewarming, standalone routes, `resolve` and `perform`. Throw to reject entry and preserve the current page and history. Modora preserves `ModoraError` and reports other business errors and timeouts as `navigationRejected`.
 - Switching from A to B calls A.`subAppWillExit()` → B.`subAppWillEnter()` → A.`subAppDidExit()` → publish B → B.`subAppDidEnter()`. These callbacks describe logical presentation. Release exclusive resources in the old application's `willExit` and activate them in the new application's `didEnter`.
 - If you previously unloaded an application in `subAppWillEnter()` to prevent entry, move the check to `validateEntry()` and throw. Navigation and unload requests from committed callbacks are queued. Sign-out and window disconnection immediately invalidate further presentation. Delivered callbacks cannot be undone.
-- Set `ModoraConfiguration.entryValidationTimeout` in seconds per window. The default `nil` sets no deadline. Nonpositive or nonfinite values reject immediately. A timeout, disconnection or external unload of an affected dependency revokes write access and requests cancellation. Once business code yields the main actor, the queue can proceed without waiting for that task to return.
+- Set `ModoraConfiguration.timeout.entryValidation` in seconds per window. The default `nil` sets no deadline. Nonpositive or nonfinite values reject immediately. A timeout, disconnection or external unload of an affected dependency revokes write access and requests cancellation. Once business code yields the main actor, the queue can proceed without waiting for that task to return.
 - `await modora.waitUntilIdle()` waits for the queue to drain. From the host, use `await modora.waitForCleanup()` to wait for physical cleanup. Resources stay alive until the task exits. Reentering the same cached instance can report `.busy`. Honor cancellation and avoid waiting for this window’s services, routes or cleanup during validation. Your code must manage synchronous blocking, tasks that never return, `Task.detached` and external side effects.
 - The optional `modora.onEntryValidationFailure` receives the module descriptor and `.timedOut`, `.busy`, `.cancelled` or `.rejected(underlying:)` after logical rollback. Cancellation here means that the validator threw `CancellationError`. Invalidated transactions do not report errors to a new session. The existing error channel remains compatible. Avoid logging raw business errors in production.
 
@@ -282,7 +327,7 @@ final class OrderViewModel {
 
 ### Session changes, cancellation and migration
 
-| Scenario | Behavior and guidance for 2.7.0 |
+| Scenario | Behavior and guidance for 3.0.0 |
 | --- | --- |
 | Account switch | `resetSession()` immediately hides the previous session cache from new models. Cleanup follows in queue order. Optional reads can return nil during this interval. If the next operation needs the new service, wait for `await modora.waitUntilIdle()` in the host before reading from the new model. |
 | Cancellation | Cleanup in a cancelled task can still synchronously read committed entries from a valid source. Creating a service or loading asynchronously requires an active task. Use optional properties or throwing projections across cancellation and sign-out boundaries. |
@@ -585,14 +630,14 @@ let token = try await request.value()
 
 - `submit` queues immediately. Use `request.cancel()` to cancel uncommitted work. All readers share one request and cancelling a waiter cancels the request. Alternatively call `try await modora.openAndWait(route)`. The token confirms logical presentation and delivery to an installed navigator. It does not wait for animation. Call `modora.presentationDidDismiss(token)` after a native dismissal completes. Skip cancelled gestures. Stale tokens are ignored.
 - New budgets and capacity default to `nil`. `queueWait` measures queue time, `navigationDeferral` limits activation waits and `total` runs from submission through the transaction. The earliest deadline wins. Capacity never blocks lifecycle, system completions or cleanup. Synchronous blocking work cannot be preempted. Observe `onRequestEvent` for request IDs and queue, construction, preparation and rollback durations. Service work may overlap those phases.
-- `validate()` and `validateOrThrow()` inspect known catalog issues without creating business objects. Dynamic factories and conditional dependencies are still checked at resolution.
+- `configurationIssues` and `validateOrThrow()` inspect known catalog issues without creating business objects. Dynamic factories and conditional dependencies are still checked at resolution.
 
 ```swift
 struct PickAddress: ResultRoute {
     typealias Result = Address
 }
 
-let address = try await modora.present(PickAddress())
+let address = try await modora.openForResult(PickAddress())
 ```
 
 Register `PickAddress` as a page. The destination uses its own `router.finish(PickAddress.self, returning: selectedAddress)` or `router.cancelResult()`. The host decides how to return. The one-shot result waits outside the navigation transaction. Replacement, unload, reset and disconnection cancel outstanding results. The request budget does not limit user interaction time.
@@ -661,7 +706,7 @@ router.emit(TrackOrder.self, value: .paid(orderID))
 - Use ordinary synchronous closures returning Void with zero or one argument. Group related values in a struct. Export the contract, members and explicit public initializers across modules.
 - Delivery starts after successful navigation settlement. Construction, interception, rollback, stale windows, recursive emission and absent handlers return false without buffering. Delivery does not wait for a UI animation to finish.
 - Keeping the request is optional. Before delivery, `request.cancel()` cancels the pending request where possible. After success it unsubscribes without dismissing the page or changing the receipt. Replacement, unload, reset and disconnection end delivery. Back navigation creates a fresh page without the old subscription.
-- Subscribed requests bypass coalescing and reject redirects. Suspend and resume the original request for login. Use `present` for one result. Actions and independently resolved components have no page subscription. Keep closures out of route fields because history retains the request. Capture owners weakly and manage any tasks started by a handler.
+- Subscribed requests bypass coalescing and reject redirects. Suspend and resume the original request for login. Use `openForResult` for one result. Actions and independently resolved components have no page subscription. Keep closures out of route fields because history retains the request. Capture owners weakly and manage any tasks started by a handler.
 - Each SwiftUI preview can retain a separate test manager at its root. Pass it into the preview view and create window-bound models inside `withServiceScope`. A manual configuration uses `ModoraManager(types: [], services: [...])` without registration attributes. The build still includes the macro plugin.
 
 ```swift
@@ -745,7 +790,7 @@ modora.setRouteInterceptors([access]) { ticket in
 ```
 
 - Checks run before transactions and release the window queue while waiting. Return a decision without submitting nested navigation. Existing synchronous checks still run. `canOpen` only reports reachability.
-- Normal pages support `.redirect(route)` and suspension. Redirects restart checks and reject repeated types and excessive hops. External redirects require explicit approval at each hop via `RouteReviewOptions.permitsExternalRedirect`. `present` can suspend but cannot redirect. Back, sub-application home, `resolve` and `perform` accept allow or reject only.
+- Normal pages support `.redirect(route)` and suspension. Redirects restart checks and reject repeated types and excessive hops. External redirects require explicit approval at each hop via `RouteReviewOptions.permitsExternalRedirect`. `openForResult` can suspend but cannot redirect. Back, sub-application home, `resolve` and `perform` accept allow or reject only.
 - By default, the latest suspended request wins for the same window, source page, resolver and requirement. Tickets are single-use. Resume restarts all checks. Reset, disconnection, affected module unload and policy replacement revoke pending checks. Configurable defaults are 15 seconds for review and 120 seconds for suspension. The original total deadline still applies. Business tasks must cooperate with cancellation.
 - `waitUntilIdle()` waits for active checks and skips suspensions. Await the request for its final outcome. `RouteReviewOptions.observe` emits parameter-free events. Tests can use `ModoraTesting.EventRecorder<RouteReviewEvent>`.
 - Opt into `CoalescingRoute` to share pending internal page navigation within one window and session before execution. Include all presentation and authorization fields in `coalescingKey`. Cancelling one subscriber leaves the others intact. External URLs, page routers, interactions and actions never coalesce.
@@ -986,7 +1031,7 @@ Plain Swift clients can stay unconnected. Hosts that require an active window ca
 
 ```swift
 let modora = ModoraManager(
-    configuration: .init(navigationTiming: .whenActive)
+    configuration: .init(navigation: .init(timing: .whenActive))
 )
 ```
 
@@ -1091,16 +1136,16 @@ let snapshot = modora.diagnosticSnapshot()
 A login hook can resume after logout or a window switch. A delayed pop may now remove a different screen. Prefer a route interceptor for asynchronous authorization. If a hook must stay, capture the initiating visit and window, check that both are still current when it resumes, then run the gate immediately before the native call. Drop stale work. A gate cannot infer which screen a delayed pop originally meant to remove.
 
 ```swift
-guard modora.navigation.push(page, in: navigationController) else { return }
+guard modora.navigation.shouldPush(page, in: navigationController) else { return }
 navigationController.pushViewController(page, animated: true)
-modora.navigation.changed(in: navigationController)
+modora.navigation.didChangeStack(in: navigationController)
 ```
 
-For a pop, use `pop(in:)` or `pop(to:in:)` with the actual target. Use `modora.goBack()` for a return requiring review. A hook that calls the original implementation directly may bypass the gate. Reconciliation can revoke access and release resources, but cannot undo a network request, an analytics event or content already shown.
+For a pop, use `shouldPop(in:)` or `shouldPop(to:in:)` with the actual target. Use `modora.goBack()` for a return requiring review. A hook that calls the original implementation directly may bypass the gate. Reconciliation can revoke access and release resources, but cannot undo a network request, an analytics event or content already shown.
 
 ### Notify the host after silent stack changes
 
-Removing a middle screen with `setViewControllers` can leave the top screen unchanged. Without a signal, the removed visit may keep its model, services and callbacks alive. Attach once with `modora.attach(navigationController, observingHostEvents: true)` and call `modora.navigation.changed(in: navigationController)` at the central mutation point after each actual change, including array replacement. Report changes on the affected stack only. Individual screens need no synchronization code.
+Removing a middle screen with `setViewControllers` can leave the top screen unchanged. Without a signal, the removed visit may keep its model, services and callbacks alive. Attach once with `modora.attach(navigationController, synchronization: .hostEvents)` and call `modora.navigation.didChangeStack(in: navigationController)` at the central mutation point after each actual change, including array replacement. Report changes on the affected stack only. Individual screens need no synchronization code.
 
 The one-line `attach` mode checks the stack when the main run loop is about to sleep. Foreground entry, activation and memory warnings provide further opportunities to check. If no event occurs and the loop stays asleep, cleanup can be delayed. For account changes or payment completion, send the host event explicitly. Call `await modora.detach()` when permanently removing all stacks owned by the manager.
 
@@ -1116,11 +1161,11 @@ Create a manager per window. The default `.rebuild` policy keeps return requests
 
 ```swift
 var configuration = ModoraConfiguration()
-configuration.navigation.retention = .retained(maximumDepth: configuration.maximumHistoryCount)
+configuration.navigation.retention = .retained(maximumDepth: configuration.navigation.maximumHistoryCount)
 let modora = ModoraManager(configuration: configuration)
 ```
 
-- Keep using `open`, `present` and `goBack()`. Save a `presentationID` for an exact `popTo(id)`, call `popToRoot()` for the oldest valid entry or `replace(route)` for the top alone. Only the final return target is reviewed. Construction or authorization failures preserve the original stack. A push at capacity fails to avoid silently dropping pending results.
+- Keep using `open`, `openForResult` and `goBack()`. Save a `presentationID` for an exact `popTo(id)`, call `popToRoot()` for the oldest valid entry or `replace(route)` for the top alone. Only the final return target is reviewed. Construction or authorization failures preserve the original stack. A push at capacity fails to avoid silently dropping pending results.
 - Retention applies within one owner. Covered callbacks pause and results stay pending until restoration. Crossing owners falls back to lightweight history. Replacement, removal, reset and disconnection end the affected interactions. Avoid strong reference cycles in closures.
 - Start `router.task { … }` at the user action to bind work to this activation. Leaving cancels the task and prevents stale submissions after restoration. Ordinary tasks created inside framework-bound callbacks can inherit their origin. External tasks, third-party callbacks and `Task.detached` cannot recover their original activation automatically. Network and database operations still need cooperative cancellation.
 - Existing projects can use the adapters below. Supply a safe public host page. Store edit state in a model because local `@State` may be rebuilt when protected views are detached.
@@ -1136,14 +1181,14 @@ Prefer host events. Attach again when selecting another tab. The adapter keeps t
 
 ```swift
 let modora = ModoraManager()
-let attached = modora.attach(navigationController, observingHostEvents: true)
+let attached = modora.attach(navigationController, synchronization: .hostEvents)
 ```
 
-In the existing delegate or coordinator, call `modora.navigation.changed(in: navigationController)` after a stack change, including silent replacements. Ordinary screens still use `modora.open(route)`. For guarded pop operations, check `modora.navigation.pop(in: navigationController)` or `pop(to:in:)` before changing the stack. On denial, use `modora.goBack()` or `popTo` for review. The framework cannot veto a change that has already occurred.
+In the existing delegate or coordinator, call `modora.navigation.didChangeStack(in: navigationController)` after a stack change, including silent replacements. Ordinary screens still use `modora.open(route)`. For guarded pop operations, check `modora.navigation.shouldPop(in: navigationController)` or `shouldPop(to:in:)` before changing the stack. On denial, use `modora.goBack()` or `popTo` for review. The framework cannot veto a change that has already occurred.
 
 Alternatively, `modora.attach(navigationController)` compares stack identities before the main run loop sleeps while managed pages are present. It does not replace methods or schedule a recurring timer. If there is no event or wakeup, cleanup waits for the next effective check. Third-party delayed operations remain the host’s responsibility. Use `await modora.detach()` when removing all stacks for this window.
 
-For an asynchronous push, check `modora.navigation.push(page, in: navigationController)` at the actual write. After changing the stack, call `changed(in:)` at the host boundary. This protects the current stack and rejects a known revoked candidate even after detach. It cannot infer the original intent of a delayed pop or undo third-party side effects. Foreground, activation and memory warnings trigger coalesced checks. These checks do not replace preflight review. A scene disconnect only closes its own bindings.
+For an asynchronous push, check `modora.navigation.shouldPush(page, in: navigationController)` at the actual write. After changing the stack, call `didChangeStack(in:)` at the host boundary. This protects the current stack and rejects a known revoked candidate even after detach. It cannot infer the original intent of a delayed pop or undo third-party side effects. Foreground, activation and memory warnings trigger coalesced checks. These checks do not replace preflight review. A scene disconnect only closes its own bindings.
 
 #### SwiftUI
 

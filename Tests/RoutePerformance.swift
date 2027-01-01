@@ -119,7 +119,10 @@ struct Performance {
 
     @MainActor
     static func main() async {
-        let config = ModoraConfiguration(maximumHistoryCount: 0, isLoggingEnabled: false)
+        var config = ModoraConfiguration()
+        config.diagnostics.isEnabled = false
+        config.navigation.maximumHistoryCount = 0
+
         func now() -> UInt64 {
             DispatchTime.now().uptimeNanoseconds
         }

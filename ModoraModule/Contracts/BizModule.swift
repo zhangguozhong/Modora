@@ -6,6 +6,6 @@ public protocol BizModule: ApplicationModule, ModoraRegistrationSource {}
 public extension BizModule {
     @MainActor
     static var modoraRegistration: ModoraRegistration {
-        ModoraRegistration(ModuleEngine.descriptor(Self.self))
+        ModoraRegistration(ModuleInstaller.descriptor(Self.self))
     }
 }

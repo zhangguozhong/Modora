@@ -26,3 +26,10 @@ extension ModoraManager {
         appendLog(for: item, message: "已启用")
     }
 }
+
+public extension ModoraManager {
+    /// 只检查注册目录中已知的配置错误，不主动创建服务或执行业务工厂。
+    func validateOrThrow() throws {
+        if let first = configurationIssues.first { throw first }
+    }
+}

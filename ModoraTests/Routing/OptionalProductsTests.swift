@@ -88,7 +88,7 @@ final class OptionalProductsTests: XCTestCase {
             $0.override(ServiceFactory(Original.self, scope: .session, make: { mock }))
         }
         let other = ModoraManager.testing(types: [Original.self])
-        XCTAssertTrue(manager.validate().isValid)
+        XCTAssertTrue(manager.configurationIssues.isEmpty)
         let one = try await manager.service(Original.self)
         let two = try await other.service(Original.self)
         XCTAssertTrue(one === mock)

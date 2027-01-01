@@ -43,12 +43,14 @@ struct ScalePerformance {
         let factories = probes.prefix(services).map {
             $0.factory
         }
+        var benchmarkConfiguration = ModoraConfiguration()
+        benchmarkConfiguration.diagnostics.isEnabled = false
         let m = ModoraManager(
             types: units.map {
                 $0 as Any.Type
             } + [Ops.self],
             services: factories,
-            configuration: .init(isLoggingEnabled: false)
+            configuration: benchmarkConfiguration
         )
         let scene = SceneContext()
         m.connect(scene)

@@ -127,10 +127,10 @@ extension ModoraManager: PresentationOperations {
         let replacing = scheduler.running?.replaceTop == true
         let same = presentation?.id == item.id
         let shouldRetain =
-            !replacing && retainDepth > 0 && same && navigation == .push
+            !replacing && retentionDepth > 0 && same && navigation == .push
             && (route != nil || presentation?.route != nil)
         if replacing && !same && !retainedEntries.isEmpty { throw RequestFailure.unavailable }
-        if shouldRetain && retainedEntries.count >= retainDepth { throw RequestFailure.capacity }
+        if shouldRetain && retainedEntries.count >= retentionDepth { throw RequestFailure.capacity }
         // SwiftUI 与 UIKit 使用同一次访问的目标身份。跨入口的轻量历史也按同一规则计算。
         let candidatePolicy = SceneOrigin.$reviewing.withValue(true) {
             navigationPolicy(for: item, route: route, target: scheduler.running?.destinationID)
@@ -277,7 +277,7 @@ extension ModoraManager: PresentationOperations {
                 prior: prior,
                 route: route,
                 entering: entering,
-                limit: configuration.maximumHistoryCount,
+                limit: configuration.navigation.maximumHistoryCount,
                 retained: retained,
                 target: scheduler.running?.destinationID
             )

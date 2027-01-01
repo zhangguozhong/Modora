@@ -196,12 +196,10 @@ final class OperationIsolationTests: XCTestCase {
         m.start(Dependent.self)
         await m.waitUntilIdle()
         XCTAssertEqual(Dependency.events, ["create", "sync", "prepare"])
-        let measured = try XCTUnwrap(m.startupDurations[ObjectIdentifier(Dependency.self)])
         let metrics = try XCTUnwrap(m.startupMetrics[ObjectIdentifier(Dependency.self)])
-        XCTAssertEqual(measured, metrics.totalDuration)
         XCTAssertGreaterThanOrEqual(metrics.creationDuration, Dependency.callbackDuration)
         XCTAssertEqual(
-            measured,
+            metrics.totalDuration,
             metrics.preparationDuration + metrics.creationDuration + metrics.lifecycleDuration,
             accuracy: 1e-9
         )

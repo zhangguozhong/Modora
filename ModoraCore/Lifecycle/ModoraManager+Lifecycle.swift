@@ -166,4 +166,50 @@ extension ModoraManager {
             }
         }
     }
+
+    // 连接意图先于异步队列更新，切换窗口时能立即作废旧请求。
+    package var requestedSceneContext: SceneContext? {
+        lifecycle.requested.scene
+    }
+    /// 与生命周期快照一致，返回队列已经提交的连接状态。
+    public var sceneConnectionState: SceneConnectionState {
+        lifecycle.binding.state
+    }
+
+    public var lifecycleSnapshot: LifecycleSnapshot {
+        lifecycle.snapshot
+    }
+    public var sceneActivationState: SceneActivationState {
+        lifecycle.phase
+    }
+    /// 同时检查已消费和待消费的场景状态，避免失活通知尚在队列时提前恢复。
+    /// 无窗口项目维持普通 Swift 的直接调用语义。
+    package var navigationIsActive: Bool {
+        canNavigate
+            && (lifecycle.binding.state == .unconnected
+                || (lifecycle.phase.isActive && lifecycle.requestedPhase.isActive))
+    }
+
+    package var canNavigate: Bool {
+        guard !isPaused else {
+            return false
+        }
+        switch lifecycle.binding {
+        case .unconnected: return lifecycle.requested.state == .unconnected
+        case .disconnected: return false
+        case .connected(let scene):
+            guard isCurrentScene(scene) else {
+                return false
+            }
+            if configuration.navigation.timing == .automatic {
+                return !lifecycle.phase.isBackground && !lifecycle.requestedPhase.isBackground
+            }
+            return lifecycle.phase.isActive && lifecycle.requestedPhase.isActive
+        }
+    }
+    /// 窗口意图先于串行命令生效。同一轮重连后允许新请求入队，无窗口项目仍可直接调用。
+    package var disconnectRequested: Bool { lifecycle.requested.state == .disconnected }
+    package var isDisconnected: Bool {
+        sceneConnectionState == .disconnected
+    }
 }

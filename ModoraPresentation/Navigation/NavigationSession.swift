@@ -166,21 +166,24 @@ public final class NavigationSession: NavigationPolicyObserving {
     /// 无可用回执时冻结现有投影，不将等待审核误判为退出。
     public func sync() { refresh(force: true) }
     private func refresh(force: Bool) {
-        guard selected, let m = manager, let deliver, !m.navigationHostClosed,
-            m.pendingNative == nil
+        guard selected, let ownerManager = manager, let deliver, !ownerManager.navigationHostClosed,
+            ownerManager.pendingNative == nil
         else {
             return
         }
-        if m.presentationID != nil
-            && (!m.canNavigate || m.deliveredPresentationID != m.presentationID)
+        if ownerManager.presentationID != nil
+            && (!ownerManager.canNavigate
+                || ownerManager.deliveredPresentationID != ownerManager.presentationID)
         {
             return
         }
         let proposed = NavigationProjection(
             binding: binding,
-            snapshot: m.navigationPathSnapshot,
-            controlled: m.requiresControlledBoundary,
-            ids: m.presentationID.map { m.retainedPresentations.map(\.token) + [$0] } ?? []
+            snapshot: ownerManager.navigationPathSnapshot,
+            controlled: ownerManager.requiresControlledBoundary,
+            ids: ownerManager.presentationID.map {
+                ownerManager.retainedPresentations.map(\.token) + [$0]
+            } ?? []
         )
         guard proposed != frame || (force && !rendering) else { return }
         frame = proposed
@@ -206,9 +209,9 @@ public final class NavigationSession: NavigationPolicyObserving {
         afterTransition: Bool = false
     ) {
         guard selected, old.binding == binding, deliver != nil,
-            (old == frame || (afterTransition && frame != nil)), let m = manager,
-            old.snapshot == m.navigationPathSnapshot, old.snapshot.receipt != nil,
-            old.snapshot.receipt == m.navigationReceipt, remaining.count < old.ids.count,
+            (old == frame || (afterTransition && frame != nil)), let ownerManager = manager,
+            old.snapshot == ownerManager.navigationPathSnapshot, old.snapshot.receipt != nil,
+            old.snapshot.receipt == ownerManager.navigationReceipt, remaining.count < old.ids.count,
             old.ids.starts(with: remaining)
         else { return }
         guard let last = remaining.last else {
@@ -216,7 +219,7 @@ public final class NavigationSession: NavigationPolicyObserving {
             return
         }
         frame = nil
-        if !old.snapshot.confirmReturn(to: last, in: m) { sync() }
+        if !old.snapshot.confirmReturn(to: last, in: ownerManager) { sync() }
     }
     /// 临时拆下 UI，页面仍在当前激活周期中，保留任务、作用域和结果等待者。
     public func pause(_ key: UUID) {
@@ -225,40 +228,45 @@ public final class NavigationSession: NavigationPolicyObserving {
     }
     /// 页面全部离栈并不等于导航器被销毁。待清理命令结算后，同一绑定还可打开下一段。
     public func departed(_ key: UUID) {
-        if let m = manager, let retiring = m.retiredTicket, m.pendingNative == retiring { return }
-        guard selected, key == binding, deliver != nil, let m = manager, m.presentationID != nil
+        if let ownerManager = manager, let retiring = ownerManager.retiredTicket,
+            ownerManager.pendingNative == retiring
+        {
+            return
+        }
+        guard selected, key == binding, deliver != nil, let ownerManager = manager,
+            ownerManager.presentationID != nil
         else {
             return
         }
 
         frame = nil
-        m.retireNavigationSegment(permanent: false)
+        ownerManager.retireNavigationSegment(permanent: false)
     }
     /// 宿主永久销毁，即使普通回执已被消费也可终止本次绑定。旧宿主的迟到关闭无效。
     package func externalExit(_ key: UUID) {
-        guard key == binding, let m = manager else { return }
+        guard key == binding, let ownerManager = manager else { return }
         guard selected else {
             close(key)
             return
         }
         let guarded =
-            m.requiresControlledBoundary
-            || m.presentation?.navigationPolicy.contentProtection == .protected
+            ownerManager.requiresControlledBoundary
+            || ownerManager.presentation?.navigationPolicy.contentProtection == .protected
         close(key)
-        if guarded { m.reportExternalExit() }
+        if guarded { ownerManager.reportExternalExit() }
     }
     public func close(_ key: UUID) {
-        guard key == binding, let m = manager else { return }
+        guard key == binding, let ownerManager = manager else { return }
         binding = UUID()
         changingBinding = true
         defer { changingBinding = false }
         if !selected {
             clearProjection()
-            m.retireHiddenSession(self)
+            ownerManager.retireInactiveSession(self)
             return
         }
-        m.pendingUI?.abort()
-        m.retireNavigationSegment(permanent: true)
+        ownerManager.pendingUI?.abort()
+        ownerManager.retireNavigationSegment(permanent: true)
         clearProjection()
     }
 }

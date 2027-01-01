@@ -368,7 +368,7 @@ extension SharedRequirementTests {
 
     func testRepeatedConditionAtMinimumBudget() async throws {
         let manager = ModoraManager.testing(types: [SecurePages.self]) {
-            $0.configuration.maximumNavigationHops = 1
+            $0.configuration.navigation.maximumNavigationHops = 1
         }
         let gate = AccessGate()
         var options = RouteReviewOptions()
@@ -385,7 +385,7 @@ extension SharedRequirementTests {
     func testWindowReactivationAndLegacyReplacement() async throws {
         for policy in [RequirementRecovery.waitUntilActive, .followNavigation, .cancel] {
             let manager = ModoraManager.testing(types: [SecurePages.self]) {
-                $0.configuration.navigationTiming = .whenActive
+                $0.configuration.navigation.timing = .whenActive
             }
             manager.connect(SceneContext())
             manager.transition(to: .foregroundActive)

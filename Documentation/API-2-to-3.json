@@ -1,0 +1,43 @@
+{
+  "ModoraCore": {
+    "removed": [
+      "ValidationReport",
+      "ValidationReport.isValid",
+      "ValidationReport.issues",
+      "ModoraManager.validate()",
+      "ModoraConfiguration.maximumHistoryCount",
+      "ModoraConfiguration.maximumNavigationHops",
+      "ModoraConfiguration.navigationTiming",
+      "ModoraConfiguration.isLoggingEnabled",
+      "ModoraConfiguration.maximumLogCount",
+      "ModoraConfiguration.entryValidationTimeout",
+      "ModoraConfiguration.eventTimeout",
+      "ModoraConfiguration.init(maximumNavigationHops:maximumHistoryCount:maximumLogCount:isLoggingEnabled:eventTimeout:notificationHistoryLimit:navigationTiming:entryValidationTimeout:)"
+    ],
+    "storedProperties": [
+      "ModoraConfiguration.navigation",
+      "ModoraConfiguration.timeout",
+      "ModoraConfiguration.diagnostics"
+    ]
+  },
+  "ModoraModule": {
+    "removed": [
+      "ModoraManager.startupDurations"
+    ]
+  },
+  "ModoraUIKit": {
+    "removed": [
+      "ModoraManager.attach(_:observingHostEvents:)",
+      "ModoraApplicationAdapter.backgroundSession(_:completion:)",
+      "NavigationGate.changed(in:)",
+      "NavigationGate.pop(in:)",
+      "NavigationGate.pop(to:in:)",
+      "NavigationGate.push(_:in:)"
+    ]
+  },
+  "ModoraRouter": {
+    "removed": [
+      "ModoraManager.present(_:)"
+    ]
+  }
+}

@@ -202,7 +202,7 @@ private struct ExampleRoot: View {
         configuration.navigation.timing = .automatic
         // 示例只保留同一入口的访问，最大深度沿用宿主的历史预算。
         configuration.navigation.retention = .retained(
-            maximumDepth: configuration.maximumHistoryCount
+            maximumDepth: configuration.navigation.maximumHistoryCount
         )
         if #available(iOS 16, *), ProcessInfo.processInfo.arguments.contains("--navigation-adapter")
         {

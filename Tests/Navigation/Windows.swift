@@ -98,7 +98,7 @@ final class Window: UIResponder, UIWindowSceneDelegate {
                         return
                     }
                     navigation.popViewController(animated: false)
-                    m.navigation.changed(in: navigation)
+                    m.navigation.didChangeStack(in: navigation)
                     for _ in 0..<300 where gate.held == nil { await settle(10) }
                     guard gate.held != nil else {
                         log("ERROR no fallback")

@@ -35,7 +35,9 @@ enum MessagePages {
 @MainActor
 final class LinkScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private let manager = ModoraManager(configuration: .init(navigationTiming: .whenActive))
+    private let manager = ModoraManager(
+        configuration: .init(navigation: .init(timing: .whenActive))
+    )
     private lazy var lifecycle = ModoraSceneAdapter(manager)
     private lazy var resolver = try? DeepLinkResolver(origins: ["modora-uitest://links"])
     func scene(

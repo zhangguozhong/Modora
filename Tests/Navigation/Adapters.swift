@@ -154,7 +154,7 @@ func verify(_ win: UIWindow, _ mode: String) async throws {
     let id = try await m.openAndWait(NativeScreen(page: first, navigationPolicy: .protected))
     let current = try await m.openAndWait(NativeScreen(page: last, navigationPolicy: .protected))
     try check(
-        nav.topViewController === last && first.parent === nav && !m.navigation.pop(in: nav),
+        nav.topViewController === last && first.parent === nav && !m.navigation.shouldPop(in: nav),
         "protected physical identity"
     )
     m.goBack()

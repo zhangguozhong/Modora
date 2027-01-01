@@ -31,7 +31,7 @@ extension ModoraManager {
         let delivery = EventDelivery(
             event,
             generation: contextGeneration,
-            timeout: timeout ?? configuration.eventTimeout
+            timeout: timeout ?? configuration.timeout.systemEvent
         ) {
             [weak self] identifier, result in
             source?.observe(identifier, nil)

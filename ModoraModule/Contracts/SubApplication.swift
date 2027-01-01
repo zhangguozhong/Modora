@@ -24,6 +24,6 @@ public extension SubApplication where Home == Void {
 public extension SubApplication {
     @MainActor
     static var modoraRegistration: ModoraRegistration {
-        ModoraRegistration(ModuleEngine.descriptor(Self.self, app: Self.self))
+        ModoraRegistration(ModuleInstaller.descriptor(Self.self, app: Self.self))
     }
 }

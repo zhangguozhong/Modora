@@ -30,7 +30,7 @@ struct ReviewStress {
         let fixtures = (0..<windows).map { _ in
             let manager = ModoraManager(
                 types: [Destinations.self],
-                configuration: .init(maximumHistoryCount: 0)
+                configuration: .init(navigation: .init(maximumHistoryCount: 0))
             )
             let check = Check()
             manager.setRouteInterceptors([check]) { check.ticket = $0 }

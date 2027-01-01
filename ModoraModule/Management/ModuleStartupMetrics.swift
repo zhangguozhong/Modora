@@ -2,7 +2,7 @@ import Foundation
 import ModoraCore
 
 /// 单个模块最近一次成功启动的各阶段墙钟耗时，单位为秒。使用单调时钟，
-/// 不包括等待上游模块、页面渲染和导航动画。totalDuration 与 startupDurations 一致。
+/// 不包括等待上游模块、页面渲染和导航动画。总耗时直接读取 totalDuration，避免提交、回滚时维护两份数据。
 public struct ModuleStartupMetrics: Sendable {
     package init(
         preparationDuration: TimeInterval,
@@ -27,20 +27,12 @@ public struct ModuleStartupMetrics: Sendable {
 
 extension ModoraManager {
     /// 仅记录成功创建的实例，失败后由模块参与者恢复上次成功的指标。
-    public internal(set) var startupDurations: [ModuleDescriptor.ID: TimeInterval] {
-        get {
-            moduleEngine.durations
-        }
-        _modify {
-            yield &moduleEngine.durations
-        }
-    }
     public internal(set) var startupMetrics: [ModuleDescriptor.ID: ModuleStartupMetrics] {
         get {
-            moduleEngine.metrics
+            moduleWindowState.metrics
         }
         _modify {
-            yield &moduleEngine.metrics
+            yield &moduleWindowState.metrics
         }
     }
 }

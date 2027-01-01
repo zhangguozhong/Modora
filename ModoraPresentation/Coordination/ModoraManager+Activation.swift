@@ -53,8 +53,8 @@ extension ModoraManager {
                     }
                 }
                 try transaction.validate(in: self)
-                if case .present(_, .pop) = intent, let req = scheduler.running,
-                    let id = req.destinationID,
+                if case .present(_, .pop) = intent, let backRequest = scheduler.running,
+                    let id = backRequest.destinationID,
                     history.entries.contains(where: { $0.token == id && $0.live != nil })
                 {
                     try validateDeparture()
@@ -71,13 +71,13 @@ extension ModoraManager {
                         )
                     }
                     defer { settlePresentation(transaction) }
-                    try restoreRetainedPage(id, req, transaction)
+                    try restoreRetainedPage(id, backRequest, transaction)
                     return
                 }
                 // 路由组的描述仅用于索引、历史和卸载，独立执行无需创建 ApplicationModule。
                 let module =
                     item.routeSource == nil
-                    ? try requireModules().buildInitializationPlan(
+                    ? try requireModules().resolveModuleInstance(
                         for: item,
                         transaction: transaction
                     ) : nil

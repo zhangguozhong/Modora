@@ -156,7 +156,7 @@ extension ServiceAccessContext {
         return manager
     }
 
-    func load<T>(_ type: T.Type, demand: LazyDemand) async throws -> T {
+    func load<T>(_ type: T.Type, demand: LazyServiceDemand) async throws -> T {
         try Task.checkCancellation()
         let manager = try authorize(type)
         let value = try await manager.serviceRequest(

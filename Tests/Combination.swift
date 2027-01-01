@@ -209,7 +209,7 @@ struct Client {
         #if WITH_ROUTER
         // 作为独立外部客户编译，确保精确返回和保留策略不需要导入内部目标。
         var config = ModoraConfiguration()
-        config.navigation.retention = .retained(maximumDepth: config.maximumHistoryCount)
+        config.navigation.retention = .retained(maximumDepth: config.navigation.maximumHistoryCount)
         let stack = ModoraManager(configuration: config)
         let first = try await stack.openAndWait(ProbeRequest())
         _ = try await stack.openAndWait(ProbeRequest())

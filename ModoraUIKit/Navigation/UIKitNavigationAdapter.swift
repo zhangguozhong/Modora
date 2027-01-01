@@ -4,7 +4,7 @@ import ModoraPresentation
 import ModoraRouter
 
 /// 给已有代理提供轻量事件转发入口，与 manager.attach 共享同一份栈状态。
-/// 在窗口挂载完成后调用 attach。代理由宿主持有时，只需在统一改栈出口发送 changed。
+/// 在窗口挂载完成后调用 attach。代理由宿主持有时，只需在统一改栈出口发送 didChangeStack。
 @MainActor
 public final class UIKitNavigationAdapter: NSObject, UINavigationControllerDelegate {
     public let session: NavigationSession
@@ -14,8 +14,15 @@ public final class UIKitNavigationAdapter: NSObject, UINavigationControllerDeleg
     }
     @discardableResult
     public func attach(_ controller: UINavigationController, to manager: ModoraManager) -> Bool {
+        // 适配器独占一个会话。切到其他栈会创建或恢复另一个会话，必须在移交资源前拒绝。
+        // 首次绑定由管理器复用构造时传入的会话，多栈切换使用 manager.attach。
+        if let current = manager.navigationAttachment {
+            guard current.active, current.nav === controller, current.session === session else {
+                return false
+            }
+        }
         guard manager.navigator === session,
-            manager.attach(controller, observingHostEvents: true),
+            manager.attach(controller, synchronization: .hostEvents),
             manager.navigationAttachment?.session === session
         else { return false }
         attachment = manager.navigationAttachment

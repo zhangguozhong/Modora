@@ -67,7 +67,7 @@ final class Routing: XCTestCase {
     func testLoopBound() async {
         let modora = ModoraManager(
             types: [Loop.self],
-            configuration: .init(maximumNavigationHops: 4)
+            configuration: .init(navigation: .init(maximumNavigationHops: 4))
         )
         modora.open(Jump())
         await modora.waitUntilIdle()

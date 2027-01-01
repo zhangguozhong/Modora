@@ -59,7 +59,7 @@ final class ReleaseBoundaryTests: XCTestCase {
         Producer.destroyBody = nil
         let manager = ModoraManager(
             types: [Producer.self, Recovery.self, OriginalPage.self, CancelledPage.self],
-            configuration: .init(isLoggingEnabled: false)
+            configuration: .init(diagnostics: .init(isEnabled: false))
         )
         Producer.manager = manager
         return manager

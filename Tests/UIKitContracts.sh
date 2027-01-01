@@ -37,19 +37,68 @@ final class Detail: UIViewController, Page {}
 // 从包外编译宿主的真实调用方式，避免只在使用 package 权限的测试内通过。
 @MainActor
 func host(_ manager: ModoraManager, _ nav: UINavigationController, _ page: UIViewController) {
-    guard manager.attach(nav, observingHostEvents: true) else { return }
+    guard manager.attach(nav, synchronization: .hostEvents) else { return }
     let gate = manager.navigation
-    guard gate.push(page, in: nav) else { return }
+    guard gate.shouldPush(page, in: nav) else { return }
     nav.pushViewController(page, animated: false)
-    gate.changed(in: nav)
-    if gate.pop(in: nav) {
+    gate.didChangeStack(in: nav)
+    if gate.shouldPop(in: nav) {
         nav.popViewController(animated: false)
-        gate.changed(in: nav)
+        gate.didChangeStack(in: nav)
     }
 }
 
+@MainActor func returnTo(_ gate: NavigationGate, _ page: UIViewController, in nav: UINavigationController) {
+    guard gate.shouldPop(to: page, in: nav) else { return }
+    nav.popToViewController(page, animated: false)
+    gate.didChangeStack(in: nav)
+}
+
+@MainActor func choose<R: ResultRoute>(_ manager: ModoraManager, _ route: R) async throws -> R.Result {
+    try await manager.openForResult(route)
+}
+
+@MainActor func background(_ adapter: ModoraApplicationAdapter, _ identifier: String) {
+    // 直接调用允许丢弃结果，旧的 Void 函数引用则需要显式适配。
+    let forward: (String, @escaping () -> Void) -> Void = { id, done in
+        _ = adapter.beginBackgroundSession(id, completion: done)
+    }
+    forward(identifier) {}
+    adapter.beginBackgroundSession(identifier) {}
+    let batch = adapter.beginBackgroundSession(identifier) {}
+    adapter.finishBackgroundSession(identifier, batch: batch)
+}
 SWIFT
         check -warnings-as-errors "$work/Current.swift"
+        cat > "$work/Retired.swift" <<SWIFT
+import UIKit
+import $module
+@MainActor func old(_ manager: ModoraManager, _ controller: UINavigationController) {
+    _ = manager.attach(controller, observingHostEvents: true)
+}
+SWIFT
+        if check "$work/Retired.swift" > "$work/migration" 2>&1; then
+            echo "旧布尔重载仍然存在"; exit 1
+        fi
+        grep -q "error:.*observingHostEvents" "$work/migration" || { cat "$work/migration"; exit 1; }
+        # 各自编译，确保两个 pop 重载都已移除，且错误来自目标成员。
+        for call in 'gate.push(page, in: nav)' 'gate.pop(in: nav)' 'gate.pop(to: page, in: nav)' \
+            'gate.changed(in: nav)' 'adapter.backgroundSession("session") {}'; do
+            member=${call#*.}
+            member=${member%%(*}
+            cat > "$work/Retired.swift" <<SWIFT
+import UIKit
+import $module
+@MainActor func retired(_ gate: NavigationGate, _ nav: UINavigationController,
+                        _ page: UIViewController, _ adapter: ModoraApplicationAdapter) {
+    _ = $call
+}
+SWIFT
+            if check "$work/Retired.swift" > "$work/migration" 2>&1; then
+                echo "旧方法仍可用 $call"; exit 1
+            fi
+            grep -q "error:.*no member '$member'" "$work/migration" || { cat "$work/migration"; exit 1; }
+        done
         for base in UIView UIViewController; do
             # 每个已删除的名称都必须单独报找不到类型，避免把其他编译错误误判为测试通过。
             printf 'import UIKit\nimport %s\nprotocol Legacy: %sOnly {}\n' "$module" "$base" >"$work/Legacy.swift"

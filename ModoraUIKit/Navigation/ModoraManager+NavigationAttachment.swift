@@ -3,86 +3,110 @@ import UIKit
 import ModoraCore
 import ModoraPresentation
 
+/// 自动模式观察主循环中的栈变化。宿主模式依赖统一的改栈通知，仅在原生返回等待确认时有限补查。
+public enum NavigationSynchronization: Sendable, Equatable {
+    case automatic
+    case hostEvents
+}
+
 extension ModoraManager {
     /// 宿主在选中栈发生变化时调用，页面仍使用原始 open。
-    /// 推荐给已有导航事件的宿主。挂窗或选中标签页后绑定，原有改栈出口统一发送 changed。
+    /// 推荐给已有导航事件的宿主。挂窗或选中标签页后绑定，原有改栈出口统一发送 didChangeStack。
     @discardableResult
     public func attach(
         _ navigationController: UINavigationController,
-        observingHostEvents: Bool
+        synchronization: NavigationSynchronization
     ) -> Bool {
-        focus(
+        activateNavigationStack(
             navigationController,
-            limit: configuration.maximumHistoryCount,
-            automatic: !observingHostEvents
+            limit: configuration.navigation.maximumHistoryCount,
+            synchronization: synchronization
         )
     }
-    func focus(_ n: UINavigationController, limit: Int, automatic: Bool) -> Bool {
-        guard let w = n.viewIfLoaded?.window,
-            VisibleController.locate(w)?.navigationController === n, limit > 0
+    func activateNavigationStack(
+        _ controller: UINavigationController,
+        limit: Int,
+        synchronization: NavigationSynchronization
+    ) -> Bool {
+        // 已撤权的审核、旧页面任务和正在断开的窗口不能先切栈再等待会话拒绝绑定。
+        // 主动连接场景的请求可能还在队列中，因此按最新请求判断是否正在断开。
+        guard acceptsInput, !disconnectRequested, pendingNative == nil,
+            let window = controller.viewIfLoaded?.window, window.windowScene != nil,
+            VisibleControllerResolver.locate(window)?.navigationController === controller, limit > 0
         else { return false }
         guard let old = navigationAttachment else {
-            guard initial(n), let l = navigationAttachment else { return false }
-            l.limit = limit
-            l.boundary.enabled = automatic
+            guard attachInitialStack(controller), let attachment = navigationAttachment else {
+                return false
+            }
+            attachment.limit = limit
+            attachment.boundary.apply(synchronization, to: attachment)
             return true
         }
-        guard old.window === w, !old.pending, (old.active || presentationID == nil) else {
+        guard old.window === window, !old.pending, (old.active || presentationID == nil) else {
             return false
         }
-        if old.nav === n, old.active {
+        if old.nav === controller, old.active {
             guard old.valid else { return false }
-            if old.boundary.enabled != automatic {
-                old.boundary.stop()
-                old.boundary.enabled = automatic
-                old.boundary.update(old)
-            }
+            old.boundary.apply(synchronization, to: old)
             old.suspended = false
             old.events.changed()
             return true
         }
-        let existing = NavigationAttachment.owners.object(forKey: n)
-        let l = existing ?? NavigationAttachment(w, n)
-        guard existing == nil || (l.manager === self && l.valid && !l.pending) else { return false }
+        let existing = NavigationAttachment.owners.object(forKey: controller)
+        let attachment = existing ?? NavigationAttachment(window, controller)
+        guard
+            existing == nil
+                || (attachment.manager === self && attachment.valid && !attachment.pending)
+        else { return false }
         if existing != nil {
-            guard l.session.canInspect else { return false }
-            l.audit()
-            guard l.valid, l.manager === self, l.owns else { return false }
+            guard attachment.session.canInspect else { return false }
+            attachment.reconcileStack()
+            guard attachment.valid, attachment.manager === self, attachment.owns else {
+                return false
+            }
         }
-        guard l.acceptsStack else { return false }
-        guard select(l, nav: l.session, cleanup: { [weak old] in old?.cleanup() }) else {
+        guard attachment.acceptsStack else { return false }
+        guard
+            selectNavigationHost(
+                attachment,
+                navigator: attachment.session,
+                cleanup: { [weak old] in old?.cleanup() }
+            )
+        else {
             return false
         }
-        if !old.active { evict(old) }
-        l.suspended = false
+        if !old.active { evictInactiveStack(old) }
+        attachment.suspended = false
+        // 恢复非活动栈时也要应用本次策略，不能沿用上一次观察器。
+        attachment.boundary.apply(synchronization, to: attachment)
         if existing == nil {
-            l.limit = old.limit
-            l.boundary.enabled = automatic
-            l.bind(self)
+            attachment.limit = old.limit
+            attachment.bind(self)
         } else {
-            l.audit()
+            attachment.reconcileStack()
         }
-        return l.valid
+        return attachment.valid
     }
     @discardableResult
     /// 便捷模式在主循环即将休眠时核对受管栈，无需替换已有代理。
     public func attach(_ n: UINavigationController) -> Bool {
-        focus(n, limit: configuration.maximumHistoryCount, automatic: true)
+        attach(n, synchronization: .automatic)
     }
-    private func initial(_ n: UINavigationController) -> Bool {
-        guard let w = n.viewIfLoaded?.window, w.windowScene != nil, w.rootViewController != nil,
-            NavigationAttachment.owners.object(forKey: n) == nil
+    private func attachInitialStack(_ controller: UINavigationController) -> Bool {
+        guard let window = controller.viewIfLoaded?.window, window.windowScene != nil,
+            window.rootViewController != nil,
+            NavigationAttachment.owners.object(forKey: controller) == nil
         else { return false }
-        let l = NavigationAttachment(
-            w,
-            n,
-            session: (navigator as? NavigationSession) ?? NavigationSession()
-        )
-        guard l.acceptsStack else { return false }
-        guard install(l.session, holder: l) else { return false }
-        l.bind(self)
-        guard l.active, l.owns else {
-            forget(l)
+        // 先验证会话归属。若另一个窗口正在使用会话，不得安装后再清空构造时传入的导航器。
+        let original = navigator
+        let session = (original as? NavigationSession) ?? NavigationSession()
+        guard session.manager == nil || session.manager === self else { return false }
+        let attachment = NavigationAttachment(window, controller, session: session)
+        guard attachment.acceptsStack else { return false }
+        guard installNavigationHost(attachment.session, holder: attachment) else { return false }
+        attachment.bind(self)
+        guard attachment.active, attachment.owns else {
+            detachNavigationHost(attachment, restoring: original)
             return false
         }
         return true
@@ -90,105 +114,19 @@ extension ModoraManager {
     var navigationAttachment: NavigationAttachment? { hostAttachment as? NavigationAttachment }
     /// 撤销本窗口全部受管栈。其他管理器的窗口不受影响。
     public func detach() async {
-        releaseHidden()
-        guard let l = navigationAttachment else { return }
-        l.close()
+        releaseInactiveStacks()
+        guard let attachment = navigationAttachment else { return }
+        attachment.close()
         await waitUntilIdle()
-        forget(l)
+        detachNavigationHost(attachment)
         // 仅在已挂窗、没有转场的旧宿主上完成本次同步移除的布局，避免立即重绑读到尚未挂载的根页。
-        if let n = l.nav, n.transitionCoordinator == nil, n.viewIfLoaded?.window === l.window,
-            l.window != nil, NavigationAttachment.owners.object(forKey: n) == nil
+        if let controller = attachment.nav, controller.transitionCoordinator == nil,
+            controller.viewIfLoaded?.window === attachment.window,
+            attachment.window != nil, NavigationAttachment.owners.object(forKey: controller) == nil
         {
-            n.viewIfLoaded?.layoutIfNeeded()
+            controller.viewIfLoaded?.layoutIfNeeded()
         }
     }
 }
 
-/// 只读观察器自身不向主线程投递定时任务。活动期间每次即将休眠都会读栈，须计入成本。
-@MainActor
-final class StackObservation {
-    private final class Token {
-        var value: CFRunLoopObserver?
-        deinit { if let value { CFRunLoopObserverInvalidate(value) } }
-    }
-    private let token = Token()
-    var enabled = true
-    private var lastMismatch: [ObjectIdentifier]?
-    private var reading = false
-    // 默认模式只在放行但尚未观察到返回结果时进行有限补查。无固定周期唤醒。
-    private weak var departing: UIViewController?
-    private var deadline: Task<Void, Never>?
-    func watchPop(_ l: NavigationAttachment, _ top: UIViewController) {
-        guard !enabled else { return }
-        deadline?.cancel()
-        departing = top
-        let budget = l.manager?.configuration.timeout.navigationDeferral ?? l.transitionBudget
-        guard budget.isFinite, budget > 0 else { return }
-        deadline = Task { @MainActor [weak self, weak l] in
-            do {
-                try await Task.sleep(
-                    nanoseconds: UInt64(min(budget, l?.transitionBudget ?? budget) * 1e9)
-                )
-            } catch { return }
-            guard let self, let l else { return }
-            self.stop()
-            l.events.changed()
-        }
-        update(l)
-    }
-    func update(_ l: NavigationAttachment) {
-        guard enabled || deadline != nil, l.active, l.needsStackObservation else {
-            stop()
-            return
-        }
-        guard token.value == nil else { return }
-        let observer = CFRunLoopObserverCreateWithHandler(
-            nil,
-            CFRunLoopActivity.beforeWaiting.rawValue,
-            true,
-            Int.max
-        ) { [weak self, weak l] _, _ in
-            MainActor.assumeIsolated { if let l { self?.sample(l) } }
-        }
-        token.value = observer
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, CFRunLoopMode.commonModes)
-    }
-    func stop() {
-        deadline?.cancel()
-        deadline = nil
-        departing = nil
-        if let value = token.value { CFRunLoopObserverInvalidate(value) }
-        token.value = nil
-        lastMismatch = nil
-    }
-    private func sample(_ l: NavigationAttachment) {
-        guard l.active, l.needsStackObservation else {
-            stop()
-            return
-        }
-        guard !reading, !l.pending else { return }
-        guard l.hasHost, let n = l.nav else {
-            stop()
-            l.events.changed()
-            return
-        }
-        reading = true
-        defer { reading = false }
-        let stack = n.viewControllers
-        if !enabled {
-            if let departing, stack.contains(where: { $0 === departing }) { return }
-            stop()
-            l.events.changed()
-            return
-        }
-        guard !stack.elementsEqual(l.expected, by: { ObjectIdentifier($0) == $1 }) else {
-            lastMismatch = nil
-            return
-        }
-        let ids = stack.map(ObjectIdentifier.init)
-        guard ids != lastMismatch else { return }
-        lastMismatch = ids
-        l.events.changed()
-    }
-}
 #endif

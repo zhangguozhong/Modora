@@ -33,7 +33,7 @@ private final class Observer: ModuleNavigator {
 final class CallbackDeliveryTests: XCTestCase {
     func testDeliveryAndReentrantCancellation() async throws {
         for mode in 0...2 {
-            var config = ModoraConfiguration(navigationTiming: .whenActive)
+            var config = ModoraConfiguration(navigation: .init(timing: .whenActive))
             config.timeout.navigationDeferral = 0.1
             let observer = Observer()
             let manager = ModoraManager(
@@ -97,7 +97,7 @@ private struct Pick: ResultRoute { typealias Result = String }
 extension CallbackDeliveryTests {
     /// 交付前请求已从调度器移交页面，超时后旧页面不能再宣称成功返回业务结果。
     func testFailedDeliveryRemovesPublishedResult() async throws {
-        var config = ModoraConfiguration(navigationTiming: .whenActive)
+        var config = ModoraConfiguration(navigation: .init(timing: .whenActive))
         config.timeout.navigationDeferral = 0.1
         let manager = ModoraManager(
             types: [WindowApp.self],
@@ -109,7 +109,7 @@ extension CallbackDeliveryTests {
         WindowApp.onEnter = { manager.transition(to: .background) }
         defer { WindowApp.onEnter = nil }
         do {
-            _ = try await manager.present(Pick())
+            _ = try await manager.openForResult(Pick())
             XCTFail("未交付的页面不能完成交互")
         } catch RequestFailure.activationTimeout {}
         let router = try XCTUnwrap(manager.currentRouter)
@@ -165,7 +165,7 @@ extension CallbackDeliveryTests {
         for reset in [false, true] {
             let manager = ModoraManager(
                 types: [WindowApp.self],
-                configuration: .init(navigationTiming: .whenActive)
+                configuration: .init(navigation: .init(timing: .whenActive))
             )
             manager.connect(SceneContext())
             manager.transition(to: .background)

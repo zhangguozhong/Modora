@@ -19,7 +19,9 @@ struct ScenePerformance {
     @MainActor
     static func main() async {
         let count = Int(CommandLine.arguments[1])!
-        let m = ModoraManager(types: [Probe.self], configuration: .init(isLoggingEnabled: false))
+        var benchmarkConfiguration = ModoraConfiguration()
+        benchmarkConfiguration.diagnostics.isEnabled = false
+        let m = ModoraManager(types: [Probe.self], configuration: benchmarkConfiguration)
         let other = ModoraManager(types: [Probe.self])
         let scene = SceneContext()
         let entry = m.descriptor(for: Probe.self)!

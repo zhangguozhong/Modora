@@ -82,7 +82,7 @@ private final class Gate {
                     self
                 }
             ],
-            configuration: .init(entryValidationTimeout: timeout)
+            configuration: .init(timeout: .init(entryValidation: timeout))
         )
     }
 }

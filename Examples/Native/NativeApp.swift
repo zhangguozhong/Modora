@@ -292,14 +292,14 @@ private final class WindowNavigator: ModuleNavigator {
 private final class AppNavigationController: UINavigationController {
     weak var manager: ModoraManager?
     override func pushViewController(_ page: UIViewController, animated: Bool) {
-        guard manager?.navigation.push(page, in: self) != false else { return }
+        guard manager?.navigation.shouldPush(page, in: self) != false else { return }
         super.pushViewController(page, animated: animated)
-        manager?.navigation.changed(in: self)
+        manager?.navigation.didChangeStack(in: self)
     }
 
     override func popViewController(animated: Bool) -> UIViewController? {
-        guard manager?.navigation.pop(in: self) != false else { return nil }
-        defer { manager?.navigation.changed(in: self) }
+        guard manager?.navigation.shouldPop(in: self) != false else { return nil }
+        defer { manager?.navigation.didChangeStack(in: self) }
         return super.popViewController(animated: animated)
     }
 }
@@ -321,7 +321,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         configuration.navigation.timing = .automatic
         // 示例只保留同一入口的访问，最大深度沿用宿主的历史预算。
         configuration.navigation.retention = .retained(
-            maximumDepth: configuration.maximumHistoryCount
+            maximumDepth: configuration.navigation.maximumHistoryCount
         )
         if let stackAdapter {
             return ModoraManager(configuration: configuration, navigator: stackAdapter.session)

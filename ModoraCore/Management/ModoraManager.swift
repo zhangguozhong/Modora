@@ -20,14 +20,6 @@ public final class ModoraManager: ObservableObject {
     /// 每次创建都分配新身份。应用级实例跨登录保留，旧任务仍受独立的会话代次约束。
     package var instanceOrigins: [ModuleDescriptor.ID: OperationOrigin.Instance] = [:]
 
-    // 连接意图先于异步队列更新，切换窗口时能立即作废旧请求。
-    package var requestedSceneContext: SceneContext? {
-        lifecycle.requested.scene
-    }
-    /// 与生命周期快照一致，返回队列已经提交的连接状态。
-    public var sceneConnectionState: SceneConnectionState {
-        lifecycle.binding.state
-    }
     package var pageCompletion: PageCompletion?
     var pendingRequest: ScheduledRequest?
     // 已提交、尚未交付给导航器的请求不能再次执行构建。窗口恢复时只补交导航凭据。
@@ -73,44 +65,8 @@ public final class ModoraManager: ObservableObject {
     package var deferredBack = false
     public let applicationContext: ApplicationContext
     package let lifecycle = LifecycleState()
-    public var lifecycleSnapshot: LifecycleSnapshot {
-        lifecycle.snapshot
-    }
-    public var sceneActivationState: SceneActivationState {
-        lifecycle.phase
-    }
-    /// 同时检查已消费和待消费的场景状态，避免失活通知尚在队列时提前恢复。
-    /// 无窗口项目维持普通 Swift 的直接调用语义。
-    package var navigationIsActive: Bool {
-        canNavigate
-            && (lifecycle.binding.state == .unconnected
-                || (lifecycle.phase.isActive && lifecycle.requestedPhase.isActive))
-    }
-
-    package var canNavigate: Bool {
-        guard !isPaused else {
-            return false
-        }
-        switch lifecycle.binding {
-        case .unconnected: return lifecycle.requested.state == .unconnected
-        case .disconnected: return false
-        case .connected(let scene):
-            guard isCurrentScene(scene) else {
-                return false
-            }
-            if configuration.navigationTiming == .automatic {
-                return !lifecycle.phase.isBackground && !lifecycle.requestedPhase.isBackground
-            }
-            return lifecycle.phase.isActive && lifecycle.requestedPhase.isActive
-        }
-    }
 
     package var eventState: (any EventState)?
-    /// 窗口意图先于串行命令生效。同一轮重连后允许新请求入队，无窗口项目仍可直接调用。
-    package var disconnectRequested: Bool { lifecycle.requested.state == .disconnected }
-    package var isDisconnected: Bool {
-        sceneConnectionState == .disconnected
-    }
 
     @Published
     public package(set) var moduleStates: [ModuleDescriptor.ID: ModuleState] = [:]
@@ -128,7 +84,7 @@ public final class ModoraManager: ObservableObject {
         didSet {
             // 此处只记录变动，业务回调和事务校验全部结束后才通知宿主。
             if oldValue?.token != presentation?.token {
-                activation = retainDepth == 0 ? (presentation?.token ?? UUID()) : UUID()
+                activation = retentionDepth == 0 ? (presentation?.token ?? UUID()) : UUID()
                 cancelPageTasks()
                 pendingNative = nil
                 commandReview?.invalidate([])
@@ -189,19 +145,25 @@ public final class ModoraManager: ObservableObject {
         self.navigator = navigator
     }
 
+    // MARK: - 导航与访问身份
+
     // 返回时按入口和原请求重建页面。路由参数应尽量使用轻量数据，避免间接持有旧页面。
     package var commandReview: (any CommandReview)?
-    package var sharedNavigation: AnyObject?
+    package var windowRoutingState: AnyObject?
     package var history = NavigationHistory()
     /// 表示管理器中还有返回记录。宿主导航栈可能同时包含未由 Modora 管理的页面。
     @Published
     public package(set) var canGoBack = false
+
+    // MARK: - 注册目录与服务
 
     let independentServices: [ServiceDescriptor]
     package let capabilities = CapabilityStore()
     package var catalog: RegistrationCatalog
     package var serviceCache: (any ServiceCache)?
     package let dependencies = DependencyTracker()
+
+    // MARK: - 原生导航与多栈切换
 
     /// 仅由当前窗口的适配器观察。转场期间的变更要等到确认或取消后再同步。
     package var exitGuard: ((BackContext) -> Bool)? {
@@ -230,130 +192,11 @@ public final class ModoraManager: ObservableObject {
     /// 永久关闭后禁止无展示端的请求。正常退回宿主保留连接，仍允许下次打开。
     package var navigationHostClosed = false
     /// 保留策略按窗口固定；上限同时受轻量历史容量约束。
-    package private(set) var retainDepth: Int
+    package private(set) var retentionDepth: Int
     private var inactive = InactiveNavigationStore()
     private var moving = false
 
-    /// 先完成存储变更，再从栈顶开始取消回调、释放页面作用域。
-    package func trimHidden(_ holder: AnyObject, keeping ids: [ObjectIdentifier]) -> Bool {
-        guard exitGuard == nil,
-            let removed = inactive.trim(holder, keeping: ids, generation: contextGeneration)
-        else { return false }
-        for page in removed.reversed() {
-            page.reply?.cancel()
-            page.scope?.release()
-        }
-        return true
-    }
-    package func releaseHidden() { purgeInactive() }
-    package var permitsDelayedWrite: Bool {
-        guard navigationIsActive, let op = currentOperation, !op.isCancelled else { return false }
-        do {
-            try op.checkBudget()
-            try op.validate(in: self)
-            return true
-        } catch { return false }
-    }
-    package var laneDepth: Int { retainDepth }
-    package var inactivePages: [PresentationEntry] { inactive.pages }
-    func purgeInactive(_ victims: Set<ObjectIdentifier>? = nil) {
-        let routes = catalog.routes
-        let old = inactive.extract { stack in
-            guard let victims else { return true }
-            return stack.pages.contains {
-                $0.uses(victims)
-                    || ($0.view.route.flatMap {
-                        routes.source(for: ObjectIdentifier(Swift.type(of: $0)))
-                    }.map { victims.contains($0) } ?? false)
-            }
-        }
-        for value in old { value.release() }
-    }
-    package func retireHiddenSession(_ session: any ModuleNavigator) {
-        guard let host = inactive.host(for: session) else { return }
-        evict(host)
-    }
-    package func evict(_ host: AnyObject) {
-        guard let old = inactive.take(host) else { return }
-        let protected = old.pages.contains { $0.view.navigationPolicy != .standard }
-        old.release()
-        if protected { reportExternalExit() }
-    }
-    package var occupancy: Int {
-        inactivePages.count + retainedEntries.count + (presentation == nil ? 0 : 1)
-    }
-    /// 切换时整组移交访问、历史、结果接收者和依赖作用域。隐藏页保留实例，但不能继续使用前台权限。
-    package func select(
-        _ target: AnyObject,
-        nav: any ModuleNavigator,
-        cleanup: @escaping @MainActor () -> Void
-    ) -> Bool {
-        guard !moving, scheduler.permitsCacheRead, currentOperation == nil,
-            scheduler.running == nil, pendingNative == nil, pendingUI == nil,
-            pendingNavigation == nil, awaitingDelivery == nil, fallbackRequest == nil,
-            !disconnectRequested,
-            let host = hostAttachment, let previous = navigator
-        else { return false }
-        if host === target { return true }
-        moving = true
-        defer { moving = false }
-        let next = inactive.take(target)
-        let top = presentation.map {
-            PresentationEntry(
-                view: $0,
-                scope: dependencies.detach(),
-                reply: pageCompletion,
-                receiver: receiver
-            )
-        }
-        inactive.save(
-            .init(
-                top: top,
-                standalone: standalonePresentation,
-                history: history,
-                host: host,
-                nav: previous,
-                cleanup: cleanup
-            )
-        )
-        pageCompletion = nil
-        hostAttachment = target
-        navigator = next?.nav ?? nav
-        history = next?.history ?? NavigationHistory()
-        standalonePresentation = next?.standalone
-        dependencies.replacePageScope(next?.top?.scope)
-        receiver = next?.top?.receiver
-        presentation = next?.top?.view
-        pageCompletion = next?.top?.reply
-        canGoBack = !history.isEmpty
-        deliveredPresentationID = presentation?.token
-        navigationHostClosed = false
-        failedReceipt = nil
-        lastConfirmedPop = nil
-        return true
-    }
     package private(set) var hostAttachment: AnyObject?
-    package func install(_ nav: any ModuleNavigator, holder: AnyObject) -> Bool {
-        guard hostAttachment == nil, (navigator == nil || navigator === nav), presentation == nil,
-            currentOperation == nil, history.isEmpty,
-            configuration.maximumHistoryCount > 0
-        else { return false }
-        if retainDepth == 0 { retainDepth = configuration.maximumHistoryCount }
-        navigator = nav
-        hostAttachment = holder
-        return true
-    }
-    package func forget(_ holder: AnyObject) {
-        guard hostAttachment === holder, presentation == nil, currentOperation == nil else {
-            return
-        }
-        navigator = nil
-        hostAttachment = nil
-        if case .rebuild = configuration.navigation.retention { retainDepth = 0 }
-    }
-    package var retainedEntries: [PresentationEntry] {
-        retainDepth == 0 ? [] : history.entries.compactMap(\.live)
-    }
     /// 与展示快照同一次提交或清空。断窗时无需读取 Published 或重新查询目录。
     package var standalonePresentation: ModuleDescriptor?
     package var pageScope: ResourceScope? {
@@ -363,6 +206,8 @@ public final class ModoraManager: ObservableObject {
         dependencies.components
     }
     package lazy var releaseCoordinator = ScopeReleaseCoordinator(manager: self)
+
+    // MARK: - 事务与会话
 
     // 临时状态随事务一起释放，不让旧的准备任务或缓存混入下一次命令。
     /// 每个窗口至多一个模块正在准备。弱引用只用于检查跨窗口异步等待环。
@@ -389,6 +234,8 @@ public final class ModoraManager: ObservableObject {
     /// 路由组单独列出，避免混入服务列表或子应用菜单。
     package let registeredRouteProviders: [ModuleDescriptor]
     package let registeredBizModules: [ModuleDescriptor]
+
+    // MARK: - 装配
 
     /// 默认复用进程快照。显式传入类型可以用于测试隔离或接入新加载的动态库。
     /// 按类型身份去重，避免同名类冲突。历史长度、导航上限与日志容量各自独立。
@@ -437,9 +284,9 @@ public final class ModoraManager: ObservableObject {
         let normalized = configuration.normalized
         self.configuration = normalized
         if case .retained(let limit) = normalized.navigation.retention {
-            retainDepth = max(0, min(limit, normalized.maximumHistoryCount))
+            retentionDepth = max(0, min(limit, normalized.navigation.maximumHistoryCount))
         } else {
-            retainDepth = 0
+            retentionDepth = 0
         }
         lastError = configurationIssues.first
         moduleStates = Dictionary(
@@ -452,87 +299,117 @@ public final class ModoraManager: ObservableObject {
         self.applicationContext.attach(self)
     }
 
-    /// 按类型查询当前管理器中的描述信息，无需构造模块或匹配类名。
-    public func descriptor(for type: any ApplicationModule.Type) -> ModuleDescriptor? {
-        modulesByID[ObjectIdentifier(type)]
-    }
-
-    /// 禁用入口并撤销相关服务和路由。默认拒绝卸载仍有使用者的模块。
-    /// 卸载影响当前容器中的运行状态，不移除已链接的代码。
-    public func unload(_ item: ModuleDescriptor, policy: ModuleUnloadPolicy = .safe) {
-        guard acceptsInput else {
-            return
-        }
-        guard let local = modulesByID[item.id] else {
-            reportError(.moduleNotFound(item.type))
-            return
-        }
-        // 上游可能已经完成创建。先请求取消，等待事务逆序补偿后再变更索引。
-        if let owner = pendingUI?.owner, owner !== currentOperation {
-            owner.cancelIfAffected(by: item.id, policy: policy, graph: dependencies.graph)
-        }
-        currentOperation?.cancelIfAffected(by: item.id, policy: policy, graph: dependencies.graph)
-        // 同一调用栈中先释放组件再卸载时，确保清理命令排在卸载之前。
-        releaseCoordinator.scheduleIfNeeded()
-        enqueue(.unload(local, policy))
-    }
-
-    /// 恢复模块的索引，保留按需初始化行为。级联禁用的其他模块需要分别恢复。
-    public func enable(_ item: ModuleDescriptor) {
-        guard acceptsInput else {
-            return
-        }
-        guard let local = modulesByID[item.id] else {
-            reportError(.moduleNotFound(item.type))
-            return
-        }
-        enqueue(.enable(local))
-    }
-
-    /// 触发一次内存压力回收。当前页面、常驻模块和它们仍需要的依赖会保留。
-    public func handleMemoryPressure() {
-        enqueue(.sweep(.memoryPressure))
-    }
-
-    /// 销毁实例但保留入口。若仍有实例依赖该模块，容器会拒绝操作。
-    public func destroyInstance(_ item: ModuleDescriptor) {
-        guard acceptsInput else {
-            return
-        }
-        guard let local = modulesByID[item.id] else {
-            reportError(.moduleNotFound(item.type))
-            return
-        }
-        releaseCoordinator.scheduleIfNeeded()
-        enqueue(.destroy(local))
-    }
-
-    /// 业务暂停仅阻止界面跳转，不伪造系统前后台事件，也不阻止后台服务启动。
-    public func setPaused(_ value: Bool) {
-        enqueue(.pause(value))
-    }
-
-    /// 取消未完成的准备工作，释放所有实例并清理应用和会话缓存。
-    public func destroyAllInstances() {
-        reset(scope: .allInstances)
-    }
-
-    /// 结束当前会话，保留应用级实例及其应用级服务。
-    public func resetSession() {
-        reset(scope: .session)
-    }
-
-    /// 新登录会话建立后按声明恢复预热。退出登录只负责清理，不会自动启动下一位用户的业务。
-    public func startSession() {
-        enqueue(.startSession)
-    }
 }
 
-/// 只提供测试所需的值快照，不向观察者暴露模块实例、错误对象或事务控制权。
-@MainActor
-package protocol TestSink: AnyObject {
-    func record(_ event: ModuleLifecycleEvent, _ name: String)
-    func record(_ state: LifecycleSnapshot)
-    func record(_ phase: DiagnosticEvent.Phase)
-    func delivery() -> @MainActor (RequestEvent) -> Void
+// MARK: - 导航宿主所有权
+// 切栈、安装和解绑必须共同维护私有写权限，保留在同一文件。对外只暴露已校验的操作。
+extension ModoraManager {
+    /// 先完成存储变更，再从栈顶开始取消回调、释放页面作用域。
+    package func trimInactiveStack(_ holder: AnyObject, keeping ids: [ObjectIdentifier]) -> Bool {
+        guard exitGuard == nil,
+            let removed = inactive.trim(holder, keeping: ids, generation: contextGeneration)
+        else { return false }
+        PresentationEntry.releaseInReverseOrder(removed)
+        return true
+    }
+    package func releaseInactiveStacks() { purgeInactiveStacks() }
+    package var inactivePages: [PresentationEntry] { inactive.pages }
+    func purgeInactiveStacks(_ victims: Set<ObjectIdentifier>? = nil) {
+        let routes = catalog.routes
+        let old = inactive.extract { stack in
+            guard let victims else { return true }
+            return stack.pages.contains {
+                $0.uses(victims)
+                    || ($0.view.route.flatMap {
+                        routes.source(for: ObjectIdentifier(Swift.type(of: $0)))
+                    }.map { victims.contains($0) } ?? false)
+            }
+        }
+        for value in old { value.release() }
+    }
+    package func retireInactiveSession(_ session: any ModuleNavigator) {
+        guard let host = inactive.host(for: session) else { return }
+        evictInactiveStack(host)
+    }
+    package func evictInactiveStack(_ host: AnyObject) {
+        guard let old = inactive.take(host) else { return }
+        let protected = old.pages.contains { $0.view.navigationPolicy != .standard }
+        old.release()
+        if protected { reportExternalExit() }
+    }
+    package var occupancy: Int {
+        inactivePages.count + retainedEntries.count + (presentation == nil ? 0 : 1)
+    }
+    /// 切换时整组移交访问、历史、结果接收者和依赖作用域。隐藏页保留实例，但不能继续使用前台权限。
+    package func selectNavigationHost(
+        _ target: AnyObject,
+        navigator requestedNavigator: any ModuleNavigator,
+        cleanup: @escaping @MainActor () -> Void
+    ) -> Bool {
+        guard !moving, scheduler.permitsCacheRead, currentOperation == nil,
+            scheduler.running == nil, pendingNative == nil, pendingUI == nil,
+            pendingNavigation == nil, awaitingDelivery == nil, fallbackRequest == nil,
+            !disconnectRequested,
+            let host = hostAttachment, let previous = navigator
+        else { return false }
+        if host === target { return true }
+        moving = true
+        defer { moving = false }
+        let next = inactive.take(target)
+        let top = presentation.map {
+            PresentationEntry(
+                view: $0,
+                scope: dependencies.detach(),
+                reply: pageCompletion,
+                receiver: receiver
+            )
+        }
+        inactive.save(
+            .init(
+                top: top,
+                standalone: standalonePresentation,
+                history: history,
+                host: host,
+                nav: previous,
+                cleanup: cleanup
+            )
+        )
+        pageCompletion = nil
+        hostAttachment = target
+        navigator = next?.nav ?? requestedNavigator
+        history = next?.history ?? NavigationHistory()
+        standalonePresentation = next?.standalone
+        dependencies.replacePageScope(next?.top?.scope)
+        receiver = next?.top?.receiver
+        presentation = next?.top?.view
+        pageCompletion = next?.top?.reply
+        canGoBack = !history.isEmpty
+        deliveredPresentationID = presentation?.token
+        navigationHostClosed = false
+        failedReceipt = nil
+        lastConfirmedPop = nil
+        return true
+    }
+    package func installNavigationHost(_ nav: any ModuleNavigator, holder: AnyObject) -> Bool {
+        guard hostAttachment == nil, (navigator == nil || navigator === nav), presentation == nil,
+            currentOperation == nil, history.isEmpty,
+            configuration.navigation.maximumHistoryCount > 0
+        else { return false }
+        if retentionDepth == 0 { retentionDepth = configuration.navigation.maximumHistoryCount }
+        navigator = nav
+        hostAttachment = holder
+        return true
+    }
+    /// 首次绑定可能被会话拒绝。撤回本次安装时恢复原导航器，正常解绑则清空。
+    package func detachNavigationHost(
+        _ holder: AnyObject,
+        restoring original: (any ModuleNavigator)? = nil
+    ) {
+        guard hostAttachment === holder, presentation == nil, currentOperation == nil else {
+            return
+        }
+        navigator = original
+        hostAttachment = nil
+        if case .rebuild = configuration.navigation.retention { retentionDepth = 0 }
+    }
 }

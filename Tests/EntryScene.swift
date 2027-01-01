@@ -35,7 +35,7 @@ struct SceneProbe {
             let context = ApplicationContext()
             let manager = ModoraManager(
                 types: [Guarded.self],
-                configuration: .init(navigationTiming: .whenActive),
+                configuration: .init(navigation: .init(timing: .whenActive)),
                 applicationContext: context
             )
             context.didFinishLaunching(in: manager)

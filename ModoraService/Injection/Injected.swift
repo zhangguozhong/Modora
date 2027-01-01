@@ -6,20 +6,15 @@ import Foundation
 @propertyWrapper
 @MainActor
 public final class Injected<Value> {
-    private var storage: Value?
+    private var binding = InjectionBinding<Value>()
 
-    // 同一上下文内，自动装配之后的手写钩子只确认一次绑定。弱引用不会延长事务寿命。
-    private weak var bindingContext: InjectionContext?
-    private weak var manager: ModoraManager?
-    private var state = BindingState.unbound
-    private var origin: ServiceAccessContext?
     public init() {
         if let context = InjectionContext.constructingContext {
             context.bindNow(bind)
             return
         }
-        origin = ServiceAccessContext.source
-        origin?.register(Value.self)
+        binding.origin = ServiceAccessContext.source
+        binding.origin?.register(Value.self)
     }
 
     @inline(__always)
@@ -61,38 +56,26 @@ public final class Injected<Value> {
     }
 
     public func value() throws -> Value {
-        if let origin, let value = try origin.resolve(Value.self) { return value }
-        guard ServiceAccessContext.permitsRead(from: manager), lease?.permitsRead != false,
-            let storage
-        else {
-            throw ModoraError.injectionEnded
-        }
-        return storage
+        if let origin = binding.origin, let value = try origin.resolve(Value.self) { return value }
+        guard let value = try binding.read() else { throw ModoraError.injectionEnded }
+        return value
     }
 
-    /// 只存储解析结果，不持有解析器。清理动作弱引用包装器，避免反向持有页面。
-    private var lease: ScopeLease?
-
     public func bind(to context: InjectionContext) throws {
-        // 已明确归属于同步窗口的对象不能被另一事务重新接管。
-        if bindingContext === context, state == .bound, context.lookup != nil { return }
-        guard origin?.permitsExplicitBinding(to: context) != false else {
-            throw ModoraError.alreadyBound(Value.self)
+        guard try binding.begin(context) else { return }
+        do {
+            // 业务工厂可能递归读取本属性。先结束 begin 的独占写入，再调用外部代码。
+            let value = try context.injectedValue(Value.self)
+            try context.onInvalidate { [weak self] in self?.invalidate() }
+            binding.commit(value, in: context)
+        } catch {
+            invalidate()
+            throw error
         }
-        origin = nil
-        try state.begin(Value.self)
-        defer {
-            if state == .resolving { state = .invalidated }
-        }
-        storage = try context.injectedValue(Value.self)
-        lease = context.lease
-        try context.onInvalidate { [weak self] in
-            self?.state = .invalidated
-            self?.lease = nil
-            self?.storage = nil
-        }
-        bindingContext = context
-        manager = context.manager
-        state = .bound
+    }
+
+    private func invalidate() {
+        let retired = binding.invalidate()
+        withExtendedLifetime(retired) {}
     }
 }

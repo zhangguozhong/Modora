@@ -22,7 +22,7 @@ struct IsolationStress {
         let rounds = Int(CommandLine.arguments[1])!
         let windows = Int(CommandLine.arguments[2])!
         precondition(rounds > 1 && windows > 0)
-        var configuration = ModoraConfiguration(entryValidationTimeout: 0.1)
+        var configuration = ModoraConfiguration(timeout: .init(entryValidation: 0.1))
         configuration.taskLimits.perModule = 1
         var capacity = 0
         let managers = (0..<windows).map { _ in

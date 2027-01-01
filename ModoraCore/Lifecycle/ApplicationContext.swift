@@ -15,7 +15,7 @@ public final class ApplicationContext {
     private let managers = WeakManagerStore()
     private var monitor: MemoryPressureObserver?
     // 由上下文拥有，禁止跨账号或独立宿主共享未提交对象。
-    package var sharedCache: (any SharedCache)?
+    package var sharedCache: (any SharedServiceCache)?
 
     package func attach(_ manager: ModoraManager) {
         managers.add(manager)
