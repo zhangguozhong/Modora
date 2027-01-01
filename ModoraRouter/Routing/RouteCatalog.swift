@@ -1,6 +1,14 @@
 import ModoraCore
 import ModoraPresentation
 
+extension ModuleDestination {
+    /// 只核对入口种类。异步审核、重定向和最终执行分别复核当前目标，
+    /// 不缓存上一次判断，也不替代执行前的返回类型校验。
+    func supports(_ intent: RouteIntent) -> Bool {
+        isAction == (intent == .perform)
+    }
+}
+
 /// 注册时完成所有权校验。每次重建目录都生成一张与该窗口禁用列表一致的表，
 /// 不复用旧表中的历史目标，也不在查询时创建服务或执行拦截器。
 @MainActor
@@ -48,26 +56,26 @@ final class RouteCatalog: RouteIndex {
         }
     }
 
-    private var routes: [ObjectIdentifier: RouteDescriptor] = [:]
-    private var invalidRoutes = Set<ObjectIdentifier>()
+    /// 冲突仍保留首个声明的来源，供卸载时追踪。查询和执行共享同一份冲突状态，
+    /// 即使第三次注册也不能覆盖已有冲突，只有重建目录才能恢复。
+    private var routes: [ObjectIdentifier: (descriptor: RouteDescriptor, duplicate: Bool)] = [:]
+
     func source(for key: ObjectIdentifier) -> ObjectIdentifier? {
-        routes[key]?.source
+        routes[key]?.descriptor.source
     }
 
     func canOpen(_ key: ObjectIdentifier) -> Bool {
-        !invalidRoutes.contains(key) && routes[key]?.destination.isAction == false
+        guard let entry = routes[key] else { return false }
+        return !entry.duplicate && entry.descriptor.destination.supports(.open)
     }
 
     /// 使用具体错误类型兼容较老编译器，调用方分别决定发布错误或向外抛出。
     func lookup(_ type: Any.Type) -> Result<RouteDescriptor, ModoraError> {
         let key = ObjectIdentifier(type)
-        if invalidRoutes.contains(key) {
-            return .failure(.duplicateRoute(type))
-        }
         guard let entry = routes[key] else {
             return .failure(.routeNotFound(type))
         }
-        return .success(entry)
+        return entry.duplicate ? .failure(.duplicateRoute(type)) : .success(entry.descriptor)
     }
 
     private func add(
@@ -84,14 +92,16 @@ final class RouteCatalog: RouteIndex {
                 continue
             }
             if routes[key] != nil {
-                invalidRoutes.insert(key)
+                routes[key]?.duplicate = true
                 issues.append(.duplicateRoute(destination.key))
             } else {
-                routes[key] = RouteDescriptor(
-                    registration: item,
-                    destination: destination,
-                    source: source == item.id ? nil : source,
-                    requiresInstance: item.routeProvider == nil
+                routes[key] = (
+                    RouteDescriptor(
+                        registration: item,
+                        destination: destination,
+                        source: source == item.id ? nil : source,
+                        requiresInstance: item.routeProvider == nil
+                    ), false
                 )
             }
         }

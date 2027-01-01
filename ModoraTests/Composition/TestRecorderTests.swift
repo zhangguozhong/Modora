@@ -174,6 +174,43 @@ final class TestRecorderTests: XCTestCase {
         XCTAssertNil(manager.testSink)
     }
 
+    /// 同一种路由连续展示时，历史首条成功事件不能代替新展示的确认。
+    func testRepeatedPresentationsMatchOnlyTheirOwnToken() async throws {
+        let manager = ModoraManager.testing(
+            types: [ProfileRoutes.self],
+            navigator: NavigationRecorder()
+        ) {
+            $0.override(ServiceFactory(ProfileName.self, scope: .scene) { ProfileName("Preview") })
+        }
+        let recorder = TestRecorder(manager)
+        defer { recorder.stop() }
+        var tokens = Set<UUID>()
+        for _ in 0..<3 {
+            let token = try await manager.openAndWait(ShowProfile())
+            let event = try await recorder.waitForRequest(timeout: 3) {
+                $0.destinationPresentationID == token
+            }
+            XCTAssertTrue(tokens.insert(token).inserted)
+            XCTAssertTrue(event.succeeded)
+        }
+        let first = try await recorder.waitForRequest(timeout: 0) { $0.succeeded }
+        XCTAssertEqual(first.id, recorder.requests.first?.id)
+    }
+
+    /// 旧请求可以在新请求之后才完成。按请求身份匹配，不靠固定延时或历史数组下标。
+    func testLateCompletionKeepsOriginalIdentity() async throws {
+        let manager = ModoraManager.testing(types: [])
+        let recorder = TestRecorder(manager)
+        defer { recorder.stop() }
+        let old = ScheduledRequest(manager, cancellation: nil, page: nil, completion: nil)
+        let new = ScheduledRequest(manager, cancellation: nil, page: nil, completion: nil)
+        new.reject(RequestFailure.unavailable)
+        _ = try await recorder.waitForRequest(timeout: 3) { $0.id == new.id }
+        old.reject(RequestFailure.unavailable)
+        _ = try await recorder.waitForRequest(timeout: 3) { $0.id == old.id }
+        XCTAssertEqual(recorder.requests.map(\.id), [new.id, old.id])
+    }
+
     func testWaitHistoryConcurrentWindowsAndStop() async throws {
         let manager = ModoraManager.testing(types: [])
         let other = ModoraManager.testing(types: [])

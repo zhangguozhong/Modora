@@ -181,21 +181,25 @@ def read_catalog(path):
     return item
 
 
-def check_graph(units, qualified, opaque, report):
+def check_graph(units, qualified, unknown_providers, report):
     """以声明所在 Target 解析短名。运行清单只证明已链接，不能证明不同解析器采用相同策略。"""
     services, routes, links = {}, {}, {}
     paths = {}
     issues = set()
     checked_edges = set()
-    can_prove_missing = args.complete and not opaque and all("graphVersion" in u for u in units.values())
+    bindings = []
+    registrations = set(report["registrations"])
+    complete_bindings = args.combined and all(u.get("graphVersion") == 3 for u in units.values())
+    can_prove_missing = args.complete and not unknown_providers
     for module, unit in units.items():
-        if "graphVersion" not in unit:
+        if unit.get("graphVersion") != 3:
             report["unverified"].append(f"{module}: regenerate legacy catalog")
+        if "graphVersion" not in unit:
             continue
         invalid = ValueError(f"invalid dependency graph: {module}")
         count = unit.get("fileCount")
         facts = unit.get("facts")
-        if (unit["graphVersion"] != 2 or type(count) is not int or count <= 0
+        if (unit["graphVersion"] not in (2, 3) or type(count) is not int or count <= 0
                 or not isinstance(facts, list)):
             raise invalid
         if args.source_lists:
@@ -213,6 +217,11 @@ def check_graph(units, qualified, opaque, report):
                 raise invalid
             row["module"] = module
             kind = row.get("kind")
+            if kind == "binding":
+                if unit["graphVersion"] != 3 or not isinstance(row.get("applicationOwner"), str):
+                    raise invalid
+                bindings.append(row)
+                continue
             if kind == "link":
                 parts = row.get("segments")
                 if not isinstance(parts, list) or not all(isinstance(p, str) and p for p in parts):
@@ -252,6 +261,15 @@ def check_graph(units, qualified, opaque, report):
             level = "warning" if uncertain else "error"
             print(f"{paths[module][index]}{suffix}: {level}: {message}", file=sys.stderr)
 
+    # 只核对声明绑定与链接身份。普通 --complete 不保证路由同时启用；
+    # 自动发现之外的手动装配、禁用状态由实际宿主检查，不根据短名猜测。
+    for row in bindings:
+        target = qualified(row["module"], row["applicationOwner"])
+        if not target:
+            diagnose(row, "unresolved application owner for " + row["owner"], True)
+        elif target not in registrations:
+            diagnose(row, "missing application owner " + target + " for " + row["owner"],
+                     not complete_bindings)
     for key, entries in routes.items():
         for entry in entries[1:]:
             diagnose(entry, f'duplicate route {key} ({entries[0]["module"]}.{entries[0]["owner"]})',
@@ -338,7 +356,18 @@ def audit(report):
         return None
 
     providers = Counter()
-    opaque = any(u["opaque"] for u in units.values())
+    # 旧目录无法区分消费端和提供端的不确定性。缺少图时连提供者是否齐全也无法证明。
+    unknown_providers = False
+    for unit in units.values():
+        if unit.get("graphVersion") == 3:
+            unknown = unit.get("hasUnknownServiceProviders")
+            if type(unknown) is not bool or (unknown and not unit["opaque"]):
+                raise ValueError("invalid provider evidence: " + unit["module"])
+        else:
+            unknown = True
+        unknown_providers |= unknown
+        if unit["opaque"]:
+            report["unverified"].append(unit["module"] + ": unresolved declarations or dependencies")
     for module, unit in units.items():
         for name in unit["providers"]:
             contract = qualified(module, name)
@@ -346,13 +375,13 @@ def audit(report):
                 providers[contract] += 1
             else:
                 # 外部别名可能指向任意服务，不能靠后缀不同就排除它。
-                opaque = True
+                unknown_providers = True
     for name, count in providers.items():
         if count > 1:
             report["errors"].append("duplicate service " + name)
     report["complete"] = args.complete
     report["combined"] = args.combined
-    checked_edges = check_graph(units, qualified, opaque, report)
+    checked_edges = check_graph(units, qualified, unknown_providers, report)
     report["sites"] = []
     for module, unit in units.items():
         for dependency in unit["external"]:
@@ -369,7 +398,7 @@ def audit(report):
                 status = "matched"
             elif kind != "Injected":
                 status = "optional" if kind == "OptionalInjected" else "deferred"
-            elif not args.complete or opaque:
+            elif not args.complete or unknown_providers:
                 status = "unverified"
             else:
                 status = "missing"
@@ -380,8 +409,8 @@ def audit(report):
             print(f"{label}: {kind} {name} [{status}]", file=sys.stderr)
     if not args.complete:
         report["unverified"].append("service catalog not confirmed complete")
-    if opaque:
-        report["unverified"].append("opaque service declarations or dependencies")
+    if unknown_providers:
+        report["unverified"].append("unresolved service providers")
     for error in report["errors"]:
         print(error, file=sys.stderr)
     return int(bool(report["errors"]))

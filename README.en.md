@@ -21,7 +21,7 @@ A modular framework for SwiftUI, UIKit and plain Swift. Build and use modules, r
 
 `Modora` includes the first three products and UI adapters. Add DeepLink and Testing separately.
 
-2.6 checks [cross-target dependencies, routes and DeepLinks](Documentation/Guide.en.md#multi-target-injection-checks) and supports [waiting for request events](Documentation/Guide.en.md#tests-and-previews). Existing business APIs stay the same.
+2.7 adds [cross-target route ownership checks](Documentation/Guide.en.md#multi-target-injection-checks) and distinguishes unknown service providers from dynamic URL patterns. Existing Swift APIs are unchanged.
 
 Modora supports [existing UIKit and SwiftUI navigation](Documentation/Guide.en.md#uikit). Each window owns its visits. See [Integration notes and best practices](Documentation/Guide.en.md#integration-notes-and-best-practices) for asynchronous hooks, silent stack changes and editable SwiftUI state.
 
@@ -34,7 +34,7 @@ Before upgrading, read [Migrating to 2.0](Documentation/Guide.en.md#migrating-to
 Add the repository in Xcode and select the products you need, or declare the dependency in `Package.swift`.
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.6.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.7.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraService", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -49,7 +49,7 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.6.0'
+  pod 'Modora', '2.7.0'
 end
 ```
 
@@ -58,7 +58,7 @@ Prefer the umbrella pod for apps. A routing-only SDK can depend directly on `Mod
 For all three features without UI adapters, replace the pod declaration with
 
 ```ruby
-pod 'Modora', '2.6.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '2.7.0', :subspecs => %w[Module Router Service]
 ```
 
 ## On-demand service injection

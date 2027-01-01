@@ -11,7 +11,16 @@ struct Host {
         precondition(snapshot.issues.isEmpty)
         print(snapshot.registrationNames.joined(separator: "\n"))
         let manager = ModoraManager()
-        #if ROUTE
+        #if OWNER
+        precondition(manager.configurationIssues.isEmpty)
+        #elseif UNBOUND
+        precondition(
+            manager.configurationIssues.contains {
+                if case .moduleNotFound = $0 { return true }
+                return false
+            }
+        )
+        #elseif ROUTE
         precondition(
             manager.configurationIssues.contains {
                 if case .duplicateRoute = $0 { return true }

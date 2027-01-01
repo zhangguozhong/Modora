@@ -62,7 +62,7 @@ extension RoutePolicy {
             // 先解析新目标，卸载命令即使在回队之前到达也能撤销整条链。
             do {
                 let match = try manager.catalog.routes.lookup(type(of: next)).get()
-                guard !match.destination.isAction else {
+                guard match.destination.supports(.open) else {
                     throw RouteAccessError.incompatibleDecision
                 }
                 flow.affected.insert(match.registration.id)

@@ -147,7 +147,7 @@ struct RouteCoordinator {
         let destination = descriptor.destination
         let action = operation == .perform
         // 保留旧 Any 擦除入口，实际返回值仍在执行后核对，绝不重试操作体。
-        guard action == destination.isAction,
+        guard destination.supports(action ? .perform : .resolve),
             !action || destination.outputType == Void.self || destination.outputType == Any.self
         else {
             throw ModoraError.invalidDestination(module: item.type, route: request)

@@ -39,7 +39,7 @@ extension ModoraManager {
             entry = match.registration
             destination = match.destination
         }
-        guard !destination.isAction else {
+        guard destination.supports(.open) else {
             reportError(.notNavigable(entry.type))
             return
         }

@@ -5,6 +5,13 @@ import ModoraRouter
 import ModoraService
 import XCTest
 
+/// 仅通过测试显式传入，不能污染其他测试的自动发现目录。
+private final class ThirdApp: SubApplication {
+    static var destinations: [ModuleDestination] {
+        [ModuleDestination(EmptyRequest.self) { (_: ThirdApp, _, _) in "third" }]
+    }
+}
+
 private final class ConflictingApp: SubApplication {
     static var destinations: [ModuleDestination] {
         [
@@ -105,13 +112,22 @@ final class RouteInjectionTests: XCTestCase {
 
     @MainActor
     func testConflictWithLegacyDestinationAndRebuild() async throws {
-        let manager = ModoraManager(types: [DetailRoutes.self, ConflictingApp.self])
+        // 三个来源依次卸载时，剩下两个仍然冲突。只有最后唯一的入口才允许展示。
+        let manager = ModoraManager(types: [
+            DetailRoutes.self, ConflictingApp.self, ThirdApp.self
+        ])
+        XCTAssertFalse(manager.canOpen(EmptyRequest()))
+        manager.unload(try XCTUnwrap(manager.descriptor(for: ThirdApp.self)))
+        await manager.waitUntilIdle()
+        XCTAssertFalse(manager.canOpen(EmptyRequest()))
         manager.open(EmptyRequest())
         await manager.waitUntilIdle()
         guard case .duplicateRoute = manager.lastError else {
             return XCTFail("必须拒绝路由冲突")
         }
         manager.unload(try XCTUnwrap(manager.descriptor(for: ConflictingApp.self)))
+        await manager.waitUntilIdle()
+        XCTAssertTrue(manager.canOpen(EmptyRequest()))
         manager.open(EmptyRequest())
         await manager.waitUntilIdle()
         XCTAssertEqual(manager.currentPage as? String, "empty")

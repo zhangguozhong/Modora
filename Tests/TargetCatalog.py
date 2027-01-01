@@ -197,3 +197,101 @@ for absent in (True, False):
     run("catalog", "--module", "App", "@" + str(source_list), "--report", files[-1], expected=2)
     assert json.loads(files[-1].read_text())["status"] == "failed"
 print("PASS: conditional providers, unrelated instance members, manual links and stale reports")
+
+# 只改变另一份声明的可分析性。动态路径和未知消费边都不会提供 Absent。
+probe = root / "Evidence.swift"
+catalog = root / "Evidence.json"
+manifest = root / "evidence.txt"
+source = """import ModoraService
+protocol Absent {}
+struct Client { @Injected var value: any Absent }
+"""
+def evidence(extra, identities, expected, combined=True, legacy=False):
+    probe.write_text(source + extra)
+    manifest.write_text("".join("Evidence." + name + "\n" for name in identities))
+    run("catalog", "--module", "Evidence", probe, "--report", catalog)
+    if legacy:
+        old = json.loads(catalog.read_text())
+        old["graphVersion"] = 2
+        del old["hasUnknownServiceProviders"]
+        catalog.write_text(json.dumps(old))
+    report = root / "evidence-report.json"
+    run("audit", catalog, "--actual", manifest, "--strict", "--report", report,
+        "--combined" if combined else "--complete", expected=expected)
+    return json.loads(report.read_text())
+
+
+dynamic = '@Registered final class Links: DeepLinkMapping { static var pattern: String { "/test" } }'
+result = evidence(dynamic, ["Links"], 1)
+assert result["sites"][0]["status"] == "missing" and result["unverified"]
+assert evidence(dynamic, ["Links"], 3, legacy=True)["sites"][0]["status"] == "unverified"
+for decl in ("@Service(chooseContract()) final class Links {}",
+             "@Registered final class Links: DeepLinkMapping, ServiceProviding {}",
+             "@BizModule final class Links { static var factories: [ServiceFactory] { load() } }"):
+    assert evidence(decl, ["Links"], 3)["sites"][0]["status"] == "unverified"
+# 工厂的提供类型已知，仅构造函数不透明时不能遮蔽其他缺失项。
+result = evidence("""struct Known {}
+@BizModule final class Links {
+    static var factories: [ServiceFactory] {
+        [.typed(Known.self, scope: .page, constructor: Known.init)]
+    }
+}""", ["Links"], 1)
+assert result["sites"][0]["status"] == "missing"
+source = "final class Shop: SubApplication {}\n"
+for owner in ("", "(nil)", "(Shop.self)", "(Other.Shop.self)", "(chooseOwner())"):
+    declaration = "@RouteProvider" + owner + " enum Group {}"
+    expected = 0 if owner in ("", "(nil)") else 1 if owner == "(Shop.self)" else 3
+    report = evidence(declaration, ["Group"], expected)
+    if expected == 1:
+        assert "missing application owner Evidence.Shop" in report["errors"][0]
+        evidence(declaration, ["Group"], 3, combined=False)
+assert "chooseOwner" not in catalog.read_text()
+print("PASS: scoped evidence, legacy catalogs and route ownership")
+
+# 两个不同的 Target：链接模板未知不得影响服务使用点或构造边。
+# 替换为未知提供者后，两种缺失都需要退回待核实。
+source = """import ModoraService
+struct Absent {}
+struct Root {}
+struct Client { @Injected var missing: Absent }
+@BizModule final class Factory {
+    static var factories: [ServiceFactory] {
+        [.typed(Root.self, scope: .page, constructor: { (_: Absent) in Root() })]
+    }
+}
+"""
+# 跨 Target 的缺失边必须在汇总阶段判断。显式使用独立契约目标。
+collect("Contracts", "public struct Absent {}")
+collect("Caller", source.replace("struct Absent {}", "import Contracts")
+        .replace(": Absent", ": Contracts.Absent"))
+manifest.write_text("Caller.Factory\nProvider.Links\n")
+for provider, status in [(dynamic, 1), ("@Registered final class Links {}", 3)]:
+    collect("Provider", provider)
+    report = audit(status, files[:3], manifest)
+    if status == 1:
+        assert len(report["errors"]) == 2 and all("missing service Contracts.Absent" in e for e in report["errors"])
+    else:
+        assert not report["errors"] and report["sites"][0]["status"] == "unverified"
+print("PASS: cross-target unknown provider versus unrelated dynamic pattern")
+
+# 手写映射可能在另一文件通过协议扩展额外提供服务。扩展顺序、模块限定名和
+# 本地类型别名都不应导致“必选服务缺失”的误报。
+probe.write_text("import ModoraService\nstruct Backend {}\nstruct Page { @Injected var api: Backend }\n"
+                 + dynamic + "\ntypealias MappingAlias = Links\n")
+extension = root / "Extension.swift"
+manifest.write_text("Evidence.Links\n")
+for spelling in ("Links", "Evidence.Links", "MappingAlias"):
+    extension.write_text(f"extension {spelling}: ServiceProviding {{}}")
+    run("catalog", "--module", "Evidence", extension, probe, "--report", catalog)
+    assert audit(3, [catalog], manifest)["sites"][0]["status"] == "unverified"
+print("PASS: manual link with service conformance in a different file")
+
+# 旧版可能将计算元类型当成实现类注册。即使 opaque 为假也不能证明缺失。
+source = "import ModoraService\nprotocol Reading {}\nstruct Reader { @Injected var item: any Reading }\n"
+assert evidence("@Service final class Backend {}", ["Backend"], 3, legacy=True)["sites"][0]["status"] == "unverified"
+# 宏展开后的成员名解析受组内或扩展中的别名影响，不得误用同名顶层注册。
+source = "@SubApp final class Shop: SubApplication {}\nfinal class Missing: SubApplication {}\n"
+for decl in ("enum Routes { typealias Shop = Missing }", "enum Routes {}\nextension Routes { typealias Shop = Missing }"):
+    report = evidence("@RouteProvider(Shop.self) " + decl, ["Routes", "Shop"], 3)
+    assert any("unresolved application owner" in issue for issue in report["unverified"])
+print("PASS: legacy evidence and shadowed application owners")

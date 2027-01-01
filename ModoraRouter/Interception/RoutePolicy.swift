@@ -138,7 +138,7 @@ final class RoutePolicy: CommandReview {
                 let match = try manager.catalog.routes.lookup(type(of: route)).get()
                 target = match.registration
                 if let source = match.source { flow.affected.insert(source) }
-                guard match.destination.isAction == (intent == .perform) else {
+                guard match.destination.supports(intent) else {
                     throw RouteAccessError.incompatibleDecision
                 }
             } catch {

@@ -46,13 +46,13 @@ func attach(_ model: ExistingModel, to modora: ModoraManager) async throws
 
 ## 安装
 
-以下示例使用 Modora 2.6.0。SwiftPM 和 CocoaPods 均支持按需导入。
+以下示例使用 Modora 2.7.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `2.6.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `2.7.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -61,7 +61,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.6.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.7.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -78,25 +78,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.6.0'
+  pod 'Modora', '2.7.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '2.6.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '2.7.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '2.6.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '2.6.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 2.6.0'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '2.7.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '2.7.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 2.7.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '2.6.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '2.7.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '2.6.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '2.7.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。
@@ -282,7 +282,7 @@ final class OrderViewModel {
 
 ### 会话切换、取消与旧代码迁移
 
-| 场景 | 2.6.0 的行为和接入建议 |
+| 场景 | 2.7.0 的行为和接入建议 |
 | --- | --- |
 | 切换账号 | `resetSession()` 立即使旧会话缓存对新模型不可见，资源随后按队列顺序清理。此时可选读取可能返回 nil。需要立即使用新服务时，在宿主等待 `await modora.waitUntilIdle()`，再通过新模型读取。 |
 | 任务取消 | 取消后的清理代码仍可同步读取来源有效的已提交缓存。新建服务和异步加载需要有效任务。跨越取消或注销边界时用可选属性或抛错投影。 |
@@ -488,7 +488,7 @@ public protocol OrderDetailDisplaying: UIViewControllerContract {
 | `try await perform(request)` | 执行 `ActionRoute` 的同步操作 | 不发布页面，结束即清理 |
 | `canOpen(request)` | 查询当前窗口能否导航到唯一、已启用的入口 | 不创建服务，不执行拦截器 |
 
-`canOpen` 对操作路由、已失效的路由器、后台或暂停的窗口返回 `false`。它无法预测权限、工厂错误或宿主是否支持返回的 UI 类型。实际的打开与获取都会执行访问拦截。异步获取和操作的失败直接抛给调用方。请勿在模块 `prepare()` 中等待同一队列的请求。
+`canOpen` 对操作路由、已失效的路由器、后台或暂停的窗口返回 `false`。它无法预测权限、工厂错误或宿主是否支持返回的 UI 类型。实际的打开与获取都会执行访问拦截。异步获取和操作的失败直接抛给调用方。请勿在模块 `prepare()` 中等待同一队列的请求。 注册冲突可查看 `configurationIssues`，执行失败请查看实际请求的错误。仅凭查询结果无法区分从未注册和已经卸载。
 
 **契约模块**只公开请求和能力协议。下面使用前文的 `OrderCardDisplaying`。
 
@@ -877,6 +877,8 @@ XCTAssertEqual(recorder.transactions.last, .committed)
 
 `waitForRequest` 先查历史，再等待新事件，不消耗已记录的请求。超时以秒计，抛出 `TestRecorder.WaitError.timedOut`。取消任务或停止尚在等待的记录器会抛出 `CancellationError`。并发请求请匹配具体身份。分阶段断言时先停止旧记录器，再创建新记录器。验证回收时应关闭页面，等待对应的完成信号，解除测试自身的强引用后检查弱引用。仅收到事件不能证明对象已经释放。
 
+`openAndWait` 或 `NavigationRequest.value()` 返回的令牌对应 `destinationPresentationID`，不能当作请求 ID。合并请求可能共享展示身份，旧请求也可能晚于新请求结束。
+
 同一管理器可以同时使用多个记录器，宿主回调保持独立。每个记录器先保存当前生命周期快照。请求进入终态时确定接收者，完成回调中新建的记录器不会收到旧请求。请求异步投递，断言请求时请等待对应事件。`stop()` 可重复调用并保留历史，停止或释放后不会收到排队中的事件。长期测试应及时释放记录器，避免历史持续增长。
 
 ### 构建检查
@@ -913,9 +915,26 @@ Tools/modora audit "$CATALOG_DIR"/*.json --actual actual.txt \
     --complete --strict --report audit.json
 ```
 
-#### 从 2.5 升级
+[Xcode 示例脚本](../Examples/Targets/check.sh)需要各目标共享同一个绝对目录 `PRODUCT_CHECK_DIR`，按产品和本次构建隔离。每个 Target 执行以下阶段前，先将有序的 Swift 编译输入绝对路径写入 `$PRODUCT_CHECK_DIR/lists/$PRODUCT_MODULE_NAME.txt`，通过 `SWIFT_TARGET` 传入实际 Swift 目标三元组。保留 Xcode 的配置和编译条件。
 
-业务代码和运行时依赖无需调整。用同一版本工具重新生成所有目录。外层 JSON 版本仍为 1，缺少 `graphVersion: 2` 的旧目录无法验证跨 Target 关系，汇总结果为不完整。目录文件夹只存放扫描结果，避免误读编译器生成的其他 JSON。
+```sh
+export MODORA_CHECK_DIR="$PRODUCT_CHECK_DIR"
+Examples/Targets/check.sh catalog
+```
+
+链接后使用同一产品导出的注册清单，在独立的集成步骤中执行下方命令。两步均以本地源码仓库根目录为工作目录。
+
+```sh
+MODORA_CHECK_DIR="$PRODUCT_CHECK_DIR" Examples/Targets/check.sh audit --actual "$MANIFEST" --complete
+```
+
+#### 从 2.6 升级
+
+使用同一版工具重新生成各 Target 的目录。外层 JSON 版本仍为 1。图版本 3 为显式绑定的路由组记录归属，并单独标记未知服务提供者。旧目录仍可核对注册身份，但审计结果不完整。目录文件夹只存放本次检查的目录 JSON。
+
+在自动发现的产品中，若 `@RouteProvider(Shop.self)` 的目标身份明确且没有注册，`--combined` 会报告归属缺失。省略参数和显式传入 `nil` 均表示独立路由。使用手动装配或过滤路由时，请选用 `--complete`，再读取实际管理器的 `configurationIssues`。无法确定的归属保留为待核实。注册成功也不能保证每个窗口都已启用该路由。
+
+动态链接模板或无法推断的构造参数不再掩盖无关必选服务的缺失。未知提供者仍可能补齐缺失的契约。即使存在待核实项，已确认的错误仍返回 1。输入无效返回 2。仅有待核实项时，严格模式返回 3。
 
 工具检查 `ServiceFactory.typed` 的显式构造参数，并沿瞬时工厂传播持有者寿命，检查可卸载模块归属。跨模块引用请写出契约所属模块。别名、动态工厂、条件注册和运行时映射仍需运行时测试。建议在集成宿主保留 `try manager.validateServiceGraph()`。
 

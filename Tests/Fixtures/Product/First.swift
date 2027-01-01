@@ -3,7 +3,13 @@ import ModoraDeepLink
 import ModoraModule
 import ModoraService
 
-#if ROUTE
+#if OWNER || UNBOUND
+@RouteProvider(Contracts.Shop.self)
+enum ShopRoutes {
+    @Route
+    static func show(_ route: Contracts.Page) -> String { "shop" }
+}
+#elseif ROUTE
 @RouteProvider
 enum FirstRoutes {
     @Route

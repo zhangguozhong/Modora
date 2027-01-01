@@ -14,6 +14,13 @@ private let registrationMarkers: Set<String> = [
 var constructors = [String: [[String]]]()
 var aliases = [String: [String]]()
 var unverified = Set<String>()
+// 只有提供方未知才可能补齐其他位置缺失的服务。动态路径、未知消费边及作用域
+// 仍会让严格检查返回未完成，但不能据此放过已经可以证明的服务缺失。
+var hasUnknownServiceProviders = false
+func unresolved(_ reason: String, mayProvideServices: Bool) {
+    unverified.insert(reason)
+    if mayProvideServices { hasUnknownServiceProviders = true }
+}
 // 统一入口重新导出 Service，两个限定名均为公开用法。
 let injectionModules: Set<String> = ["ModoraService", "Modora"]
 var externalDependencies = Set<String>()
@@ -94,7 +101,9 @@ final class Uses: SyntaxVisitor {
         let member = argument?.declName.baseName.text
         #endif
         guard member == "self", let rawKey = argument?.base?.trimmedDescription else {
-            if section == "factories" { unverified.insert("dynamic factory list") }
+            if section == "factories" {
+                unresolved("dynamic factory list", mayProvideServices: true)
+            }
             return .visitChildren
         }
         let key = contractName(rawKey)
@@ -107,7 +116,7 @@ final class Uses: SyntaxVisitor {
                     call.calledExpression.trimmedDescription
                 )
             {
-                unverified.insert("factory: " + key)
+                unresolved("factory: " + key, mayProvideServices: true)
                 return .skipChildren
             }
             positions[key] = call.positionAfterSkippingLeadingTrivia
@@ -236,6 +245,19 @@ if environment["MODORA_GRAPH_STRICT"] == "1" {
         errors.append("invalid Swift syntax in source #\(index + 1)")
     }
 }
+// 手写注册的附加协议可以出现在其他文件。收集原始拼写，待所有类型别名
+// 读取完成后统一解析，避免扩展先于本体或别名时漏掉可能的服务提供者。
+func nestedName(_ member: MemberBlockItemSyntax) -> String? {
+    let decl = member.decl
+    return decl.as(ClassDeclSyntax.self)?.name.text
+        ?? decl.as(StructDeclSyntax.self)?.name.text
+        ?? decl.as(EnumDeclSyntax.self)?.name.text
+        ?? decl.as(ActorDeclSyntax.self)?.name.text
+        ?? decl.as(TypeAliasDeclSyntax.self)?.name.text
+}
+
+var extensionMembers = [String: Set<String>]()
+var extendedTypes = Set<String>()
 // 先收集类型，再读取工厂，结果不依赖文件的传入顺序。扩展中的重载不能静默覆盖原签名。
 for (_, tree) in inputs where mode != "manifest" {
     for statement in tree.statements {
@@ -247,6 +269,13 @@ for (_, tree) in inputs where mode != "manifest" {
         let cls = statement.item.as(ClassDeclSyntax.self)
         let value = statement.item.as(StructDeclSyntax.self)
         let ext = statement.item.as(ExtensionDeclSyntax.self)
+        if let ext, mode == "catalog" {
+            let spelling = ext.extendedType.trimmedDescription
+            if ext.inheritanceClause != nil { extendedTypes.insert(spelling) }
+            extensionMembers[spelling, default: []].formUnion(
+                ext.memberBlock.members.compactMap(nestedName)
+            )
+        }
         guard let name = cls?.name.text ?? value?.name.text ?? ext?.extendedType.trimmedDescription,
             let members = cls?.memberBlock.members ?? value?.memberBlock.members
                 ?? ext?.memberBlock.members
@@ -259,6 +288,11 @@ for (_, tree) in inputs where mode != "manifest" {
             constructors[name, default: []].append(types)
         }
     }
+}
+let extraConformances = Set(extendedTypes.map(contractName))
+var extendedNames = [String: Set<String>]()
+for (spelling, names) in extensionMembers {
+    extendedNames[contractName(spelling), default: []].formUnion(names)
 }
 let ranks = ["application": 0, "scene": 1, "session": 2, "module": 3, "page": 4]
 let knownScopes = Set(ranks.keys).union(["transient"])
@@ -316,15 +350,55 @@ for (index, input) in inputs.enumerated() {
             row["column"] = location.column
             facts.append(row)
         }
+        // 每个路由组只记一条归属边。owner 仍是注册锚点；省略参数或显式 nil
+        // 表示独立路由。动态表达式仅保存空标识，禁止将源码写进共享报告。
+        if mode == "catalog" {
+            for attribute in attributes {
+                guard let macro = attribute.as(AttributeSyntax.self),
+                    macro.attributeName.trimmedDescription.split(separator: ".").last
+                        == "RouteProvider",
+                    case .argumentList(let args) = macro.arguments,
+                    let value = args.first?.expression,
+                    !value.is(NilLiteralExprSyntax.self)
+                else { continue }
+                var target = ""
+                if let ref = value.as(MemberAccessExprSyntax.self),
+                    ref.trimmedDescription.hasSuffix(".self"), let base = ref.base
+                {
+                    // 宏把元类型表达式复制到组内成员。局部类型与扩展中的别名可能
+                    // 遮蔽同名顶层类型，此时不能以顶层注册成功作为绑定成功的证据。
+                    let raw = base.trimmedDescription
+                    if let first = raw.split(separator: ".").first.map(String.init),
+                        !members.contains(where: { nestedName($0) == first }),
+                        extendedNames[name]?.contains(first) != true
+                    {
+                        target = catalogName(contractName(raw))
+                    }
+                }
+                fact(
+                    "binding",
+                    value.positionAfterSkippingLeadingTrivia,
+                    ["applicationOwner": target]
+                )
+            }
+        }
         // 手写映射和宏声明共用模板检查。非字面量、扩展遵循或动态注册只标记待核实。
         var templates: [ExprSyntax] = []
         if mode == "catalog", markers.contains("Registered") {
             let inheritance =
                 record?.inheritanceClause ?? group?.inheritanceClause
                 ?? enumeration?.inheritanceClause
-            let protocols =
-                inheritance?.trimmedDescription.split(whereSeparator: { ":,. ".contains($0) }) ?? []
-            if protocols.contains("DeepLinkMapping"),
+            let inherited =
+                inheritance?.inheritedTypes.map {
+                    $0.type.trimmedDescription.split(separator: ".").last
+                } ?? []
+            // 仅有明确的映射职责时，计算属性只影响路径。额外遵循可能是自定义的
+            // 服务协议，不能维护协议名白名单来猜测它是否提供服务。
+            let mapping = inherited.contains("DeepLinkMapping")
+            if !mapping || inherited.count != 1 || extraConformances.contains(name) {
+                unresolved("manual registration: " + name, mayProvideServices: true)
+            }
+            if mapping,
                 let binding = members.compactMap({ $0.decl.as(VariableDeclSyntax.self) })
                     .first(where: { property in
                         property.modifiers.contains { $0.name.text == "static" }
@@ -332,8 +406,8 @@ for (index, input) in inputs.enumerated() {
                     })?.bindings.first, let expression = binding.initializer?.value
             {
                 templates.append(expression)
-            } else {
-                unverified.insert("manual registration: " + name)
+            } else if mapping {
+                unverified.insert("dynamic DeepLink: " + name)
             }
         }
         if markers.contains("DeepLink") || markers.contains("DeepLinkProvider") {
@@ -412,9 +486,15 @@ for (index, input) in inputs.enumerated() {
                 macro.attributeName.trimmedDescription.split(separator: ".").last == "Service"
             else { continue }
             if case .argumentList(let args) = macro.arguments, let first = args.first,
-                first.label == nil,
-                let contract = first.expression.as(MemberAccessExprSyntax.self)?.base
+                first.label == nil, !first.expression.is(NilLiteralExprSyntax.self)
             {
+                // 显式传入的计算元类型不等价于省略参数，不能假定它注册了实现类。
+                guard let ref = first.expression.as(MemberAccessExprSyntax.self),
+                    ref.trimmedDescription.hasSuffix(".self"), let contract = ref.base
+                else {
+                    unresolved("dynamic service contract: " + name, mayProvideServices: true)
+                    continue
+                }
                 uses.factories.append(contractName(contract.trimmedDescription))
             } else {
                 uses.factories.append(name)
@@ -495,7 +575,10 @@ for (index, input) in inputs.enumerated() {
                     let binding = property.bindings.first
                 else { continue }
                 guard let array = declaredArray(binding) else {
-                    unverified.insert("dynamic list: " + name)
+                    unresolved(
+                        "dynamic list: " + name,
+                        mayProvideServices: uses.section != "destinations"
+                    )
                     continue
                 }
                 for element in array.elements {
@@ -504,7 +587,7 @@ for (index, input) in inputs.enumerated() {
                         guard let ref = expression.as(MemberAccessExprSyntax.self),
                             ref.trimmedDescription.hasSuffix(".self"), let base = ref.base
                         else {
-                            unverified.insert("dynamic provided type: " + name)
+                            unresolved("dynamic provided type: " + name, mayProvideServices: true)
                             continue
                         }
                         uses.services.append(contractName(base.trimmedDescription))
@@ -517,10 +600,16 @@ for (index, input) in inputs.enumerated() {
                         let previous = uses.factories.count + uses.routes.count
                         uses.walk(call)
                         if previous == uses.factories.count + uses.routes.count {
-                            unverified.insert("dynamic registration: " + name)
+                            unresolved(
+                                "dynamic registration: " + name,
+                                mayProvideServices: uses.section != "destinations"
+                            )
                         }
                     } else {
-                        unverified.insert("dynamic registration: " + name)
+                        unresolved(
+                            "dynamic registration: " + name,
+                            mayProvideServices: uses.section != "destinations"
+                        )
                     }
                 }
                 continue
@@ -529,7 +618,7 @@ for (index, input) in inputs.enumerated() {
             uses.walk(decl)
             // 计算属性可直接返回外部列表，语法树中没有任何调用节点可供访问器识别。
             if uses.section == "factories", uses.factories.count == previousCount {
-                unverified.insert("factory list: " + owner)
+                unresolved("factory list: " + owner, mayProvideServices: true)
             }
         }
         for key in uses.services { scopes[key] = "module" }
@@ -593,16 +682,7 @@ func shadowed(_ name: String, at property: VariableDeclSyntax) -> Bool {
     var current = property.parent
     while let scope = current {
         if let members = scope.as(MemberBlockItemListSyntax.self) {
-            for member in members {
-                let decl = member.decl
-                let nested =
-                    decl.as(ClassDeclSyntax.self)?.name.text
-                    ?? decl.as(StructDeclSyntax.self)?.name.text
-                    ?? decl.as(EnumDeclSyntax.self)?.name.text
-                    ?? decl.as(ActorDeclSyntax.self)?.name.text
-                    ?? decl.as(TypeAliasDeclSyntax.self)?.name.text
-                if nested == String(first) { return true }
-            }
+            if members.contains(where: { nestedName($0) == String(first) }) { return true }
         }
         if scope.is(DeclSyntax.self) {
             for child in scope.children(viewMode: .sourceAccurate) {
@@ -700,7 +780,8 @@ func catalog() -> [String: Any] {
         }
     }
     return [
-        "graphVersion": 2, "facts": facts, "fileCount": inputs.count,
+        "graphVersion": 3, "hasUnknownServiceProviders": hasUnknownServiceProviders, "facts": facts,
+        "fileCount": inputs.count,
         "sites": sites, "types": types.sorted(),
         "providers": providers.keys.sorted().map(catalogName),
         "external": externalDependencies.sorted().map(catalogName),
