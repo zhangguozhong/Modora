@@ -6,7 +6,7 @@ import Foundation
 struct InactiveNavigationStore {
     struct Stack {
         var top: PresentationEntry?
-        let standalone: ModuleDescriptor?
+        var standalone: ModuleDescriptor?
         var history: NavigationHistory
         let host: AnyObject
         let nav: any ModuleNavigator
@@ -47,7 +47,8 @@ struct InactiveNavigationStore {
     mutating func trim(
         _ holder: AnyObject,
         keeping ids: [ObjectIdentifier],
-        generation: UUID
+        generation: UUID,
+        requiresApproval: (ModuleDescriptor) -> Bool
     ) -> [PresentationEntry]? {
         let key = ObjectIdentifier(holder)
         guard var state = parked[key], let top = state.top,
@@ -64,11 +65,13 @@ struct InactiveNavigationStore {
             physical.filter(keep.contains) == ids
         else { return nil }
         // 隐藏栈发生原生返回，保留最后仍在物理栈中的原始访问。
-        // 此处只迁移同一入口的普通页面，不合成页面、不触发激活。
+        // 隐藏栈不能发起异步审核。跨入口恢复需要审核时由调用方关闭该段，避免直接暴露目标。
         if ids.last != physical.last {
-            guard physical.starts(with: ids), let next = state.history.entries[ids.count - 1].live,
-                next.view.id == top.view.id
+            guard physical.starts(with: ids), let next = state.history.entries[ids.count - 1].live
             else { return nil }
+            let target = state.history.entries[ids.count - 1].request.0
+            guard target.id == top.view.id || !requiresApproval(target) else { return nil }
+            state.standalone = target.routeSource == nil ? nil : target
             let victims = state.pages.dropFirst(ids.count)
             state.history.entries.removeSubrange((ids.count - 1)...)
             state.top = next

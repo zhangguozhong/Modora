@@ -42,7 +42,7 @@ final class Window: UIResponder, UIWindowSceneDelegate {
     let bridgeSession = NavigationSession()
     lazy var bridge = UIKitNavigationAdapter(bridgeSession)
     lazy var m = ModoraManager(
-        types: [Shared.self, WindowValue.self, Screens.self],
+        types: [Shared.self, WindowValue.self, Screens.self, ExtraRoutes.self],
         configuration: Window.configuration,
         applicationContext: Window.context,
         navigator: bridgeSession
@@ -84,6 +84,31 @@ final class Window: UIResponder, UIWindowSceneDelegate {
                     "active=\(m.sceneActivationState) proof=\(m.permitsHostAction) top=\(navigation.topViewController?.viewIfLoaded?.window === window)"
                 )
                 _ = try await m.open(Edit()) { [weak self] _ in self?.events += 1 }.value()
+                let originalID = m.presentationID
+                let child = UIViewController()
+                navigation.pushViewController(child, animated: false)
+                await settle(140)
+                _ = try await m.openAndWait(Extra())
+                guard navigation.viewControllers.count == 4, navigation.viewControllers[2] === child
+                else {
+                    log("ERROR mixed window push")
+                    return
+                }
+                navigation.popViewController(animated: false)
+                m.navigation.didChangeStack(in: navigation)
+                await settle(280)
+                await m.waitUntilIdle()
+                guard navigation.topViewController === child, m.presentationID == originalID,
+                    m.currentRouter?.task({}) == nil
+                else {
+                    log(
+                        "ERROR mixed window restore count=\(navigation.viewControllers.count) top=\(navigation.topViewController === child) id=\(m.presentationID == originalID) proof=\(m.permitsHostAction) retained=\(m.retainedPresentations.count) error=\(String(describing:m.lastError))"
+                    )
+                    return
+                }
+                navigation.popViewController(animated: false)
+                await settle(180)
+                log("PASS mixed window restore \(Self.windows.count)")
                 if Self.windows.count == 1 {
                     // 第二个场景可能使第一个窗口进入后台，必须在 A 仍活跃时发起返回。
                     shared = try await m.service(Shared.self)
@@ -207,4 +232,13 @@ final class WindowGate: RouteInterceptor {
         attempts += 1
         return await withCheckedContinuation { held = $0 }
     }
+}
+
+struct Extra: ModuleRoute, NavigationPolicyProviding {
+    var navigationPolicy: NavigationPolicy { .standard }
+}
+@RouteProvider
+enum ExtraRoutes {
+    @Route
+    static func view(_ route: Extra) -> UIViewController { UIViewController() }
 }

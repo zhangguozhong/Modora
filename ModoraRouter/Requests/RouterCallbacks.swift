@@ -25,7 +25,11 @@ extension ModoraManager {
         callbacks: R.Callbacks,
         source: ModuleRouter?
     ) -> NavigationRequest {
-        guard permitsHostAction, acceptsCallbackInput else {
+        guard
+            permitsHostAction
+                || (source == nil && (navigator as? HostCheckpoint)?.nativeOrigin() != nil),
+            acceptsCallbackInput
+        else {
             return NavigationRequest(rejected: ModoraError.injectionEnded)
         }
         guard !(route is any ActionRoute) else {
@@ -76,7 +80,7 @@ public extension ModuleRouter {
         }
         // 两种模式都绑定事件来源，禁止迟到子任务重新获取当前路由器借用新页面权限。
 
-        return PageActivation.$epoch.withValue(manager.activation, operation: deliver)
+        return PageActivation.$epoch.withValue(manager.pageTaskEpoch, operation: deliver)
     }
 
     /// 发送单个业务值。枚举关联值、可空值及协议对象也由编译器按路由契约检查。

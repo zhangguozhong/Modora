@@ -29,7 +29,14 @@ extension ModoraManager {
         guard request.returnOrigin == activation,
             let index = history.entries.firstIndex(where: { $0.live?.view.token == id }),
             let entry = history.entries[index].live, entry.view.generation == contextGeneration,
-            entry.view.id == activeModuleID, !entry.uses(disabledModuleIDs)
+            let target = modulesByID[entry.view.id],
+            // 旧模式允许同一实例被另一 Tab 的正式切换标记为 inactive。
+            // 同入口返回仍沿用原有契约，跨子应用才要求有效的存活访问。
+            target.routeSource != nil
+                || (instances[target.id] != nil
+                    && (target.id == activeModuleID
+                        || (liveVisits[target.id] != nil && moduleStates[target.id] == .active))),
+            !disabledModuleIDs.contains(target.id), !entry.uses(disabledModuleIDs)
         else { throw RequestFailure.replaced }
         try validateDeparture()
         try transaction.checkBudget()
@@ -42,6 +49,7 @@ extension ModoraManager {
         pageCompletion = nil
         dependencies.replacePageScope(entry.scope)
         receiver = entry.receiver
+        standalonePresentation = target.routeSource == nil ? nil : target
         presentation = entry.view
         if contextGeneration == entry.view.generation {
             pageCompletion = entry.reply?.isOpen == true ? entry.reply : nil

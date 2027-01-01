@@ -91,13 +91,13 @@ Manual binding blocks reads during asynchronous preparation and revokes access i
 
 ## Installation
 
-The examples use Modora 3.0.0. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 3.1.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `3.0.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `3.1.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -106,7 +106,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.0.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.1.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -123,25 +123,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '3.0.0'
+  pod 'Modora', '3.1.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '3.0.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '3.1.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '3.0.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '3.0.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 3.0.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '3.1.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '3.1.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 3.1.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '3.0.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '3.1.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '3.0.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '3.1.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.
@@ -289,7 +289,7 @@ final class Orders: SubApplication, SubApplicationEntryValidating {
 The example represents sign-in state with a Boolean. In a real project, read it from an injected session service. Validation runs after page construction and dependency preparation. To prevent construction and its side effects, use `shouldOpenModule` or `shouldOpenRoute`.
 
 - Validation runs on first presentation, entry from another sub-application and back navigation. It skips page changes within the same sub-application, prewarming, standalone routes, `resolve` and `perform`. Throw to reject entry and preserve the current page and history. Modora preserves `ModoraError` and reports other business errors and timeouts as `navigationRejected`.
-- Switching from A to B calls A.`subAppWillExit()` → B.`subAppWillEnter()` → A.`subAppDidExit()` → publish B → B.`subAppDidEnter()`. These callbacks describe logical presentation. Release exclusive resources in the old application's `willExit` and activate them in the new application's `didEnter`.
+- When A exits for the last time and B enters for the first time, the sequence is A.`subAppWillExit()` → B.`subAppWillEnter()` → A.`subAppDidExit()` → publish B → B.`subAppDidEnter()`. These callbacks describe logical presentation. Use them to hand off shared application state. A retained page can become hidden earlier. Manage page resources according to [visibility](#page-tasks-and-resource-lifetime).
 - If you previously unloaded an application in `subAppWillEnter()` to prevent entry, move the check to `validateEntry()` and throw. Navigation and unload requests from committed callbacks are queued. Sign-out and window disconnection immediately invalidate further presentation. Delivered callbacks cannot be undone.
 - Set `ModoraConfiguration.timeout.entryValidation` in seconds per window. The default `nil` sets no deadline. Nonpositive or nonfinite values reject immediately. A timeout, disconnection or external unload of an affected dependency revokes write access and requests cancellation. Once business code yields the main actor, the queue can proceed without waiting for that task to return.
 - `await modora.waitUntilIdle()` waits for the queue to drain. From the host, use `await modora.waitForCleanup()` to wait for physical cleanup. Resources stay alive until the task exits. Reentering the same cached instance can report `.busy`. Honor cancellation and avoid waiting for this window’s services, routes or cleanup during validation. Your code must manage synchronous blocking, tasks that never return, `Task.detached` and external side effects.
@@ -327,7 +327,7 @@ final class OrderViewModel {
 
 ### Session changes, cancellation and migration
 
-| Scenario | Behavior and guidance for 3.0.0 |
+| Scenario | Behavior and guidance for 3.1.0 |
 | --- | --- |
 | Account switch | `resetSession()` immediately hides the previous session cache from new models. Cleanup follows in queue order. Optional reads can return nil during this interval. If the next operation needs the new service, wait for `await modora.waitUntilIdle()` in the host before reading from the new model. |
 | Cancellation | Cleanup in a cancelled task can still synchronously read committed entries from a valid source. Creating a service or loading asynchronously requires an active task. Use optional properties or throwing projections across cancellation and sign-out boundaries. |
@@ -1166,7 +1166,7 @@ let modora = ModoraManager(configuration: configuration)
 ```
 
 - Keep using `open`, `openForResult` and `goBack()`. Save a `presentationID` for an exact `popTo(id)`, call `popToRoot()` for the oldest valid entry or `replace(route)` for the top alone. Only the final return target is reviewed. Construction or authorization failures preserve the original stack. A push at capacity fails to avoid silently dropping pending results.
-- Retention applies within one owner. Covered callbacks pause and results stay pending until restoration. Crossing owners falls back to lightweight history. Replacement, removal, reset and disconnection end the affected interactions. Avoid strong reference cycles in closures.
+- Covered callbacks pause and results stay pending until restoration. Replacement, removal, reset and disconnection end the affected interactions. Avoid strong reference cycles in closures.
 - Start `router.task { … }` at the user action to bind work to this activation. Leaving cancels the task and prevents stale submissions after restoration. Ordinary tasks created inside framework-bound callbacks can inherit their origin. External tasks, third-party callbacks and `Task.detached` cannot recover their original activation automatically. Network and database operations still need cooperative cancellation.
 - Existing projects can use the adapters below. Supply a safe public host page. Store edit state in a model because local `@State` may be rebuilt when protected views are detached.
 - Custom hosts must isolate covered content first. Capture `navigationReceipt` before the native transition and call `confirmNavigationDismissal(receipt, returningTo: id)` only on a completed pop. Ignore cancelled gestures. A failed review after a native pop clears that window's chain and displays safe content. If isolation is unavailable, disable direct native back gestures and call `goBack()` for review before presentation. Lightweight mode still supports `presentationDidDismiss`.
@@ -1174,6 +1174,56 @@ let modora = ModoraManager(configuration: configuration)
 ### Existing navigation
 
 Use one manager per window. Each navigation controller has a separate history. Bind after the root appears and before opening the first route. A failed attachment returns `false`. Existing single-page hosts and custom navigators still work.
+
+#### Cross-application navigation
+
+Set the option before creating each window’s manager. Keep the existing adapter and pass this configuration to the manager. The switch defaults to `false` so existing applications retain their entry and exit order. Independent route providers can share a retained stack without this switch.
+
+```swift
+var configuration = ModoraConfiguration()
+configuration.navigation.retention = .retained(
+    maximumDepth: configuration.navigation.maximumHistoryCount
+)
+configuration.navigation.retainsSubApplications = true
+```
+
+- On a supported stack, `open(route)` pushes a page. With ordinary pages, an order screen A can push a native detail X and open a payment route B. Returning from B reveals X. A regains input only after X leaves. Use `.standard` only for content safe to preview. Protected content and review requirements still apply.
+- `open(descriptor)` requests a home switch. If it would overwrite native history the adapter cannot safely preserve, it fails without replacing the stack. Single-page hosts and custom navigators keep their original behavior.
+- Each window counts committed visits per application, including parked tabs. The first visit enters and the last visit exits. Multiple applications can be active. `activeModuleID` identifies the logical entry, not proof of visibility. Pause camera, audio or other exclusive work when the page becomes hidden. Check this before opting in if older code relies on `subAppWillExit()`.
+- Returning to a retained application rechecks entry permissions. Use `goBack()` for an asynchronous review. A denied request preserves history for retry. An already changed hidden stack that cannot be validated is closed independently. Cascading unload of the current route group can close the managed segment and cancel pending results.
+- In UIKit, send `didChangeStack(in:)` from every actual mutation path, including `setViewControllers` when only middle pages change. For SwiftUI, bind the typed path through the adapter. No page-level synchronization is required.
+
+#### Page tasks and resource lifetime
+
+Start `router.task` when the user taps Submit. A late response can arrive after the user has left and returned to the same controller. Checking a weak reference or the current top controller alone misses that case. Binding a new task **inside the completion callback** can accidentally authorize an old result under a new activation.
+
+```swift
+router.task {
+    do {
+        let order = try await orders.submit()
+        try Task.checkCancellation()
+        router.open(PaymentRoute(orderID: order.id))
+    } catch {
+        guard !Task.isCancelled else { return }
+        showError(error)
+    }
+}
+```
+
+The order service and route above illustrate application code. A rejected start returns `nil`. After Modora observes the page leaving, it cancels bound work and rejects stale route submissions even on return. Ordinary child tasks may inherit origin without inheriting cancellation. Check cancellation before direct UI writes. Avoid retaining the controller across a long wait. Handle repeated taps within the same activation separately. Keep durable order reconciliation and idempotency in a service. Cancellation cannot undo a server commit.
+
+Keep the draft while pausing the scanner. In UIKit, start on `viewDidAppear`, pause on `viewWillDisappear` and reassess after a cancelled gesture. In SwiftUI, combine appearance with `scenePhase`. Check the owning scene and account for sheets that leave underlying views visible. Recheck permissions on resume. Make start and stop idempotent. Close page resources on scope release. Waiting for `subAppWillExit()` can leave a hidden camera running. Pause only the page's own playback. Coordinate shared audio and hardware across windows in the owning service.
+
+##### Loading, cancellation and retry
+
+Run the [UIKit](../Examples/Native/NativeApp.swift) or [SwiftUI](../Examples/Shared/ModoraExampleApp.swift) demo with `--navigation-adapter`. Each welcome page owns a [DemoRequest](../Examples/Shared/DemoRequest.swift). The delay and capture indicator are simulated locally. No network or camera access is needed.
+
+1. Tap “模拟请求后打开新页”. While the request runs, the progress indicator appears and both submission buttons are disabled. A second call cannot replace the active task. On success the demo submits one navigation request.
+2. Tap “取消请求” and immediately try again. Cancellation clears progress without an error. Completion of the cancelled task cannot clear the new task’s progress.
+3. Tap “模拟失败”. The current page stays visible and shows a retry message. Tap “重试” to run the success path.
+4. Leave before completion and return. The page cancels the request and clears progress and errors. A late response must not push a page.
+
+Loading covers the simulated request through route submission. It does not lock the window or wait for a transition. No task means no loading. If cancellation happens before the task body starts, a separate completion observer clears only the matching task. In production, handle navigation decisions separately from request failures.
 
 #### UIKit
 

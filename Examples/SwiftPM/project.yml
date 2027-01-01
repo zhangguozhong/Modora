@@ -25,7 +25,7 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: '15.0'
-    sources: [../Native]
+    sources: [../Native, ../Shared/DemoRequest.swift]
     dependencies:
       - package: Modora
         product: ModoraUIKit

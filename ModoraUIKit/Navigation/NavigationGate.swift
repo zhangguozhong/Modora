@@ -59,10 +59,11 @@ public struct NavigationGate {
             return false
         }
         if attachment.pending {
-            return attachment.operation != nil && attachment.staged?.last == ObjectIdentifier(page)
+            guard let staged = attachment.staged else { return false }
+            return attachment.operation != nil && staged.last == ObjectIdentifier(page)
                 && manager.permitsDelayedWrite
                 && navigationController.viewControllers.map(ObjectIdentifier.init)
-                    == attachment.expected
+                    == Array(staged.dropLast())
         }
         return true
     }
@@ -87,7 +88,9 @@ public struct NavigationGate {
         }
         guard
             (entry.page as? UIViewController)
-                === navigationController.viewControllers.dropLast().last
+                === navigationController.viewControllers.dropLast().last(where: {
+                    attachment.managed.contains(ObjectIdentifier($0))
+                })
                 && manager.allowsNativeBack(to: entry.token, protectingContent: false)
         else { return false }
         attachment.boundary.watchPop(attachment, top)

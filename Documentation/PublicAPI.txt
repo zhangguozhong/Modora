@@ -138,6 +138,7 @@ ModoraCore | ModoraConfiguration.Navigation | struct Navigation
 ModoraCore | ModoraConfiguration.Navigation.init(maximumHistoryCount:maximumNavigationHops:timing:retention:) | init(maximumHistoryCount: Int = 128, maximumNavigationHops: Int = 128, timing: NavigationTimingPolicy = .automatic, retention: ModoraConfiguration.PageRetention = .rebuild)
 ModoraCore | ModoraConfiguration.Navigation.maximumHistoryCount | var maximumHistoryCount: Int
 ModoraCore | ModoraConfiguration.Navigation.maximumNavigationHops | var maximumNavigationHops: Int
+ModoraCore | ModoraConfiguration.Navigation.retainsSubApplications | var retainsSubApplications: Bool
 ModoraCore | ModoraConfiguration.Navigation.retention | var retention: ModoraConfiguration.PageRetention
 ModoraCore | ModoraConfiguration.Navigation.timing | var timing: NavigationTimingPolicy
 ModoraCore | ModoraConfiguration.PageRetention | enum PageRetention

@@ -2,6 +2,9 @@ import Foundation
 
 @MainActor
 package final class ScheduledRequest {
+    /// 提交时锁定原生来源，宿主预写前重新验证。无来源请求不继承被覆盖页面的结果通道。
+    package var nativeOrigin: (@MainActor () -> Bool)?
+    package var explicitTarget = false
     package var receiver: UUID?
     package var sourceActivation: UUID?
     package var replaceTop = false

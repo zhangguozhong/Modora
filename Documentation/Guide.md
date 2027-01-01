@@ -91,13 +91,13 @@ func attach(_ model: ExistingModel, to modora: ModoraManager) async throws
 
 ## 安装
 
-以下示例使用 Modora 3.0.0。SwiftPM 和 CocoaPods 均支持按需导入。
+以下示例使用 Modora 3.1.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `3.0.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `3.1.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -106,7 +106,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.0.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.1.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -123,25 +123,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '3.0.0'
+  pod 'Modora', '3.1.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '3.0.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '3.1.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '3.0.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '3.0.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 3.0.0'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '3.1.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '3.1.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 3.1.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '3.0.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '3.1.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '3.0.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '3.1.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。
@@ -289,7 +289,7 @@ final class Orders: SubApplication, SubApplicationEntryValidating {
 示例用布尔值表示登录状态。实际项目可从已注入的会话服务读取。校验在页面构建和依赖准备完成后执行，不能拦截更早的构造副作用。需要提前拒绝构建时使用 `shouldOpenModule` 或 `shouldOpenRoute`。
 
 - 首次展示、跨子应用打开和返回时校验。同一子应用内换页、预热、独立路由、`resolve` 和 `perform` 不触发。拒绝时抛错，原页与返回记录保持不变。框架保留 `ModoraError`，其他业务错误和超时报告为 `navigationRejected`。
-- A 到 B 的正式顺序为 A.`subAppWillExit()` → B.`subAppWillEnter()` → A.`subAppDidExit()` → 发布 B → B.`subAppDidEnter()`。这些是逻辑展示通知。建议在旧应用的 `willExit` 交出独占资源，在新应用的 `didEnter` 启用资源。
+- A 最后一次退出并且 B 首次进入时的正式顺序为 A.`subAppWillExit()` → B.`subAppWillEnter()` → A.`subAppDidExit()` → 发布 B → B.`subAppDidEnter()`。这些是逻辑展示通知。这些回调适合交接子应用共享状态。保活时页面可能先隐藏，页面独占资源应按[页面可见性](#页面任务与资源启停)启停。
 - 以前在 `subAppWillEnter()` 内调用卸载来拒绝进入的代码，应迁至 `validateEntry()` 并抛错。正式通知中的导航和卸载排队执行。登出和断窗立即撤销后续展示权限，已发出的通知无法撤销。
 - 每个窗口可通过 `ModoraConfiguration.timeout.entryValidation` 设置校验秒数。默认 `nil` 表示不限时，非正数或非有限值立即拒绝。超时、断窗或外部卸载相关依赖会撤销本次写入权限并请求取消。只要业务让出主执行器，窗口就能继续处理后续命令，无需等待旧任务返回。
 - `await modora.waitUntilIdle()` 等待队列空闲。宿主需要等待实际销毁时使用 `await modora.waitForCleanup()`。旧任务退出前保留相关资源，再次进入同一缓存实例可能得到 `.busy`。请响应取消，勿在校验中等待本窗口的服务、路由或清理。同步阻塞、永不返回的任务、`Task.detached` 和外部副作用需由业务自行管理。
@@ -327,7 +327,7 @@ final class OrderViewModel {
 
 ### 会话切换、取消与旧代码迁移
 
-| 场景 | 3.0.0 的行为和接入建议 |
+| 场景 | 3.1.0 的行为和接入建议 |
 | --- | --- |
 | 切换账号 | `resetSession()` 立即使旧会话缓存对新模型不可见，资源随后按队列顺序清理。此时可选读取可能返回 nil。需要立即使用新服务时，在宿主等待 `await modora.waitUntilIdle()`，再通过新模型读取。 |
 | 任务取消 | 取消后的清理代码仍可同步读取来源有效的已提交缓存。新建服务和异步加载需要有效任务。跨越取消或注销边界时用可选属性或抛错投影。 |
@@ -1166,7 +1166,7 @@ let modora = ModoraManager(configuration: configuration)
 ```
 
 - 继续用 `open`、`openForResult` 和 `goBack()`。保存 `presentationID` 后可用 `popTo(id)` 精确返回，`popToRoot()` 返回最早的有效记录，`replace(route)` 仅替换栈顶。返回只审核最终目标。构建或授权失败保留原栈。达到保留上限时新压栈失败，避免静默丢弃未完成的结果。
-- 保留限于同一宿主。覆盖期间回调暂停、结果等待，恢复后继续。跨宿主切换退回轻量历史。替换、移除、重置和断窗会结束相应交互。业务闭包仍应避免强引用循环。
+- 覆盖期间回调暂停、结果等待，恢复后继续。替换、移除、重置和断窗会结束相应交互。业务闭包仍应避免强引用循环。
 - 在用户操作发生时调用 `router.task { … }` 绑定异步工作。离开本次展示会取消任务，恢复后旧任务也无权向新一轮展示提交。框架绑定的回调中创建的普通子任务可继承来源。外部普通任务、第三方回调和 `Task.detached` 无法自动还原创建时的来源。网络和数据库操作仍由业务协作取消。
 - 已有项目可使用下面的适配器，宿主根页必须能安全公开展示。编辑状态请保存在模型里，受保护视图移除后局部 `@State` 可能重建。
 - 自定义宿主先隔离旧内容，在原生转场开始前保存 `navigationReceipt`，仅成功离栈时调用 `confirmNavigationDismissal(receipt, returningTo: id)`。取消手势不发回执。已离栈后审核失败会清空该窗口导航链并显示安全内容。不能预先隔离的宿主应禁用直接返回手势，通过 `goBack()` 先审核再展示。轻量模式仍支持 `presentationDidDismiss`。
@@ -1174,6 +1174,56 @@ let modora = ModoraManager(configuration: configuration)
 ### 接入已有导航
 
 每个窗口持有自己的管理器。不同导航栈分别保存历史。根页面挂窗后、首次打开前完成绑定。绑定失败返回 `false`。现有单页宿主和自定义导航器仍然可用。
+
+#### 跨子应用导航
+
+每个窗口在创建管理器前设置以下选项，沿用原有栈适配器，并把配置传给管理器。开关默认关闭，保留旧工程的子应用进出顺序。独立路由提供者之间的保活无需此开关。
+
+```swift
+var configuration = ModoraConfiguration()
+configuration.navigation.retention = .retained(
+    maximumDepth: configuration.navigation.maximumHistoryCount
+)
+configuration.navigation.retainsSubApplications = true
+```
+
+- 在支持的栈内，`open(route)` 打开页面。普通订单页 A 通过系统 API 推入详情 X，再从 X 打开支付路由 B。返回 B 的上一层先显示 X，X 离开后 A 才恢复操作权限。只有可公开预览的页面才使用 `.standard`，内容保护和审核策略始终生效。
+- `open(descriptor)` 请求正式切换首页。如果必须覆盖无法安全保留的原生历史，拒绝本次切换并保留原栈。单页宿主和自定义导航器沿用原行为。
+- 每个窗口按子应用统计已提交的访问，包含隐藏的 Tab。首次访问进入，最后一次离开才退出。多个子应用可以同时为 active。`activeModuleID` 指向逻辑入口，不能证明页面可见。相机、音频等独占资源应随页面隐藏暂停。旧工程若依靠 `subAppWillExit()` 交出资源，请先核对再启用。
+- 返回保活的子应用时重新校验进入权限。需要异步审核时通过 `goBack()` 发起，拒绝后保留历史供重试。隐藏栈已被强制修改且无法完成校验时，仅关闭该栈的受管区段。级联卸载当前路由组可能关闭整个受管区段并取消等待结果。
+- UIKit 在每个实际改栈出口发送 `didChangeStack(in:)`，包括只删除中间页的 `setViewControllers`。SwiftUI 使用适配器的类型化路径绑定。业务页面无需手动同步。
+
+#### 页面任务与资源启停
+
+用户点击提交时就调用 `router.task`。请求完成前，用户可能离开订单页，又回到同一个控制器。仅检查弱引用或栈顶会漏掉这种情况。**等网络回调到达才创建任务**，可能让旧结果获得新一轮展示的权限。
+
+```swift
+router.task {
+    do {
+        let order = try await orders.submit()
+        try Task.checkCancellation()
+        router.open(PaymentRoute(orderID: order.id))
+    } catch {
+        guard !Task.isCancelled else { return }
+        showError(error)
+    }
+}
+```
+
+订单服务和路由为业务示意。无法启动时返回 `nil`。框架观察到页面离开后会取消受管任务，返回同一页也会拒绝旧来源的路由提交。普通子任务可能继承来源，但不自动继承取消。直接更新 UI 前仍需检查取消，长时间等待时避免强持有控制器。同一激活周期内的重复点击需单独处理。订单对账、幂等和跨页同步交给服务，取消页面任务无法撤销服务端已完成的订单。
+
+保留草稿时可以暂停扫码。UIKit 在 `viewDidAppear` 启动、`viewWillDisappear` 暂停，手势取消后重新判断。SwiftUI 结合出现、消失和 `scenePhase`。同时关注所属窗口失活、弹窗未完全遮挡等情况，恢复前复核权限。启停应可重复调用，页面作用域结束时最终清理。等到 `subAppWillExit()` 才停相机，隐藏页可能仍在采集。只暂停本页播放器，共享音频和硬件由所属服务跨窗口协调。
+
+##### 加载提示、取消与重试
+
+运行 [UIKit](../Examples/Native/NativeApp.swift) 或 [SwiftUI](../Examples/Shared/ModoraExampleApp.swift) 示例，添加启动参数 `--navigation-adapter`。每个欢迎页独享一个 [DemoRequest](../Examples/Shared/DemoRequest.swift)。请求延迟和采集状态均在本地模拟，无需网络或相机权限。
+
+1. 点击“模拟请求后打开新页”。请求期间显示进度，两个提交按钮同时禁用。即使重复调用，也不会替换当前任务。成功后只提交一次跳转。
+2. 点击“取消请求”后立即再试。取消时恢复交互且不提示失败，旧任务结束不会关闭新请求的进度提示。
+3. 点击“模拟失败”。页面保留并显示失败提示，点击“重试”走正常请求流程。
+4. 请求完成前离开再返回。页面离开时取消请求，清除进度与错误提示，旧请求不能再跳转。
+
+加载提示覆盖模拟请求到提交路由这段时间，保留系统返回，不锁定窗口，也不等待转场结束。路由器拒绝启动时不进入加载状态。任务在执行闭包前就被取消时，独立的完成观察只清理对应任务。实际项目应分别处理请求失败和导航审核结果。
 
 #### UIKit
 

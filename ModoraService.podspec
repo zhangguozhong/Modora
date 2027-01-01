@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'ModoraService'
-  s.version = '3.0.0'
+  s.version = '3.1.0'
   s.summary = 'Service factories, scopes and dependency injection for Modora.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'

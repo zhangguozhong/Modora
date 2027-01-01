@@ -3,7 +3,9 @@ import Foundation
 extension ModoraManager {
     /// 主动销毁不禁用注册入口。仍被其他实例使用时必须保留提供者。
     func destroyIfUnused(_ item: ModuleDescriptor) {
-        if let hit = retainedEntries.first(where: { $0.uses([item.id]) }), let page = hit.scope {
+        if let hit = (retainedEntries + inactivePages).first(where: { $0.uses([item.id]) }),
+            let page = hit.scope
+        {
             reportError(.destructionRejected(module: item.type, consumer: page.owner.type))
             return
         }
@@ -16,6 +18,7 @@ extension ModoraManager {
         if item.routeSource != nil {
             if standalonePresentation?.id == item.id {
                 presentationOperations?.exitModule(item)
+                discardRetainedPages()
                 history.removeAll()
             } else {
                 history.removeAll {
@@ -58,16 +61,21 @@ package enum ModuleUnloader {
     /// 退出和销毁回调可以同步提交下一条命令。这里不挂起、不重新查表，
     /// 串行队列保证后续窗口切换不会插入本次释放过程。
     static func apply(_ plan: ModuleUnloadPlan, in manager: ModoraManager) {
+        let hadPage = manager.presentation != nil
         let victims = plan.disabled
         manager.purgeInactiveStacks(victims)
         manager.removeAffectedPages(victims)
         // 路由入口不再出现在模块创建序列里，必须单独结束可见页面。
         if let item = manager.standalonePresentation, victims.contains(item.id) {
             manager.presentationOperations?.exitModule(item)
+        } else if manager.presentation != nil, let page = plan.exitingPage {
+            manager.presentationOperations?.exitModule(page)
+        }
+        // 失去当前访问也可能源于接收方失效或页面专用依赖被卸载。物理区段
+        // 随之关闭，必须先取消全部保留交互，再删除轻量历史，避免留下悬挂结果。
+        if hadPage && manager.presentation == nil {
             manager.discardRetainedPages()
             manager.history.removeAll()
-        } else if let page = plan.exitingPage {
-            manager.presentationOperations?.exitModule(page)
         }
         if !plan.scopes.isEmpty {
             manager.finishResolvedScopes(plan.scopes)

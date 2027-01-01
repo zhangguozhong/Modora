@@ -71,6 +71,7 @@ extension ModoraManager {
         policy: NavigationPolicy
     ) async throws {
         guard let host = navigator as? HostCheckpoint else { return }
+        guard scheduler.running?.nativeOrigin?() != false else { throw RequestFailure.replaced }
         try transaction.validate(in: self)
         let timeout = min(host.hostTimeout, transaction.deadline?.remaining ?? host.hostTimeout)
         let pendingPresentation = PendingPresentation(self, transaction, timeout: timeout)

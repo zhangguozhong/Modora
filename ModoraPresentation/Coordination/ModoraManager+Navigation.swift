@@ -125,10 +125,16 @@ extension ModoraManager: PresentationOperations {
         try validateDeparture()
         // 预提交和最终发布共享同一份保留决策，重建返回不能把已丢弃的访问投影到 UIKit。
         let replacing = scheduler.running?.replaceTop == true
+        // 只有显式的页面请求能跨所有者压栈。打开子应用首页继续走原切换流程。
+        let layered =
+            supportsRetainedVisits
+            && (configuration.navigation.retainsSubApplications
+                || (standalonePresentation != nil && item.routeSource != nil))
         let same = presentation?.id == item.id
         let shouldRetain =
-            !replacing && retentionDepth > 0 && same && navigation == .push
-            && (route != nil || presentation?.route != nil)
+            !replacing && presentation != nil && retentionDepth > 0
+            && navigation == .push
+            && (same ? (route != nil || presentation?.route != nil) : layered && route != nil)
         if replacing && !same && !retainedEntries.isEmpty { throw RequestFailure.unavailable }
         if shouldRetain && retainedEntries.count >= retentionDepth { throw RequestFailure.capacity }
         // SwiftUI 与 UIKit 使用同一次访问的目标身份。跨入口的轻量历史也按同一规则计算。
@@ -206,7 +212,8 @@ extension ModoraManager: PresentationOperations {
             modulesByID[$0.id]
         }
         // 同一子应用内切换参数路由会生成新页面，但不重复触发子应用级退出和进入。
-        let entering = prior?.id != item.id
+        let switching = prior?.id != item.id && !shouldRetain
+        let entering = prior?.id != item.id && liveVisits[item.id] == nil
         try transaction.validate(in: self)
         if lastError != nil {
             lastError = nil
@@ -235,6 +242,33 @@ extension ModoraManager: PresentationOperations {
         try validateDeparture()
         try finishPresentation(transaction)
         transaction.commit(in: self)
+        registerVisit(item, scope: transaction.candidatePage)
+        if !shouldRetain {
+            if !replacing && !retainedEntries.isEmpty { discardRetainedPages() }
+            invalidatePageSubscription()
+        }
+        if entering || switching {
+            // 旧页先交出独占资源。announceExit 用展示令牌去重，exitModule 可安全复用它。
+            if switching, let old = previous {
+                announceExit(old)
+            }
+            if entering, transaction.isCurrent(in: self), let app {
+                withModuleCallback(item.id) {
+                    app.subAppWillEnter()
+                }
+            }
+            // 即使 will 回调中发生重置，也要完整结束旧页，避免重复退出或悬挂作用域。
+            if switching, let old = previous {
+                exitModule(old)
+            }
+        }
+        guard transaction.generation == contextGeneration else {
+            transaction.candidatePage?.release()
+            transaction.candidatePage = nil
+            return
+        }
+        // willEnter 允许同步登出或断窗。必须等代次检查通过后再移交旧作用域与
+        // 结果通道，否则重置既找不到旧展示，也无法从历史中取消它。
         var retained: PresentationEntry?
         if shouldRetain, let prior {
             retained = PresentationEntry(
@@ -244,30 +278,6 @@ extension ModoraManager: PresentationOperations {
                 receiver: receiver
             )
             pageCompletion = nil
-        } else if !replacing && !retainedEntries.isEmpty {
-            discardRetainedPages()
-        }
-        // 在退出通知和同模块换页的清理回调之前撤销旧订阅。候选事务失败不会抵达这里。
-        invalidatePageSubscription()
-        if entering {
-            // 旧页先交出独占资源。announceExit 用展示令牌去重，exitModule 可安全复用它。
-            if let old = previous {
-                announceExit(old)
-            }
-            if transaction.isCurrent(in: self), let app {
-                withModuleCallback(item.id) {
-                    app.subAppWillEnter()
-                }
-            }
-            // 即使 will 回调中发生重置，也要完整结束旧页，避免重复退出或悬挂作用域。
-            if let old = previous {
-                exitModule(old)
-            }
-        }
-        guard transaction.generation == contextGeneration else {
-            transaction.candidatePage?.release()
-            transaction.candidatePage = nil
-            return
         }
         // 替换只结束栈顶。批量返回在提交点一次性消费目标及其上方的记录。
         if !replacing {
@@ -312,7 +322,7 @@ extension ModoraManager: PresentationOperations {
             generation: transaction.generation,
             navigationPolicy: policy
         )
-        if entering && transaction.isCurrent(in: self) {
+        if entering && item.routeSource == nil && transaction.isCurrent(in: self) {
             moduleStates[item.id] = .active
             if transaction.isCurrent(in: self) {
                 moduleOperations?.dispatchLifecycleEvent(.enter, to: item)
@@ -322,7 +332,9 @@ extension ModoraManager: PresentationOperations {
 
     /// willExit 内可能发出重置或断开。后续清理复用相同页面标识，每页只通知一次。
     package func announceExit(_ item: ModuleDescriptor) {
-        guard let token = presentationID, token != exitingToken else {
+        guard liveVisits[item.id, default: 0] <= 1, let token = presentationID,
+            token != exitingToken
+        else {
             return
         }
         exitingToken = token
@@ -336,11 +348,49 @@ extension ModoraManager: PresentationOperations {
     /// 结束当前页面的逻辑展示，模块实例仍可按保留策略继续存在。
     /// 所有退出均从此处发出意图通知。候选进入失败时不会抵达此处。
     package func exitModule(_ item: ModuleDescriptor) {
+        let last = liveVisits[item.id, default: 0] <= 1
         announceExit(item)
         exitingToken = nil
         standalonePresentation = nil
         presentation = nil
+        if last { moduleStates[item.id] = .inactive }
         dependencies.replacePageScope(nil)
+        guard last else { return }
+        moduleOperations?.dispatchLifecycleEvent(.exit, to: item)
+    }
+}
+
+extension ModoraManager {
+    /// 自定义单页导航器和纯 Swift 项目没有物理栈确认能力，继续按原有策略重建。
+    private var supportsRetainedVisits: Bool {
+        (navigator as? NavigationSession)?.captureNative != nil
+    }
+
+    /// 仅在宿主确认、事务提交后登记。先登记新访问，再移除旧访问，避免
+    /// 从 B 显式切回 A 首页时先清空 A 的历史，造成虚假的退出和再次进入。
+    private func registerVisit(_ item: ModuleDescriptor, scope: ResourceScope?) {
+        guard configuration.navigation.retainsSubApplications, item.isSubApp,
+            let scope, supportsRetainedVisits
+        else { return }
+        liveVisits[item.id, default: 0] += 1
+        scope.endVisit = { [weak self] in
+            self?.endVisit(item)
+        }
+    }
+
+    /// 关闭历史、隐藏栈或回退时，旧页面已从展示中摘除，不能再用当前栈顶判断来源。
+    /// 正式切换已通过 exitModule 发出退出时，这里只扣减计数，避免重复派发。
+    private func endVisit(_ item: ModuleDescriptor) {
+        guard let count = liveVisits[item.id] else { return }
+        if count > 1 {
+            liveVisits[item.id] = count - 1
+            return
+        }
+        liveVisits[item.id] = nil
+        guard moduleStates[item.id] == .active else { return }
+        withModuleCallback(item.id) {
+            (instances[item.id] as? SubApplicationLifecycle)?.subAppWillExit()
+        }
         moduleStates[item.id] = .inactive
         moduleOperations?.dispatchLifecycleEvent(.exit, to: item)
     }

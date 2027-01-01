@@ -6,7 +6,7 @@
 
 跨主版本对比时，[迁移清单](API-2-to-3.json) 逐项列出允许删除的接口和三个从可写计算属性转为可写存储属性的配置项。协议默认实现和协议要求分别检查。相同主版本不适用任何豁免。对照[中文迁移说明](Guide.md#迁移到-30)及[英文迁移说明](Guide.en.md#migrating-to-30)验证旧业务迁移路径。
 
-3.0.0 已冻结[公开声明](PublicAPI.txt)。与旧版本比较时允许兼容扩展，当前版本通过 `--exact` 同时拒绝清单外的新增声明。结果路由与 UIKit 的迁移由 `Tests/plain.sh` 和 `Tests/UIKitContracts.sh` 从包外校验。后者依赖 `Examples/verify.sh` 生成的 SwiftPM 与 Pod 产物。核对旧方法时应分别编译两个返回重载，同时保留原生 UIKit 调用，避免全局替换。
+3.1.0 已冻结[公开声明](PublicAPI.txt)。与旧版本比较时允许兼容扩展，当前版本通过 `--exact` 同时拒绝清单外的新增声明。结果路由与 UIKit 的迁移由 `Tests/plain.sh` 和 `Tests/UIKitContracts.sh` 从包外校验。后者依赖 `Examples/verify.sh` 生成的 SwiftPM 与 Pod 产物。核对旧方法时应分别编译两个返回重载，同时保留原生 UIKit 调用，避免全局替换。
 
 ## 候选版本
 
@@ -24,7 +24,7 @@
 
 ## 组合接入与迁移检查
 
-- 以 `bash Tools/check-api.sh 2.7.0` 对比迁移前的版本。`bash Tests/plain.sh` 还会确认已移除的入口和缺少手写钩子的实现无法编译。SPM 和 Pod 须覆盖三个基础功能的七种组合、两个可选产品各自独立、二者组合和五项全选。核对默认入口未引入可选依赖。
+- 以 `bash Tools/check-api.sh 3.0.0` 核对增量 API 与 3.0 的兼容性。`bash Tests/plain.sh` 还会确认已移除的入口和缺少手写钩子的实现无法编译。SPM 和 Pod 须覆盖三个基础功能的七种组合、两个可选产品各自独立、二者组合和五项全选。核对默认入口未引入可选依赖。
 - 用 `bash Tests/RegistrationIdentity.sh` 验证条件分支、同数量错类型和作用域反例。`verify.sh` 另将静态库的预期声明与实际加载清单对比。多目标项目须为每个目标传入实际编译条件和模块名。不能从二进制段长度推断类型身份。
 - 运行 RequestStress、TransactionStress、RouteMemory 和 IsolationStress。分别记录优化构建的空闲堆变化、弱引用和释放次数，以及 AddressSanitizer 的诊断。分配器隔离缓存会影响采样，不能只用进程峰值判断泄漏。
 - 在模拟器验证外部链接时，检查当前窗口和目标页参数。另以单元测试覆盖来源不符、参数重名、非法路径和映射冲突。允许来源仅限制入口，业务仍需自行验证登录状态与资源访问权限。

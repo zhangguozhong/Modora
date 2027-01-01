@@ -120,6 +120,29 @@ final class NavigationAttachment {
                 return
             }
             self.updateBackNavigationPolicy()
+            // 卸载中间页面可能只缩短历史而不改变栈顶。只移除能证明属于本次
+            // 快照的旧控制器，保留原生中间页面，不能按数组长度直接截断。
+            if !self.pending, self.owns, let nav = self.nav, let m = self.manager,
+                !frame.ids.isEmpty, frame.ids.count < self.managed.count,
+                m.navigationAttachment === self, frame.ids.last == m.presentationID,
+                let top = m.currentPage as? VC
+            {
+                let pages = m.retainedPresentations.compactMap { $0.page as? VC } + [top]
+                let keep = pages.map(ObjectIdentifier.init)
+                let removed = self.managed.subtracting(keep)
+                if keep.count == frame.ids.count,
+                    self.expected.filter(self.managed.contains).filter({ !removed.contains($0) })
+                        == keep
+                {
+                    for page in nav.viewControllers where removed.contains(ObjectIdentifier(page)) {
+                        self.rejected.add(page)
+                    }
+                    self.managed.subtract(removed)
+                    self.expected.removeAll(where: removed.contains)
+                    self.prefix = Array(self.expected.prefix(while: { !self.managed.contains($0) }))
+                    self.events.changed()
+                }
+            }
             if frame.ids.isEmpty && !self.pending && self.owns, let nav = self.nav {
                 let keep = nav.viewControllers.filter {
                     !self.managed.contains(ObjectIdentifier($0))
@@ -152,6 +175,24 @@ final class NavigationAttachment {
             return navigationController.viewControllers.map(ObjectIdentifier.init) == self.staged
                 && VisibleControllerResolver.locate(hostWindow)
                     === navigationController.topViewController
+        }
+        session.captureNative = { [weak self] in
+            guard let self, let nav = self.nav, let top = nav.topViewController,
+                let window = self.window,
+                !self.managed.isEmpty, !self.managed.contains(ObjectIdentifier(top)),
+                !self.pending
+            else { return nil }
+            guard self.valid, !self.suspended, VisibleControllerResolver.locate(window) === top
+            else { return { false } }
+            let base = nav.viewControllers.map(ObjectIdentifier.init)
+            guard base.starts(with: self.expected) else { return nil }
+            return { [weak self, weak nav, weak top] in
+                guard let self, let nav, let top, let window = self.window else { return false }
+                return self.valid && !self.pending && !self.suspended
+                    && nav.topViewController === top
+                    && VisibleControllerResolver.locate(window) === top
+                    && nav.viewControllers.map(ObjectIdentifier.init) == base
+            }
         }
         session.hostProof = { [weak self] in self?.proof == true }
         session.prepareHost = { [weak self] value in

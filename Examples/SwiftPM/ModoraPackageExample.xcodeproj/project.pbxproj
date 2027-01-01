@@ -9,13 +9,16 @@
 /* Begin PBXBuildFile section */
 		1AE006BD17A5DD34C1149DDA /* ModoraUIKit in Frameworks */ = {isa = PBXBuildFile; productRef = C106D450842D78ABF452646E /* ModoraUIKit */; };
 		4BF9454AA8D46E937E8A1469 /* ModoraExampleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57F34A560174CF786CB5FCD2 /* ModoraExampleApp.swift */; };
+		825A98B2203DA39C5553D771 /* DemoRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D999D028AFBE380D67E0ACE /* DemoRequest.swift */; };
 		DD53BFD3F1B86E5F455F5704 /* Modora in Frameworks */ = {isa = PBXBuildFile; productRef = DE05FB53582B8CE0402C01D7 /* Modora */; };
 		F16B2B7874F1C21DE9DD2F99 /* NativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0B36BF27337ADCF657D05E4 /* NativeApp.swift */; };
+		FD1D26F629B916B822DADDEA /* DemoRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D999D028AFBE380D67E0ACE /* DemoRequest.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		06A5E966419635F665CA3426 /* ModoraNativePackageExample.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ModoraNativePackageExample.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		33CD6A231EDEDA273A8A28A9 /* ModoraPackageExample.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ModoraPackageExample.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D999D028AFBE380D67E0ACE /* DemoRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoRequest.swift; sourceTree = "<group>"; };
 		57F34A560174CF786CB5FCD2 /* ModoraExampleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModoraExampleApp.swift; sourceTree = "<group>"; };
 		802E600B95FA5153422C3976 /* ModoraDemo */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ModoraDemo; path = ../..; sourceTree = SOURCE_ROOT; };
 		D0B36BF27337ADCF657D05E4 /* NativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeApp.swift; sourceTree = "<group>"; };
@@ -44,6 +47,7 @@
 		19D14027613E5B7BB921C986 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				4D999D028AFBE380D67E0ACE /* DemoRequest.swift */,
 				57F34A560174CF786CB5FCD2 /* ModoraExampleApp.swift */,
 			);
 			name = Shared;
@@ -166,6 +170,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				825A98B2203DA39C5553D771 /* DemoRequest.swift in Sources */,
 				4BF9454AA8D46E937E8A1469 /* ModoraExampleApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -174,6 +179,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FD1D26F629B916B822DADDEA /* DemoRequest.swift in Sources */,
 				F16B2B7874F1C21DE9DD2F99 /* NativeApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

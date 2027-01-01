@@ -36,7 +36,7 @@ public struct ModoraConfiguration: Equatable, Sendable {
             self.systemEvent = systemEvent
         }
     }
-    /// 默认按路由重新构造目标。保留模式仅在同一业务入口内保存访问对象，不持久化任何闭包。
+    /// 默认按路由重新构造目标。保留深度限制当前导航栈内的存活访问，不持久化任何闭包。
     public enum PageRetention: Equatable, Sendable {
         case rebuild
         case retained(maximumDepth: Int)
@@ -47,6 +47,11 @@ public struct ModoraConfiguration: Equatable, Sendable {
         public var maximumNavigationHops: Int
         public var timing: NavigationTimingPolicy
         public var retention: PageRetention
+
+        /// 允许内置栈适配器在跨子应用打开路由时保留来源实例、页面和服务。
+        /// 默认关闭，旧工程继续在切换子应用时交出独占资源。开启后，最后一次访问
+        /// 结束才派发退出。页面可见性仍由宿主决定，显式打开子应用首页仍是正式切换。
+        public var retainsSubApplications = false
 
         public init(
             maximumHistoryCount: Int = 128,

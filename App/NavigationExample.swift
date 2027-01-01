@@ -31,6 +31,8 @@ struct NavigationExample: View {
 
     private static func manager(for adapter: SwiftUINavigationAdapter<Entry>) -> ModoraManager {
         var options = ModoraConfiguration(navigation: .init(timing: .whenActive))
+        // 仅系统栈适配器采用跨子应用保活，业务页面继续使用原生导航。
+        options.navigation.retainsSubApplications = true
         options.navigation.retention = .retained(
             maximumDepth: options.navigation.maximumHistoryCount
         )

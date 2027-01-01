@@ -20,7 +20,8 @@ extension ModoraManager {
     package var acceptsInput: Bool {
         guard
             PageActivation.epoch == nil
-                || (PageActivation.epoch == activation && pendingNative == nil)
+                || (PageActivation.epoch == pageTaskEpoch && pendingNative == nil
+                    && !Task.isCancelled)
         else {
             rejectedPageInputCount &+= 1
             return false

@@ -32,7 +32,7 @@ Modora supports [existing UIKit and SwiftUI navigation](Documentation/Guide.en.m
 Add the repository in Xcode and select the products you need, or declare the dependency in `Package.swift`.
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.0.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.1.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraService", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -47,7 +47,7 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '3.0.0'
+  pod 'Modora', '3.1.0'
 end
 ```
 
@@ -56,7 +56,7 @@ Prefer the umbrella pod for apps. A routing-only SDK can depend directly on `Mod
 For all three features without UI adapters, replace the pod declaration with
 
 ```ruby
-pod 'Modora', '3.0.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '3.1.0', :subspecs => %w[Module Router Service]
 ```
 
 ## On-demand service injection
@@ -84,6 +84,12 @@ final class ProfileModel {
 ```
 
 Use `@Injected` only for guaranteed services, `@OptionalInjected` for services that may be missing, and `@LazyInjected` with `try await service.value` for asynchronous access.
+
+## Cross-application navigation
+
+Keep native navigation inside each module. With a UIKit or typed SwiftUI stack adapter, set `configuration.navigation.retainsSubApplications = true` before creating the manager to keep the source application alive across `open(route)`. The default is off. Use `open(descriptor)` for an application switch. [Lifecycle and host integration](Documentation/Guide.en.md#cross-application-navigation)
+
+Bind delayed navigation with `router.task` at the tap. Both demos show progress, cancellation and retry. Pause page-owned capture when hidden. [Page tasks and resource lifetime](Documentation/Guide.en.md#page-tasks-and-resource-lifetime)
 
 ## Documentation and examples
 

@@ -16,6 +16,8 @@ public final class ModoraManager: ObservableObject {
     let registryIssues: [ModoraError]
     package let modulesByID: [ModuleDescriptor.ID: ModuleDescriptor]
     package var storage = ModuleStorage()
+    // 当前窗口内，每份已提交的页面作用域只登记一次。转移到保活区、其他 Tab 不改变计数。
+    package var liveVisits: [ModuleDescriptor.ID: Int] = [:]
 
     /// 每次创建都分配新身份。应用级实例跨登录保留，旧任务仍受独立的会话代次约束。
     package var instanceOrigins: [ModuleDescriptor.ID: OperationOrigin.Instance] = [:]
@@ -94,6 +96,19 @@ public final class ModoraManager: ObservableObject {
                 previous?.cancel()
                 if let presentation {
                     scheduler.running?.didPublish(presentation.token, in: self)
+                }
+            }
+            // 独立组没有子应用实例。仅同步逻辑入口，覆盖不派发子应用退出。
+            if oldValue?.id != presentation?.id {
+                if let id = oldValue?.id, modulesByID[id]?.routeSource != nil,
+                    moduleStates[id] == .active
+                {
+                    moduleStates[id] = .inactive
+                }
+                if let id = presentation?.id, modulesByID[id]?.routeSource != nil,
+                    !disabledModuleIDs.contains(id)
+                {
+                    moduleStates[id] = .active
                 }
             }
             deferredBack = false
@@ -188,7 +203,18 @@ public final class ModoraManager: ObservableObject {
     /// 只保存显式通过 router.task 发起的任务。切换访问时先摘除再取消，允许取消回调重入。
     var pageTasks: [UUID: Task<Void, Never>] = [:]
     package var receiver: UUID?
-    package var activation = UUID()
+    package var activation = UUID() {
+        didSet { coveredTaskEpoch = nil }
+    }
+    // 原生页面覆盖时导航回执仍有效，已离开可见期的任务却不能重新取得权限。
+    // 首次覆盖前直接沿用回执，避免在普通打开路径上额外分配标识。
+    private var coveredTaskEpoch: UUID?
+    package var pageTaskEpoch: UUID { coveredTaskEpoch ?? activation }
+
+    package func suspendPageTasks() {
+        coveredTaskEpoch = UUID()
+        cancelPageTasks()
+    }
     /// 永久关闭后禁止无展示端的请求。正常退回宿主保留连接，仍允许下次打开。
     package var navigationHostClosed = false
     /// 保留策略按窗口固定；上限同时受轻量历史容量约束。
@@ -307,7 +333,14 @@ extension ModoraManager {
     /// 先完成存储变更，再从栈顶开始取消回调、释放页面作用域。
     package func trimInactiveStack(_ holder: AnyObject, keeping ids: [ObjectIdentifier]) -> Bool {
         guard exitGuard == nil,
-            let removed = inactive.trim(holder, keeping: ids, generation: contextGeneration)
+            let removed = inactive.trim(
+                holder,
+                keeping: ids,
+                generation: contextGeneration,
+                requiresApproval: { [moduleOperations] in
+                    moduleOperations?.requiresEntryCheck($0) == true
+                }
+            )
         else { return false }
         PresentationEntry.releaseInReverseOrder(removed)
         return true

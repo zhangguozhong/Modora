@@ -32,7 +32,7 @@ Modora 支持接入[已有 UIKit 和 SwiftUI 导航](Documentation/Guide.md#uiki
 在 Xcode 中添加下方仓库并选择所需产品，或在 `Package.swift` 中声明依赖。
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.0.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.1.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraService", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -47,7 +47,7 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '3.0.0'
+  pod 'Modora', '3.1.0'
 end
 ```
 
@@ -56,7 +56,7 @@ end
 只需三项功能时，将上面的 Pod 声明换成
 
 ```ruby
-pod 'Modora', '3.0.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '3.1.0', :subspecs => %w[Module Router Service]
 ```
 
 ## 按需注入服务
@@ -84,6 +84,12 @@ final class ProfileModel {
 ```
 
 `@Injected` 只用于保证可用的服务。可能缺失时用 `@OptionalInjected`，异步加载用 `@LazyInjected` 和 `try await service.value`。
+
+## 跨子应用导航
+
+模块内部沿用原生导航。使用 UIKit 或 SwiftUI 类型化路径适配器时，在创建管理器前设置 `configuration.navigation.retainsSubApplications = true`，让 `open(route)` 保留来源子应用。默认关闭。正式切换子应用仍使用 `open(descriptor)`。[生命周期与宿主接入](Documentation/Guide.md#跨子应用导航)
+
+在点击时用 `router.task` 绑定延迟跳转。两个示例均支持加载提示、取消与重试，页面隐藏时暂停本页采集。[页面任务与资源启停](Documentation/Guide.md#页面任务与资源启停)
 
 ## 文档与示例
 

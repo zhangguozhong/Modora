@@ -26,6 +26,23 @@ public final class NavigationSession: NavigationPolicyObserving {
     /// 每次授予任务、回调或结果权限前重新核对物理宿主。
     package var hostProof: (() -> Bool)?
     private var selected: Bool { manager?.navigator === self }
+    /// 宿主只在原生页覆盖已知访问时提供证明。闭包必须核对完整栈和顶页身份，
+    /// 不能让旧页任务借用新页面的权限，也不能在切换窗口或重新绑定后继续使用。
+    package var captureNative: (() -> (@MainActor () -> Bool)?)?
+    package func nativeOrigin() -> (@MainActor () -> Bool)? {
+        guard PageActivation.epoch == nil, selected, deliver != nil, !staging, let manager,
+            manager.navigationIsActive,
+            !manager.visibleIsProtected, manager.permitsBackMenu,
+            let origin = captureNative?()
+        else { return nil }
+        let stamp = binding, generation = manager.contextGeneration
+        return { [weak self, weak manager] in
+            guard let self, let manager else { return false }
+            return self.selected && self.binding == stamp && manager.contextGeneration == generation
+                && manager.navigationIsActive && !manager.visibleIsProtected
+                && manager.permitsBackMenu && origin()
+        }
+    }
     package var ownsPage: Bool {
         guard selected, deliver != nil, !staging, let manager, manager.navigationIsActive else {
             return false

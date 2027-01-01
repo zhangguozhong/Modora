@@ -38,6 +38,21 @@ final class ProbeScene: UIResponder, UIWindowSceneDelegate {
         Task { @MainActor in
             do {
                 log("start")
+                #if MIXED_NAVIGATION
+                try await entryReentry(win)
+                try await mixed(win)
+                try await mixedPath(win)
+                try await mixedTabs(win)
+                try await edgeCases(win)
+                try await legacyLifecycle(win)
+                try await legacyTabs(win)
+                try await lifecycleCase(win)
+                try await switchEdges(win)
+                try await typedOwners(win)
+                try await hiddenValidation(win)
+                try await removeNativeMiddle(win)
+                try await repeatedVisits(win)
+                #else
                 for mode in ["reject", "allow", "timeout", "reset"] { try await verify(win, mode) }
                 for allow in [false, true] { try await checkSwiftUI(win, allow) }
                 for strict in [true, false] {
@@ -50,6 +65,7 @@ final class ProbeScene: UIResponder, UIWindowSceneDelegate {
                 }
                 try await samePathReturn(win)
                 try await suite(win)
+                #endif
                 log("DONE")
             } catch { log("ERROR \(error)") }
         }

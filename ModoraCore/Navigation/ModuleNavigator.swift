@@ -51,6 +51,7 @@ public protocol NavigationPolicyObserving: ModuleNavigator {
 package protocol HostCheckpoint: AnyObject {
     var hostTimeout: TimeInterval { get }
     var ownsPage: Bool { get }
+    func nativeOrigin() -> (@MainActor () -> Bool)?
     var canConfirm: Bool { get }
     func abandonStage()
     func stage(_ page: Any) async throws -> @MainActor (Bool) -> Void

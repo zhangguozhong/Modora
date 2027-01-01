@@ -8,52 +8,46 @@
 
 /* Begin PBXBuildFile section */
 		0C2F02A72CE5851FF10EC133 /* ModoraExampleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 988D4625A191EFCA9B22E574 /* ModoraExampleApp.swift */; };
-		66353CFF6C7D39572C54A5F6 /* Pods_ModoraPodExample.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7D0DD690F5EDCC3B2270ABD6 /* Pods_ModoraPodExample.framework */; };
+		D53F36FF3EE64B185591F514 /* Pods_ModoraPodExample.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4788D22B6E95E50DD022FF36 /* Pods_ModoraPodExample.framework */; };
+		E9C0DE5E8D26EC5C98D58375 /* DemoRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6186B86BB1DF07809EA9CC71 /* DemoRequest.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		7D0DD690F5EDCC3B2270ABD6 /* Pods_ModoraPodExample.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_ModoraPodExample.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		4788D22B6E95E50DD022FF36 /* Pods_ModoraPodExample.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_ModoraPodExample.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		5ADD5D1C1ADA0A5C144F49E4 /* Pods-ModoraPodExample.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-ModoraPodExample.release.xcconfig"; path = "Target Support Files/Pods-ModoraPodExample/Pods-ModoraPodExample.release.xcconfig"; sourceTree = "<group>"; };
+		6186B86BB1DF07809EA9CC71 /* DemoRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoRequest.swift; sourceTree = "<group>"; };
+		6D1D53FFA2DAADF43E9B2FAC /* Pods-ModoraPodExample.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-ModoraPodExample.debug.xcconfig"; path = "Target Support Files/Pods-ModoraPodExample/Pods-ModoraPodExample.debug.xcconfig"; sourceTree = "<group>"; };
 		988D4625A191EFCA9B22E574 /* ModoraExampleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModoraExampleApp.swift; sourceTree = "<group>"; };
-		9A3D403B7E77F01FE06FAB2C /* Pods-ModoraPodExample.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-ModoraPodExample.debug.xcconfig"; path = "Target Support Files/Pods-ModoraPodExample/Pods-ModoraPodExample.debug.xcconfig"; sourceTree = "<group>"; };
 		B31F9BA4DC92DF066F56838A /* ModoraPodExample.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ModoraPodExample.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		D6F42CD1D8BF4E7BC8B560A3 /* Pods-ModoraPodExample.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-ModoraPodExample.release.xcconfig"; path = "Target Support Files/Pods-ModoraPodExample/Pods-ModoraPodExample.release.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		648B1E97AF97F9DA7548B324 /* Frameworks */ = {
+		09BBEB6EC3F8408CB1BDB9CC /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				66353CFF6C7D39572C54A5F6 /* Pods_ModoraPodExample.framework in Frameworks */,
+				D53F36FF3EE64B185591F514 /* Pods_ModoraPodExample.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		01CF75772EE6F8F4ED84FFE5 /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				7D0DD690F5EDCC3B2270ABD6 /* Pods_ModoraPodExample.framework */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
 		351BC208133AEC3743533B2F = {
 			isa = PBXGroup;
 			children = (
 				DFA495D6AEC08EACF3007562 /* Shared */,
 				FF765EAD6BD7D1910B854C42 /* Products */,
-				920A95339B02390ADFE7752B /* Pods */,
-				01CF75772EE6F8F4ED84FFE5 /* Frameworks */,
+				6B68B1898E464B63054E8AEA /* Pods */,
+				E82500E9CAA8266CBB3B5F3C /* Frameworks */,
 			);
 			sourceTree = "<group>";
 		};
-		920A95339B02390ADFE7752B /* Pods */ = {
+		6B68B1898E464B63054E8AEA /* Pods */ = {
 			isa = PBXGroup;
 			children = (
-				9A3D403B7E77F01FE06FAB2C /* Pods-ModoraPodExample.debug.xcconfig */,
-				D6F42CD1D8BF4E7BC8B560A3 /* Pods-ModoraPodExample.release.xcconfig */,
+				6D1D53FFA2DAADF43E9B2FAC /* Pods-ModoraPodExample.debug.xcconfig */,
+				5ADD5D1C1ADA0A5C144F49E4 /* Pods-ModoraPodExample.release.xcconfig */,
 			);
 			name = Pods;
 			path = Pods;
@@ -62,10 +56,19 @@
 		DFA495D6AEC08EACF3007562 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				6186B86BB1DF07809EA9CC71 /* DemoRequest.swift */,
 				988D4625A191EFCA9B22E574 /* ModoraExampleApp.swift */,
 			);
 			name = Shared;
 			path = ../Shared;
+			sourceTree = "<group>";
+		};
+		E82500E9CAA8266CBB3B5F3C /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				4788D22B6E95E50DD022FF36 /* Pods_ModoraPodExample.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 		FF765EAD6BD7D1910B854C42 /* Products */ = {
@@ -83,9 +86,9 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = E8F9CE6A3ED173ADD9F7B4C6 /* Build configuration list for PBXNativeTarget "ModoraPodExample" */;
 			buildPhases = (
-				77EC0E89BFB275A501DC84F0 /* [CP] Check Pods Manifest.lock */,
+				270CA76A647F552EA2462D0B /* [CP] Check Pods Manifest.lock */,
 				FE93AC5799DC3477F71A3EA1 /* Sources */,
-				648B1E97AF97F9DA7548B324 /* Frameworks */,
+				09BBEB6EC3F8408CB1BDB9CC /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -127,7 +130,7 @@
 /* End PBXProject section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		77EC0E89BFB275A501DC84F0 /* [CP] Check Pods Manifest.lock */ = {
+		270CA76A647F552EA2462D0B /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -156,6 +159,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E9C0DE5E8D26EC5C98D58375 /* DemoRequest.swift in Sources */,
 				0C2F02A72CE5851FF10EC133 /* ModoraExampleApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -165,7 +169,7 @@
 /* Begin XCBuildConfiguration section */
 		3F610388EA9D61089B62DDE3 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 9A3D403B7E77F01FE06FAB2C /* Pods-ModoraPodExample.debug.xcconfig */;
+			baseConfigurationReference = 6D1D53FFA2DAADF43E9B2FAC /* Pods-ModoraPodExample.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
@@ -304,7 +308,7 @@
 		};
 		E720810949F1FA2567C5CB52 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = D6F42CD1D8BF4E7BC8B560A3 /* Pods-ModoraPodExample.release.xcconfig */;
+			baseConfigurationReference = 5ADD5D1C1ADA0A5C144F49E4 /* Pods-ModoraPodExample.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";

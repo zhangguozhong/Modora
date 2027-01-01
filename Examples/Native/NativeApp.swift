@@ -1,5 +1,6 @@
 // 每个场景的管理器从同一份类型记录装配能力，实例和路由目录由窗口分别持有。
 import UIKit
+import Combine
 // 示例使用同一份业务代码验证两个 UIKit 入口。两者都导出模块、路由和服务，
 // 不需要额外导入 SwiftUI 或分别声明三个功能依赖。
 #if MODORA_NATIVE_PACKAGE
@@ -45,7 +46,9 @@ protocol WelcomeDisplaying: UIViewControllerContract {
 protocol CardDisplaying: UIViewContract {
     func refresh()
 }
-struct ShowWelcome: TypedRoute, CallbackRoute {
+struct ShowWelcome: TypedRoute, CallbackRoute, NavigationPolicyProviding {
+    // 只有公开欢迎页允许原生返回预览。会员页继续独立声明受保护策略。
+    var navigationPolicy: NavigationPolicy { .standard }
     struct Callbacks {
         var onTap: ((String) -> Void)?
     }
@@ -169,8 +172,89 @@ final class WelcomeController: UIViewController, WelcomeDisplaying {
         router.emit(ShowWelcome.self, callback: \.onTap, value: source.title)
     }
 
+    // 用可观察的启停状态代替真实摄像头，不申请权限。保留 VC 并不要求持续采集。
+    private let captureStatus = UILabel()
+    fileprivate let greetingLabel = UILabel()
+    fileprivate private(set) var isCapturing = false
+    fileprivate let request = DemoRequest()
+    private var observation: AnyCancellable?
+    fileprivate let spinner = UIActivityIndicatorView(style: .medium)
+    fileprivate let cancelButton = UIButton(type: .system)
+    fileprivate let failButton = UIButton(type: .system)
+    private let errorMessage = UILabel()
+    fileprivate let nextPageButton = UIButton(type: .system)
+
+    private func setCapture(_ running: Bool) {
+        guard running != isCapturing else { return }
+        isCapturing = running
+        captureStatus.text = running ? "模拟采集中" : "采集已暂停"
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard let scene = view.window?.windowScene else { return }
+        // 只观察自己的窗口。切换 Tab 或返回手势取消后，重新根据实际窗口决定是否启用。
+        let center = NotificationCenter.default
+        center.addObserver(
+            self,
+            selector: #selector(resumeCapture(_:)),
+            name: UIScene.didActivateNotification,
+            object: scene
+        )
+        center.addObserver(
+            self,
+            selector: #selector(pauseCapture(_:)),
+            name: UIScene.willDeactivateNotification,
+            object: scene
+        )
+        setCapture(scene.activationState == .foregroundActive)
+    }
+
+    @objc
+    private func resumeCapture(_ notification: Notification) { setCapture(true) }
+    @objc
+    private func pauseCapture(_ notification: Notification) { setCapture(false) }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        for name in [UIScene.didActivateNotification, UIScene.willDeactivateNotification] {
+            NotificationCenter.default.removeObserver(
+                self,
+                name: name,
+                object: view.window?.windowScene
+            )
+        }
+        setCapture(false)
+        request.cancel()
+    }
+
+    @objc
+    private func requestNextPage(_ sender: UIButton) {
+        request.start(
+            ShowWelcome(),
+            router: try? $modoraRouter.value(),
+            simulateFailure: sender === failButton
+        )
+    }
+
+    @objc
+    private func cancelRequest() {
+        request.cancel()
+    }
+
+    /// 只锁定提交操作，保留取消、系统返回与其他页面的交互。失败后允许重试。
+    private func render(_ state: DemoRequest.State) {
+        let busy = state.isBusy
+        nextPageButton.isEnabled = !busy
+        failButton.isEnabled = !busy
+        cancelButton.isHidden = !busy
+        errorMessage.isHidden = state != .failed
+        nextPageButton.setTitle(state == .failed ? "重试" : "模拟请求后打开新页", for: .normal)
+        if busy { spinner.startAnimating() } else { spinner.stopAnimating() }
+    }
+
     override func loadView() {
-        let label = UILabel()
+        let label = greetingLabel
         label.textAlignment = .center
         label.font = .preferredFont(forTextStyle: .title2)
         label.adjustsFontForContentSizeCategory = true
@@ -181,7 +265,32 @@ final class WelcomeController: UIViewController, WelcomeDisplaying {
             UITapGestureRecognizer(target: self, action: #selector(notifyHost))
         )
         label.text = source.title
-        view = label
+        captureStatus.text = "采集已暂停"
+        spinner.accessibilityLabel = "请求中"
+        spinner.hidesWhenStopped = true
+        errorMessage.text = "请求失败，请重试"
+        errorMessage.textColor = .systemRed
+        failButton.setTitle("模拟失败", for: .normal)
+        cancelButton.setTitle("取消请求", for: .normal)
+        cancelButton.addTarget(self, action: #selector(cancelRequest), for: .touchUpInside)
+        for button in [nextPageButton, failButton] {
+            button.addTarget(self, action: #selector(requestNextPage(_:)), for: .touchUpInside)
+        }
+        observation = request.$state.sink { [weak self] state in self?.render(state) }
+        let stack = UIStackView(arrangedSubviews: [
+            label, captureStatus, spinner, errorMessage, nextPageButton, failButton, cancelButton
+        ])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 12
+        view = UIView()
+        view.backgroundColor = .systemBackground
+        view.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor)
+        ])
     }
 }
 
@@ -297,6 +406,13 @@ private final class AppNavigationController: UINavigationController {
         manager?.navigation.didChangeStack(in: self)
     }
 
+    // 即使只删除中间页，栈顶没有变，也要在真实写入后通知。事件只触发核对，
+    // 不能代替受保护页面的事前审核。实际项目也应覆盖直接赋值等其他改栈出口。
+    override func setViewControllers(_ controllers: [UIViewController], animated: Bool) {
+        super.setViewControllers(controllers, animated: animated)
+        manager?.navigation.didChangeStack(in: self)
+    }
+
     override func popViewController(animated: Bool) -> UIViewController? {
         guard manager?.navigation.shouldPop(in: self) != false else { return nil }
         defer { manager?.navigation.didChangeStack(in: self) }
@@ -319,7 +435,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // 窗口独享导航策略。集成测试另用无窗口管理器验证跨窗口请求不会改变当前页面。
         var configuration = ModoraConfiguration()
         configuration.navigation.timing = .automatic
-        // 示例只保留同一入口的访问，最大深度沿用宿主的历史预算。
+        // 仅系统栈适配器采用跨子应用保活，业务页面继续使用原生导航。
+        configuration.navigation.retainsSubApplications = true
         configuration.navigation.retention = .retained(
             maximumDepth: configuration.navigation.maximumHistoryCount
         )
@@ -473,7 +590,82 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                     && modora.instances[ObjectIdentifier(TitleProvider.self)] != nil
             )
             precondition(visiblePage() === (modora.currentPage as? UIViewController))
-            precondition((visiblePage()?.view as? UILabel)?.text == TitleProvider().title)
+            // 自定义宿主可以延迟加载视图，先触发 UIKit 的正常加载流程再检查实际文本。
+            visiblePage()?.loadViewIfNeeded()
+            precondition(
+                (visiblePage() as? WelcomeController)?.greetingLabel.text == TitleProvider().title
+            )
+            // 通过真实按钮执行延迟导航。确认新页允许原生返回，保活中的来源页暂停并在恢复后重新采集。
+            if stackAdapter != nil {
+                guard let source = visiblePage() as? WelcomeController else {
+                    preconditionFailure()
+                }
+                // 路由提交与 UIKit 展示回调不在同一时刻。只在验收任务等待实际状态，超时仍断言失败。
+                @MainActor
+                func waitForAppearance(_ page: WelcomeController) async {
+                    for _ in 0..<100 where !page.isCapturing {
+                        try? await Task.sleep(nanoseconds: 10_000_000)
+                    }
+                    precondition(page.isCapturing)
+                }
+                await waitForAppearance(source)
+                source.nextPageButton.sendActions(for: .touchUpInside)
+                guard let first = source.request.pending else { preconditionFailure() }
+                source.nextPageButton.sendActions(for: .touchUpInside)
+                precondition(
+                    source.spinner.isAnimating && !source.nextPageButton.isEnabled
+                        && !source.cancelButton.isHidden && source.request.pending == first
+                )
+                source.cancelButton.sendActions(for: .touchUpInside)
+                precondition(
+                    first.isCancelled && !source.spinner.isAnimating
+                        && source.nextPageButton.isEnabled
+                )
+                // 在旧任务完成前重试。旧收尾不应隐藏本次进度，失败后可直接再次提交。
+                source.failButton.sendActions(for: .touchUpInside)
+                guard let retry = source.request.pending else { preconditionFailure() }
+                await first.value
+                precondition(source.spinner.isAnimating && source.request.pending == retry)
+                await retry.value
+                precondition(
+                    source.request.state == .failed && !source.spinner.isAnimating
+                        && source.nextPageButton.isEnabled && visiblePage() === source
+                )
+                source.nextPageButton.sendActions(for: .touchUpInside)
+                guard let pending = source.request.pending else { preconditionFailure("页面任务未启动") }
+                await pending.value
+                await modora.waitUntilIdle()
+                guard let target = visiblePage() as? WelcomeController, target !== source else {
+                    preconditionFailure("延迟导航未提交")
+                }
+                await waitForAppearance(target)
+                precondition(!source.isCapturing)
+                precondition(!target.navigationItem.hidesBackButton)
+                target.nextPageButton.sendActions(for: .touchUpInside)
+                guard let stale = target.request.pending else { preconditionFailure() }
+                // 同步点击后立即 pop 会使路由器在启动前拒绝执行。此处专门验证请求执行中离开。
+                for _ in 0..<100 where target.request.state == .starting {
+                    try? await Task.sleep(nanoseconds: 10_000_000)
+                }
+                precondition(target.request.state == .loading)
+                precondition(navigation.popViewController(animated: false) === target)
+                await stale.value
+                await waitForAppearance(source)
+                for _ in 0..<100 where modora.currentPage as? UIViewController !== source {
+                    try? await Task.sleep(nanoseconds: 10_000_000)
+                }
+                await modora.waitUntilIdle()
+                precondition(stale.isCancelled)
+                precondition(!target.isCapturing)
+                precondition(source.isCapturing)
+                precondition(
+                    !target.spinner.isAnimating && target.request.pending == nil
+                        && !source.spinner.isAnimating && source.nextPageButton.isEnabled
+                )
+                precondition(
+                    visiblePage() === source && modora.currentPage as? UIViewController === source
+                )
+            }
             // 外部可直接配置控制器、把业务卡片嵌入自己的布局。resolve 不接管宿主导航栈。
             do {
                 try await verifySceneConstruction(in: scene, from: navigation)

@@ -27,8 +27,12 @@ extension ModoraManager {
         exitGuard = handler
     }
 
-    /// 系统返回菜单允许越过中间页面，因此一次检查所有可离开的访问。根页本身不会被退到根的操作移除。
+    /// 异步进入审核必须发生在物理改栈之前。原生手势不能等待时由宿主发起受控返回。
+    package func needsEntryReview(_ target: ModuleDescriptor) -> Bool {
+        target.id != activeModuleID && moduleOperations?.requiresEntryCheck(target) == true
+    }
     public var allowsNativeBack: Bool {
+        if history.entries.contains(where: { needsEntryReview($0.request.0) }) { return false }
         guard let top = presentation, !history.isEmpty,
             top.navigationPolicy.backBehavior == .automatic, exitGuard == nil
         else { return false }
@@ -50,6 +54,7 @@ extension ModoraManager {
         }
         let removed = history.entries.dropFirst(index + 1)
         if native {
+            if needsEntryReview(history.entries[index].request.0) { return false }
             return exitGuard == nil && presentation?.navigationPolicy.backBehavior != .reviewFirst
                 && !removed.contains { $0.policy.backBehavior == .reviewFirst }
         }
@@ -123,7 +128,9 @@ extension ModoraManager {
     /// 原生返回菜单能越过受管根页到达宿主前缀，因此这里也必须检查根页。
     package var requiresControlledBoundary: Bool {
         exitGuard != nil || presentation?.navigationPolicy.backBehavior == .reviewFirst
-            || history.entries.contains { $0.policy.backBehavior == .reviewFirst }
+            || history.entries.contains {
+                $0.policy.backBehavior == .reviewFirst || needsEntryReview($0.request.0)
+            }
     }
     /// 整段退出是已经发生的物理事实，不能解释成普通的上一页请求。
     /// 先作废待审回执与恢复请求，再串行复用 dismiss 清理页面和保留历史。

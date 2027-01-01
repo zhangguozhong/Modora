@@ -34,9 +34,12 @@ public struct ModuleRouter {
         }
         return task(body) != nil
     }
-    /// 将异步操作绑定到本次展示。请在发起操作时调用，跨越覆盖、重置或断开后旧任务不能提交路由操作。
-    /// 不自动撤销已经发生的网络或数据库写入。任务被取消后业务仍需协作检查取消。
-    /// 返回 nil 表示页面已经失去执行权限。
+    /// 在用户发起操作时绑定本次页面激活周期。不要等网络回调到达才创建任务，否则可能绑定到新一轮展示。
+    /// 框架观察到覆盖、离开、重置或断开后会取消受管任务。即使恢复同一页面，旧任务也不能提交新路由。
+    /// 取消需要业务协作。在等待结束后、修改界面前检查 Task.isCancelled。已完成的服务端写入不会回滚。
+    /// 普通子任务可继承来源，但不自动继承取消。独立回调与 Task.detached 无法可靠恢复来源。
+    /// 只绑定页面交互。需要跨页完成的订单同步交给服务。连续点击的去重由业务决定。
+    /// 返回 nil 表示当前无法启动任务，闭包不会执行。
     @discardableResult
     public func task(_ body: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
         guard let host = manager, host.acceptsInput, host.permitsHostAction,
@@ -45,7 +48,7 @@ public struct ModuleRouter {
         else { return nil }
         let id = UUID()
         // 在创建任务时固定凭据。晚于恢复才开始运行的任务也不能补领新权限。
-        let work = PageActivation.$epoch.withValue(host.activation) {
+        let work = PageActivation.$epoch.withValue(host.pageTaskEpoch) {
             Task { @MainActor [weak host] in
                 defer { host?.pageTasks[id] = nil }
                 guard host?.permitsHostAction == true, manager?.allowsTask(token) == true,
@@ -64,7 +67,8 @@ public struct ModuleRouter {
 
     package var manager: ModoraManager? {
         guard let ownerManager = endpoint.manager,
-            PageActivation.epoch == nil || PageActivation.epoch == ownerManager.activation
+            PageActivation.epoch == nil
+                || (PageActivation.epoch == ownerManager.pageTaskEpoch && !Task.isCancelled)
         else { return nil }
         return ownerManager
     }

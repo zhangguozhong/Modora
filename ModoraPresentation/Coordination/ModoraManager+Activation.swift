@@ -60,6 +60,21 @@ extension ModoraManager {
                     try validateDeparture()
                     guard let view = history.entries.first(where: { $0.token == id })?.live?.view
                     else { throw RequestFailure.replaced }
+                    // 复用页面不等于复用旧权限。等待校验后重新检查事务与返回来源，
+                    // 拒绝时尚未改写宿主，也不消费历史，因此可以在权限恢复后重试。
+                    if view.id != activeModuleID && item.isSubApp {
+                        guard let app = instances[item.id] as? any ApplicationEntry else {
+                            throw RequestFailure.replaced
+                        }
+                        try await requireModules().validateEntry(
+                            app,
+                            item: item,
+                            route: view.route,
+                            transaction: transaction
+                        )
+                        try transaction.validate(in: self)
+                        try validateDeparture()
+                    }
                     if navigator is HostCheckpoint {
                         let before = history.entries.prefix { $0.token != id }
                         let ids = before.compactMap { $0.live?.view.token } + [id]

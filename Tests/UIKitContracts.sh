@@ -34,6 +34,13 @@ final class Detail: UIViewController, Page {}
     nav.pushViewController(page, animated: false)
 }
 
+// 保持旧构造器签名不变。只有宿主显式选择后才改变跨子应用的生命周期。
+@MainActor func retainedManager() -> ModoraManager {
+    var options = ModoraConfiguration()
+    options.navigation.retainsSubApplications = true
+    return ModoraManager(configuration: options)
+}
+
 // 从包外编译宿主的真实调用方式，避免只在使用 package 权限的测试内通过。
 @MainActor
 func host(_ manager: ModoraManager, _ nav: UINavigationController, _ page: UIViewController) {

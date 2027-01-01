@@ -12,6 +12,7 @@ package protocol ModuleOperations: PresentationOperations {
     func resumeSession() async
     func registerLaunchTask(_ type: Any.Type)
     /// 仅跨子应用展示时调用，校验协议与执行细节由 Module 持有。
+    func requiresEntryCheck(_ item: ModuleDescriptor) -> Bool
     func validateEntry(
         _ app: any ApplicationEntry,
         item: ModuleDescriptor,

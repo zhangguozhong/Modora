@@ -35,6 +35,9 @@ extension ModoraManager {
     }
 
     /// 校验按窗口和事务隔离。无校验协议的旧子应用直接返回，不创建任务或定时器。
+    package func requiresEntryCheck(_ item: ModuleDescriptor) -> Bool {
+        item.type is any SubApplicationEntryValidating.Type
+    }
     package func validateEntry(
         _ app: any ApplicationEntry,
         item: ModuleDescriptor,

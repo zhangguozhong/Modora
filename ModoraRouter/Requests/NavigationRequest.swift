@@ -122,7 +122,8 @@ public final class NavigationRequest {
             OperationOrigin.current == nil,
             EventExecution.current == nil,
             !(route is any ResultRoute), !(route is any ActionRoute),
-            let item = route as? any CoalescingRoute
+            let item = route as? any CoalescingRoute,
+            (manager.navigator as? HostCheckpoint)?.nativeOrigin() == nil
         {
             let coalescer = WindowRoutingState.shared(in: manager).requestCoalescer
             stop = coalescer.join(item, manager, reply)

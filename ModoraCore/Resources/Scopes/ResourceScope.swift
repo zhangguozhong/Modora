@@ -51,7 +51,12 @@ package final class ResourceScope {
         owner = Owner(type: type, descriptor: nil)
     }
 
+    /// 仅正式发布的子应用页面拥有此回调。先摘除回调再执行，允许清理过程中重入。
+    package var endVisit: (@MainActor () -> Void)?
     package func release() {
+        let action = endVisit
+        endVisit = nil
+        action?()
         lease?.invalidate()
         lease = nil
         cleanup?.release()

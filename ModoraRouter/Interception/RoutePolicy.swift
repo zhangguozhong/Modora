@@ -63,7 +63,7 @@ final class RoutePolicy: CommandReview {
             !flow.request.isNavigation
                 || flow.request.submittedAfterPop == manager.lastConfirmedPop,
             flow.request.sourceActivation == nil
-                || flow.request.sourceActivation == manager.activation,
+                || flow.request.sourceActivation == manager.pageTaskEpoch,
             !flow.backing || manager.presentation?.token == flow.token,
             !flow.backing || flow.request.returnOrigin == nil
                 || (flow.request.returnOrigin == manager.activation

@@ -132,12 +132,12 @@ package final class CommandScheduler {
         )
         if manager.retentionDepth > 0 {
             if page?.isSubscription == false {
-                request?.receiver = manager.presentation?.token
+                request?.receiver = request?.nativeOrigin == nil ? manager.presentation?.token : nil
             } else if page != nil {
                 request?.receiver = source?.token
             }
             if request?.receiver != nil || source != nil {
-                request?.sourceActivation = manager.activation
+                request?.sourceActivation = manager.pageTaskEpoch
             }
         }
         request?.beforeExecution = beforeExecution
@@ -148,6 +148,7 @@ package final class CommandScheduler {
     package func retainedBack(_ manager: ModoraManager, _ target: UUID, native: UUID? = nil) {
         guard manager.acceptsInput else { return }
         let request = schedule(.back, to: manager, native: native)
+        request?.explicitTarget = true
         request?.destinationID = target
         request?.returnOrigin = manager.activation
 
@@ -217,6 +218,9 @@ package final class CommandScheduler {
         }
         switch command {
         case .route, .open, .back:
+            if case .route(_, nil) = command {
+                request?.nativeOrigin = (manager.navigator as? HostCheckpoint)?.nativeOrigin()
+            }
             request?.isNavigation = true
             request?.submittedAfterPop = manager.lastConfirmedPop
         default: break
@@ -250,7 +254,7 @@ package final class CommandScheduler {
             sequence &+= 1
             request.sequence = sequence
             if manager.retentionDepth > 0, case .route(_, .some) = command {
-                request.sourceActivation = manager.activation
+                request.sourceActivation = manager.pageTaskEpoch
             }
             if manager.commandReview != nil, let parent = Chain.current,
                 parent.generation == manager.contextGeneration
@@ -364,7 +368,7 @@ package final class CommandScheduler {
                 scheduled.request?.reject(RequestFailure.replaced)
                 continue
             }
-            if let stamp = scheduled.request?.sourceActivation, stamp != manager.activation {
+            if let stamp = scheduled.request?.sourceActivation, stamp != manager.pageTaskEpoch {
                 scheduled.request?.reject(RequestFailure.replaced)
                 continue
             }

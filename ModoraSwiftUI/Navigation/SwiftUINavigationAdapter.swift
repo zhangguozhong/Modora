@@ -31,7 +31,19 @@ public final class SwiftUINavigationAdapter<Item: Hashable>: ObservableObject {
     private var applying = false
     private var invalid = false
     private var revision: UInt64 = 0
-    private var committed: [Item] { boundary + expected.map(embed) + suffix }
+    /// 两个受管访问之间可能夹有原生项。完整保存中间段，恢复时不按令牌重建原生页面。
+    private var middle: [Item] = []
+    private var committed: [Item] { boundary + middle + suffix }
+    private func remember(_ items: [Item]) {
+        guard let end = items.lastIndex(where: { extract($0) != nil }) else {
+            boundary = items
+            middle = []
+            suffix = []
+            return
+        }
+        middle = Array(items[boundary.count...end])
+        suffix = Array(items.dropFirst(end + 1))
+    }
     private func invalidateBinding() {
         revision &+= 1
         currentBinding = nil
@@ -58,7 +70,7 @@ public final class SwiftUINavigationAdapter<Item: Hashable>: ObservableObject {
     private func refused(_ prior: [Item]) {
         let actual = read()
         if actual == prior { return }
-        let base = boundary + expected.map(embed)
+        let base = boundary + middle
         guard actual.starts(with: base), actual.compactMap(extract) == expected else {
             loseAuthority()
             return
@@ -89,13 +101,24 @@ public final class SwiftUINavigationAdapter<Item: Hashable>: ObservableObject {
             return
         }
         guard next.binding == key, !invalid, !writing else { return }
-        let items = boundary + next.ids.map(embed) + suffix
+        let actual = read()
+        let items: [Item]
+        if actual.compactMap(extract) == next.ids && actual.starts(with: boundary) {
+            items = actual
+        } else if expected.contains(where: { !next.ids.contains($0) })
+            && next.ids.allSatisfy(expected.contains)
+        {
+            items = committed.filter { item in extract(item).map(next.ids.contains) ?? true }
+        } else {
+            items = boundary + next.ids.map(embed) + suffix
+        }
         guard store(items), session.frame == next else {
             loseAuthority()
             return
         }
         applied = next
         expected = next.ids
+        remember(items)
         if displayed != nil,
             session.whenSettled(
                 next.binding,
@@ -114,11 +137,34 @@ public final class SwiftUINavigationAdapter<Item: Hashable>: ObservableObject {
     private func prepare() throws -> @MainActor (Bool) -> Void {
         guard let key, let ids = session.proposedIDs, staged == nil, !invalid, !writing,
             (applied == session.frame || (session.frame == nil && expected == ids)),
-            let old = applied, read() == committed, suffix.isEmpty
+            let old = applied, read() == committed
         else { throw CancellationError() }
+        // 挂起期间即使路径已恢复到没有原生后缀的形态，旧来源也不能借用新权限。
+        let origin = session.manager?.scheduler.running?.nativeOrigin
+        guard origin?() != false else { throw CancellationError() }
         let base = session.frame
         let prior = committed
-        let next = boundary + ids.map(embed)
+        let next: [Item]
+        if ids == expected {
+            next = prior
+        } else if ids.count == expected.count + 1 && ids.starts(with: expected),
+            let token = ids.last
+        {
+            guard suffix.isEmpty || origin != nil
+            else { throw CancellationError() }
+            next = prior + [embed(token)]
+        } else if expected.starts(with: ids), let last = ids.last,
+            let end = prior.lastIndex(where: { extract($0) == last })
+        {
+            guard suffix.isEmpty else { throw CancellationError() }
+            next =
+                session.manager?.scheduler.running?.explicitTarget == true
+                ? Array(prior[...end]) : Array(prior.dropLast())
+            guard next.compactMap(extract) == ids else { throw CancellationError() }
+        } else {
+            guard suffix.isEmpty, middle.count == expected.count else { throw CancellationError() }
+            next = boundary + ids.map(embed)
+        }
         staged = next
         guard store(next), self.key == key, applied == old, session.frame == base else {
             staged = nil
@@ -183,6 +229,18 @@ public final class SwiftUINavigationAdapter<Item: Hashable>: ObservableObject {
             else { return false }
             return self.read() == staged
         }
+        middle = []
+        session.captureNative = { [weak self] in
+            guard let self, !self.invalid, !self.suffix.isEmpty, !self.expected.isEmpty else {
+                return nil
+            }
+            let version = self.revision
+            return { [weak self] in
+                guard let self else { return false }
+                return !self.invalid && self.revision == version && self.read() == self.committed
+                    && self.staged == nil
+            }
+        }
         session.hostProof = { [weak self, weak manager] in
             guard let self, let manager, self.key == token, !self.invalid, !self.writing,
                 self.staged == nil, self.suffix.isEmpty, let frame = self.applied,
@@ -235,7 +293,7 @@ public final class SwiftUINavigationAdapter<Item: Hashable>: ObservableObject {
                 }
                 if !old.ids.isEmpty {
                     if ids == old.ids {
-                        guard next.starts(with: self.boundary + ids.map(self.embed)) else { return }
+                        guard next.starts(with: self.boundary + self.middle) else { return }
                     } else {
                         guard before.starts(with: next), old.ids.starts(with: ids),
                             ids.count < old.ids.count
@@ -275,14 +333,18 @@ public final class SwiftUINavigationAdapter<Item: Hashable>: ObservableObject {
         if ids.isEmpty {
             expected = []
             boundary = items
+            middle = []
             suffix = []
             if !was.isEmpty { session.departed(old.binding) }
         } else {
-            guard was.starts(with: ids), items.starts(with: boundary + ids.map(embed)) else {
+            guard was.starts(with: ids), items.starts(with: boundary),
+                (was == ids ? items.starts(with: boundary + middle) : committed.starts(with: items))
+            else {
                 loseAuthority()
                 return
             }
-            suffix = Array(items.dropFirst(boundary.count + ids.count))
+            remember(items)
+            if !suffix.isEmpty { session.manager?.suspendPageTasks() }
             expected = ids
             if ids != was { session.returned(old, remaining: ids) }
         }

@@ -15,9 +15,10 @@ extension NavigationAttachment {
     func stage(_ page: VC) async throws -> @MainActor (Bool) -> Void {
         // 刚移交宿主时，前缀已恢复，但 UIKit 可能尚未把根页挂回窗口。
         let start = ProcessInfo.processInfo.systemUptime
-        while valid, let navigationController = nav,
+        let initial = nav?.viewControllers.map(ObjectIdentifier.init)
+        while valid, !Task.isCancelled, let navigationController = nav,
             navigationController.topViewController?.viewIfLoaded?.window == nil,
-            navigationController.viewControllers.map(ObjectIdentifier.init) == expected,
+            navigationController.viewControllers.map(ObjectIdentifier.init) == initial,
             ProcessInfo.processInfo.systemUptime - start < transitionBudget
         {
             try await waitForDisplayFrame(hostWindow: window)
@@ -32,19 +33,36 @@ extension NavigationAttachment {
         }
         guard valid, !suspended, !pending, let navigationController = nav, let hostWindow = window,
             VisibleControllerResolver.locate(hostWindow) === navigationController.topViewController,
-            navigationController.viewControllers.map(ObjectIdentifier.init) == expected
+            navigationController.viewControllers.map(ObjectIdentifier.init).starts(with: expected)
         else { throw CancellationError() }
         let prior = navigationController.viewControllers, old = managed
         let restoring = prior.firstIndex(where: { $0 === page })
         guard let ownerManager = manager, ownerManager.navigationAttachment === self else {
             throw CancellationError()
         }
+        // awaitHost 的首次校验和实际改栈之间可能等待挂窗。已捕获的来源必须
+        // 再次证明自己，不能在原生顶页刚被弹出后降级成普通无来源请求。
+        let origin = ownerManager.scheduler.running?.nativeOrigin
+        guard origin?() != false else { throw CancellationError() }
         let target: [UIViewController]
         if let restoring {
             guard ownerManager.pendingPages == nil,
                 ownerManager.retainedPresentations.contains(where: { ($0.page as? VC) === page })
             else { throw CancellationError() }
-            target = Array(prior[...restoring])
+            if ownerManager.pendingNative != nil {
+                guard prior.lastIndex(where: { old.contains(ObjectIdentifier($0)) }) == restoring
+                else { throw CancellationError() }
+                target = prior
+            } else if ownerManager.scheduler.running?.explicitTarget == false {
+                guard prior.last === ownerManager.currentPage as? VC,
+                    prior.dropLast().lastIndex(where: { old.contains(ObjectIdentifier($0)) })
+                        == restoring
+                else { throw CancellationError() }
+                target = Array(prior.dropLast())
+            } else {
+                guard prior.count == expected.count else { throw CancellationError() }
+                target = Array(prior[...restoring])
+            }
         } else {
             guard let projection = ownerManager.pendingPages as? [UIViewController],
                 projection.last === page,
@@ -54,13 +72,27 @@ extension NavigationAttachment {
                 Set(projection.map(ObjectIdentifier.init)).count == projection.count,
                 !prior.contains(where: { $0 === page })
             else { throw CancellationError() }
-            target = Array(prior.prefix(prefix.count)) + projection
+            let retained = prior.filter { old.contains(ObjectIdentifier($0)) }
+            if projection.dropLast().elementsEqual(retained, by: { $0 === $1 }) {
+                guard
+                    prior.count == expected.count
+                        || origin != nil
+                else { throw CancellationError() }
+                target = prior + [page]
+            } else {
+                guard prior.count == prefix.count + retained.count else {
+                    throw CancellationError()
+                }
+                target = Array(prior.prefix(prefix.count)) + projection
+            }
         }
+        guard let visible = target.last else { throw CancellationError() }
         let ids = target.map(ObjectIdentifier.init)
         guard Set(ids).count == ids.count else { throw CancellationError() }
         let appendOnly =
             target.count == prior.count + 1
             && target.dropLast().elementsEqual(prior, by: { $0 === $1 })
+        guard let end = ids.lastIndex(of: ObjectIdentifier(page)) else { throw CancellationError() }
         let operationID = UUID()
         staged = ids
         operation = operationID
@@ -92,9 +124,10 @@ extension NavigationAttachment {
         }
         // 以转场结束和实际挂载为准。只在本次操作预算内等待布局，不建立常驻定时器。
         let deadline = start + transitionBudget
-        while (navigationController.transitionCoordinator != nil
-            || (valid && page.viewIfLoaded?.window !== hostWindow))
-            && ProcessInfo.processInfo.systemUptime < deadline && !Task.isCancelled
+        while navigationController.viewControllers.map(ObjectIdentifier.init) == ids,
+            (navigationController.transitionCoordinator != nil
+                || (valid && visible.viewIfLoaded?.window !== hostWindow))
+                && ProcessInfo.processInfo.systemUptime < deadline && !Task.isCancelled
         {
             try? await waitForDisplayFrame(hostWindow: hostWindow)
         }
@@ -106,7 +139,7 @@ extension NavigationAttachment {
             defer { self.events.changed() }
             if ok {
 
-                self.expected = ids
+                self.expected = Array(ids[...end])
                 self.managed.formIntersection(ids)
                 self.updateBackNavigationPolicy()
                 return
@@ -142,8 +175,8 @@ extension NavigationAttachment {
         guard valid, !suspended, !Task.isCancelled, !cancelled,
             navigationController.transitionCoordinator == nil,
             navigationController.viewControllers.map(ObjectIdentifier.init) == ids,
-            page.viewIfLoaded?.window === hostWindow,
-            navigationController.topViewController === page
+            visible.viewIfLoaded?.window === hostWindow,
+            navigationController.topViewController === visible
         else {
             finish(false)
             throw CancellationError()

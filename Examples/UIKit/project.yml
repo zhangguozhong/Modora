@@ -6,7 +6,7 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: '15.0'
-    sources: [../Native]
+    sources: [../Native, ../Shared/DemoRequest.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: demo.local.ModoraUIKit

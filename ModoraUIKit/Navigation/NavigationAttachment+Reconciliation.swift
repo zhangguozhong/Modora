@@ -26,19 +26,31 @@ extension NavigationAttachment {
         else { return false }
         let pages = ownerManager.retainedPresentations.compactMap { $0.page as? VC } + [top]
         let base = ownerManager.retainedPresentations.map { $0.token } + [current]
-        guard pages.count == base.count, expected == prefix + pages.map(ObjectIdentifier.init)
+        guard pages.count == base.count,
+            expected.filter(managed.contains) == pages.map(ObjectIdentifier.init)
         else { return false }
         let physical = navigationController.viewControllers.map(ObjectIdentifier.init)
         guard physical.starts(with: prefix) else { return false }
         guard Set(pages.map(ObjectIdentifier.init)).count == pages.count else { return false }
         let index = Dictionary(uniqueKeysWithValues: zip(pages.map(ObjectIdentifier.init), base))
         let next = physical.dropFirst(prefix.count).compactMap { index[$0] }
-        guard next.count + prefix.count == physical.count else { return false }
+        // setViewControllers 可以只移除原生中间页，栈顶和受管访问都不变。
+        // 只接纳原快照的保序删除，拒绝插入陌生对象、重复实例或重排。
+        let remaining = Set(physical)
+        guard remaining.count == physical.count, expected.filter(remaining.contains) == physical
+        else {
+            return false
+        }
+        if next == base {
+            expected = physical
+            return true
+        }
         pending = true
         defer { pending = false }
         guard session.prune(key, base: base, to: next), active else { return false }
         expected = physical
         managed.formIntersection(physical)
+        prefix = Array(physical.prefix { !managed.contains($0) })
         return true
     }
     /// 按实例身份核对受管连续区段。隐藏栈只能裁剪自己的历史，不能结算前台栈请求。
@@ -69,13 +81,13 @@ extension NavigationAttachment {
             }
             let ids = navigationController.viewControllers.map(ObjectIdentifier.init)
             if ids != expected && !ids.starts(with: expected) {
-                if ids.starts(with: prefix),
+                if ids.starts(with: prefix), let last = ids.lastIndex(where: managed.contains),
                     ownerManager.trimInactiveStack(
                         self,
-                        keeping: Array(ids.dropFirst(prefix.count))
+                        keeping: ids.filter(managed.contains)
                     )
                 {
-                    expected = ids
+                    expected = Array(ids[...last])
                     managed.formIntersection(ids)
                 } else {
                     ownerManager.evictInactiveStack(self)
@@ -101,17 +113,21 @@ extension NavigationAttachment {
                 return
             }
             // 宿主另加的原生页只暂停原访问，不能反过来删除已有业务历史。
-            if physical.starts(with: expected) && physical.count > expected.count { return }
+            if physical.starts(with: expected) && physical.count > expected.count {
+                manager?.suspendPageTasks()
+                return
+            }
         }
         if physical.count > prefix.count, physical.count < expected.count,
+            let lastManaged = physical.lastIndex(where: managed.contains),
             expected.starts(with: physical), let ownerManager = manager,
             let entry = ownerManager.retainedPresentations.first(where: {
-                ($0.page as? VC) === navigationController.topViewController
+                ($0.page as? VC).map(ObjectIdentifier.init) == physical[lastManaged]
             }),
             let receipt = ownerManager.navigationReceipt,
             ownerManager.allowsNativeBack(to: entry.token, protectingContent: false)
         {
-            expected = physical
+            expected = Array(physical[...lastManaged])
             managed.formIntersection(physical)
             // 系统已改变物理栈，立即撤销原顶页。复核失败时由原生回执失败路径清理。
             ownerManager.confirmNavigationDismissal(receipt, returningTo: entry.token)

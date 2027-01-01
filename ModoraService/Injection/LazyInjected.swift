@@ -134,7 +134,7 @@ public final class LazyInjected<Value> {
         // 独立组件由租约管理，不依附当前展示。保留页面则必须在同一次激活期内完成入队和交付。
         let activation: UUID? =
             pageBinding?.scopeID == nil && pageBinding != nil && manager.retentionDepth > 0
-            ? manager.activation : nil
+            ? manager.pageTaskEpoch : nil
         if let activation {
             guard manager.pageScope === pageBinding,
                 PageActivation.epoch == nil || PageActivation.epoch == activation
@@ -202,7 +202,7 @@ public final class LazyInjected<Value> {
                                 return
                             }
                             // 普通对象只借用容器缓存，包装器不能在注销后继续持有旧服务。
-                            guard activation == nil || manager.activation == activation else {
+                            guard activation == nil || manager.pageTaskEpoch == activation else {
                                 throw ModoraError.injectionEnded
                             }
                             if demand.active && self.origin == nil {
@@ -227,7 +227,7 @@ public final class LazyInjected<Value> {
         )
         try Task.checkCancellation()
         try origin?.authorize(Value.self)
-        guard activation == nil || activation == manager.activation, lease?.permitsRead != false,
+        guard activation == nil || activation == manager.pageTaskEpoch, lease?.permitsRead != false,
             binding == key, source?.revoked != true,
             event?.valid != false
         else {

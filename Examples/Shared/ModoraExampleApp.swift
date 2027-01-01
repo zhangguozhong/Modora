@@ -103,6 +103,7 @@ enum WelcomeRoutes {
 final class GreetingModel: ObservableObject {
     @Published
     var draft = ""
+    let request = DemoRequest()
     @Injected
     private var service: any Greeting
 
@@ -118,6 +119,15 @@ struct GreetingPage: View {
     @Injected
     private var service: any Greeting
 
+    @Environment(\.modoraRouter)
+    private var router
+    @Environment(\.scenePhase)
+    private var phase
+    @State
+    private var visible = false
+    // 用状态演示相机启停，不访问硬件。页面仍在历史中时也可能不可见。
+    private var capturing: Bool { visible && phase == .active }
+
     var sharesService: Bool {
         model.matches(service)
     }
@@ -128,7 +138,44 @@ struct GreetingPage: View {
             VStack {
                 Text(greeting.text)
                 TextField("本次访问的草稿", text: $model.draft)
+                Text(capturing ? "模拟采集中" : "采集已暂停")
+                if let router {
+                    RequestControls(request: model.request, router: router)
+                }
             }
+            .onAppear { visible = true }
+            .onDisappear {
+                visible = false
+                model.request.cancel()
+            }
+        }
+    }
+}
+
+/// 只让操作区域观察请求变化。控制器或视图重建时，状态仍归本次页面访问所有。
+@MainActor
+private struct RequestControls: View {
+    @ObservedObject
+    var request: DemoRequest
+    let router: ModuleRouter
+
+    var body: some View {
+        VStack {
+            if request.state.isBusy {
+                ProgressView("请求中…")
+                Button("取消请求") { request.cancel() }
+            } else if request.state == .failed {
+                Text("请求失败，请重试").foregroundColor(.red)
+            }
+            HStack {
+                Button(request.state == .failed ? "重试" : "模拟请求后打开新页") {
+                    request.start(Welcome(), router: router)
+                }
+                Button("模拟失败") {
+                    request.start(Welcome(), router: router, simulateFailure: true)
+                }
+            }
+            .disabled(request.state.isBusy)
         }
     }
 }
@@ -200,7 +247,8 @@ private struct ExampleRoot: View {
         // 窗口独享导航策略。集成测试另用无窗口管理器验证跨窗口请求不会改变当前页面。
         var configuration = ModoraConfiguration()
         configuration.navigation.timing = .automatic
-        // 示例只保留同一入口的访问，最大深度沿用宿主的历史预算。
+        // 仅系统栈适配器采用跨子应用保活，业务页面继续使用原生导航。
+        configuration.navigation.retainsSubApplications = true
         configuration.navigation.retention = .retained(
             maximumDepth: configuration.navigation.maximumHistoryCount
         )
@@ -367,7 +415,49 @@ private struct ExampleRoot: View {
                     precondition(navigator.current?.token == modora.presentationID)
                     precondition(navigator.current?.page is GreetingPage)
                 }
+                // 使用真实页面模型，验证未启动、连续点击、取消后立即重试及失败恢复。
+                guard let page = modora.currentPage as? GreetingPage,
+                    let router = modora.currentRouter
+                else {
+                    preconditionFailure("欢迎页未就绪")
+                }
+                let request = page.model.request
+                request.start(Welcome(), router: nil)
+                precondition(request.state == .idle && request.pending == nil)
+                // 逻辑提交与系统栈完成挂载可能跨帧。仅自动验收等待首次可交互，业务按钮不自动重放。
+                for _ in 0..<100 where request.pending == nil {
+                    request.start(Welcome(), router: router)
+                    if request.pending == nil {
+                        precondition(request.state == .idle)
+                        try? await Task.sleep(nanoseconds: 10_000_000)
+                    }
+                }
+                // 在主线程让出执行权前，模拟框架取消尚未执行闭包的任务。无需页面主动清理。
+                guard let early = request.pending else { preconditionFailure("窗口未允许交互") }
+                early.cancel()
+                await early.value
+                for _ in 0..<100 where request.pending != nil { await Task.yield() }
+                precondition(request.pending == nil && request.state == .idle)
+                request.start(Welcome(), router: router)
+                guard let first = request.pending else { preconditionFailure() }
+                request.start(Welcome(), router: router)
+                precondition(request.state.isBusy && request.pending == first)
+                request.cancel()
+                precondition(first.isCancelled && request.state == .idle)
+                request.start(Welcome(), router: router, simulateFailure: true)
+                guard let retry = request.pending else { preconditionFailure() }
+                await first.value
+                precondition(request.state.isBusy && request.pending == retry)
+                await retry.value
+                precondition(request.state == .failed && request.pending == nil)
+                request.start(Welcome(), router: router)
+                guard let leaving = request.pending else { preconditionFailure() }
                 modora.unload(target, policy: .releaseUnused)
+                await leaving.value
+                for _ in 0..<100 where request.state.isBusy { await Task.yield() }
+                precondition(
+                    leaving.isCancelled && request.state == .idle && request.pending == nil
+                )
                 await modora.waitUntilIdle()
                 precondition(
                     modora.instances.isEmpty && modora.disabledModuleIDs.contains(target.id)
