@@ -127,3 +127,80 @@ echo "PASS module ownership, partial inputs, aliases and opaque factories"
 src="$tmp/Typed.swift"
 if Tools/modora verify "$src" "$src" --baseline "$src" > "$tmp/error" 2>&1; then exit 1; fi
 grep -q '审核基线' "$tmp/error"
+
+# 默认双向核对允许同文件自测。发布模式要求来源独立，软链接、硬链接都不能绕过。
+printf 'Fixture.A\n' > "$tmp/actual"
+ln "$tmp/expected" "$tmp/hard"
+ln -s "$tmp/expected" "$tmp/soft"
+Tools/modora verify --strict "$tmp/expected" "$tmp/actual"
+for alias in expected hard soft missing; do
+    if Tools/modora verify --strict "$tmp/expected" "$tmp/$alias" --report "$tmp/report"; then exit 1; fi
+    grep -q '"status": "failed"' "$tmp/report"
+done
+# 即使没有发现外部依赖，局部扫描或缺少运行清单也不能证明整个应用可用。
+echo '@Service final class A {}' > "$src"
+expect_incomplete() {
+    local code=0
+    Tools/modora "$@" --strict --report "$tmp/report" || code=$?
+    test "$code" = 3
+    grep -q '"status": "incomplete"' "$tmp/report"
+}
+expect_incomplete validate --partial "$src"
+expect_incomplete doctor --module Fixture "$src"
+Tools/modora doctor --strict --module Fixture --actual "$tmp/actual" "$src" --report "$tmp/report"
+grep -q '"status": "passed"' "$tmp/report"
+echo 'Fixture.B' > "$tmp/actual"
+if Tools/modora doctor --strict --module Fixture --actual "$tmp/actual" "$src"; then exit 1; fi
+echo '@BizModule final class A { static var factories: [ServiceFactory] { Catalog.all } }' > "$src"
+expect_incomplete graph "$src" --output "$tmp/graph"
+test ! -e "$tmp/graph"
+if Tools/modora validate --strict "$src"; then exit 1; fi
+echo 'PASS independent manifests, doctor and strict completeness'
+echo 'struct NoRegistration {}' > "$src"
+expect_incomplete validate "$src"
+echo '@Service class Invalid {' > "$src"
+if Tools/modora validate --strict "$src" --report "$tmp/report"; then exit 1; fi
+grep -q 'invalid Swift syntax' "$tmp/report"
+
+# 与 OnDemandInjectionTests 的同一对构造依赖对照。先缺失、再短生命周期、
+# 再成环，最后验证相同生命周期通过。全程只读取声明，不调用构造函数。
+cat > "$src" <<'SWIFT'
+struct Consumer { init(_ value: Dependency) {} }
+struct Dependency { init() {} }
+@Registered final class Owner {
+    static var factories: [ServiceFactory] {
+        [.typed(Consumer.self, scope: .application, constructor: Consumer.init)]
+    }
+}
+SWIFT
+check_invalid_graph() {
+    if Tools/modora validate --strict "$src" --report "$tmp/report"; then exit 1; fi
+    grep -q "$1" "$tmp/report"
+}
+check_invalid_graph 'missing service Dependency'
+sed -i '' 's/Consumer.init)]/Consumer.init), .typed(Dependency.self, scope: .session, constructor: Dependency.init)]/' "$src"
+check_invalid_graph 'lifetime:'
+sed -i '' 's/\.session/.application/' "$src"
+Tools/modora validate --strict "$src"
+sed -i '' 's/Dependency.init/{ (_: Consumer) in Dependency() }/' "$src"
+check_invalid_graph 'cycle:'
+echo 'PASS service graph parity'
+# 两个独立但格式错误的文件不能仅因内容一致而通过严格校验。
+printf 'unqualified\n' > "$tmp/expected"
+cp "$tmp/expected" "$tmp/actual"
+if Tools/modora verify --strict "$tmp/expected" "$tmp/actual"; then exit 1; fi
+# 即使两个清单各自独立，也不能接受空的限定名分段。
+printf 'Fixture..\n' > "$tmp/expected"
+cp "$tmp/expected" "$tmp/actual"
+if Tools/modora verify --strict "$tmp/expected" "$tmp/actual"; then exit 1; fi
+# 无报告的旧脚本依赖源码路径作为图节点身份，报告脱敏不能污染默认输出。
+Tools/modora graph Tests/Archive.swift | python3 -c 'import json,sys;assert "Tests/Archive.swift/ArchiveOnly" in json.load(sys.stdin)["dependencies"]'
+printf 'Fixture.Owner\n' > "$tmp/actual"
+for wrapper in Injected ModoraService.Injected; do
+    echo "@BizModule final class Owner: BizModule { @$wrapper<Missing> private var service }" > "$src"
+    if Tools/modora doctor --strict --module Fixture --actual "$tmp/actual" "$src" --report "$tmp/report"; then exit 1; fi
+    grep -q 'missing service Missing' "$tmp/report"
+done
+echo '@BizModule final class Owner: BizModule { @OptionalInjected<Missing> private var service }' > "$src"
+Tools/modora doctor --strict --module Fixture --actual "$tmp/actual" "$src"
+echo "PASS generic required injection and legacy graph keys"

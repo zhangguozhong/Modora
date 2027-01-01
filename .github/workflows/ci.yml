@@ -59,9 +59,12 @@ jobs:
             "$dst/$name" 1000 4
           done
       - name: Simulator tests and unsigned device build
+        env:
+          # 标签和手动发布演练运行完整原生导航专项，普通推送沿用快速路径。
+          MODORA_RELEASE_CHECKS: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && '1' || github.event_name == 'pull_request' && 'core' || '0' }}
         run: |
           bash verify-ios.sh
-          MODORA_TEST_CLASSLIST=1 bash verify-ios.sh
+          MODORA_RELEASE_CHECKS=0 MODORA_TEST_CLASSLIST=1 bash verify-ios.sh
       - name: Check release artifacts
         shell: bash
         run: |

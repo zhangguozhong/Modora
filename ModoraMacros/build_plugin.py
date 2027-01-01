@@ -135,5 +135,12 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, subprocess.CalledProcessError, KeyError) as error:
+        # 保留编译器原始输出，不主动清缓存或下载工具链。根据失败阶段提示排查入口。
+        if isinstance(error, subprocess.CalledProcessError):
+            print(f"note: {MODULE} 请核对 xcode-select -p、xcrun swiftc --version 与目标 Xcode 的 SwiftSyntax 是否一致", file=sys.stderr)
+        elif isinstance(error, (KeyError, OSError)):
+            print(f"note: {MODULE} 请检查构建环境、插件输出路径和写入权限", file=sys.stderr)
+        else:
+            print(f"note: {MODULE} 请核对宏源码、注册列表和插件输出名称后重新构建", file=sys.stderr)
         sys.exit(f"error: {MODULE} {error}")

@@ -375,11 +375,19 @@ func samePathReturn(_ window: UIWindow) async throws {
         )
         return
     }
-    m.setRouteInterceptors([review])
+    // SwiftUI 交付系统 dismiss 的时间与主循环负载有关。只触发一次关闭，
+    // 在审核预算内只读等待真正的审核请求，不通过重试掩盖丢失的回执。
+    let options = RouteReviewOptions()
+    m.setRouteInterceptors([review], options: options)
     close()
-    await settle(900)
+    let deadline = ProcessInfo.processInfo.systemUptime + options.checkTimeout
+    while review.pending == nil && ProcessInfo.processInfo.systemUptime < deadline {
+        await settle(20)
+    }
     guard review.pending != nil else {
-        log("FAIL SwiftUI same path receipt")
+        log(
+            "FAIL SwiftUI same path receipt calls=\(review.calls) mounts=\(top.mounts) visible=\(top.label?.window != nil) unchanged=\(m.navigationPathSnapshot.ids == after.ids)"
+        )
         return
     }
     review.resolve(true)

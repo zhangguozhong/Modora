@@ -111,6 +111,8 @@ extension RequestTests {
             let left = ModoraManager(types: [Picker.self])
             let right = ModoraManager(types: [Picker.self])
             left.connect(SceneContext())
+            // 创建请求前保存基线；断言按窗口隔离，不能用全局归零代替。
+            let baseline = left.diagnosticSnapshot()
             let a = Task { try await left.present(Select()) }
             let b = Task { try await right.present(Select()) }
             for _ in 0..<1000 where left.currentPage == nil || right.currentPage == nil {
@@ -131,9 +133,16 @@ extension RequestTests {
                 XCTFail()
             } catch is CancellationError {}
             XCTAssertFalse(old.finish(Select.self, returning: -1))
+            await left.waitUntilIdle()
+            let after = left.diagnosticSnapshot()
+            XCTAssertEqual(after.pendingResultCount, baseline.pendingResultCount)
+            XCTAssertEqual(after.subscriptionCount, baseline.subscriptionCount)
+            XCTAssertEqual(right.diagnosticSnapshot().pendingResultCount, 1)
             XCTAssertTrue(active.finish(Select.self, returning: mode))
             let result = try await b.value
             XCTAssertEqual(result, mode)
+            XCTAssertFalse(active.finish(Select.self, returning: mode))
+            XCTAssertEqual(right.diagnosticSnapshot().pendingResultCount, 0)
         }
     }
 }

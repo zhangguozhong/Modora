@@ -40,6 +40,8 @@ PY
 # 同包回归测试能够模拟确认阶段重入，外部 API 由独立 SPM 和 Pod 示例验证。
 ui=(ModoraUIKit/Navigation/*.swift ModoraSwiftUI/{ModuleControllerView,ModuleHostView}.swift ModoraSwiftUI/Navigation/*.swift)
 run_probe "${SIMULATOR_ID:?}" "${ui[@]}" Tests/Navigation/Regression/*.swift
+# 合并请求只执行核心导航事务。完整发布验证继续检查原生适配器和双窗口。
+if [[ "${1:-}" == --core ]]; then exit 0; fi
 run_probe "$SIMULATOR_ID" "${ui[@]}" Tests/Navigation/{Adapters,Existing,ManagedSegment}.swift
 if [[ -n "${IPAD_SIMULATOR_ID:-}" ]]; then
     run_probe "$IPAD_SIMULATOR_ID" "${ui[@]}" Tests/Navigation/Windows.swift

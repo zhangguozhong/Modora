@@ -206,6 +206,13 @@ var links = [String: String]()
 let inputs = try CommandLine.arguments.dropFirst().map { file in
     (file, try activeSource(String(contentsOfFile: file, encoding: .utf8)))
 }
+// SwiftParser 在语法错误后仍会尽力返回部分语法树。严格核对不能把恢复出的
+// 残缺声明当成完整输入；报告只给文件序号，避免包含工程路径和业务源码。
+if environment["MODORA_GRAPH_STRICT"] == "1" {
+    for (index, input) in inputs.enumerated() where input.1.hasError {
+        errors.append("invalid Swift syntax in source #\(index + 1)")
+    }
+}
 // 先收集类型，再读取工厂，结果不依赖文件的传入顺序。扩展中的重载不能静默覆盖原签名。
 for (_, tree) in inputs where mode != "manifest" {
     for statement in tree.statements {
@@ -367,16 +374,28 @@ for (file, tree) in inputs {
                 uses.routes.append(request.type.trimmedDescription)
             }
             if let property = decl.as(VariableDeclSyntax.self),
-                property.attributes.contains(where: {
-                    $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(
-                        separator: "."
-                    ).last == "Injected"
-                }), var contract = property.bindings.first?.typeAnnotation?.type.trimmedDescription
+                let wrapper = property.attributes.compactMap({ $0.as(AttributeSyntax.self) }).first(
+                    where: { attribute in
+                        let type = attribute.attributeName
+                        let name =
+                            type.as(IdentifierTypeSyntax.self)?.name
+                            ?? type.as(MemberTypeSyntax.self)?.name
+                        return name?.text == "Injected"
+                    })
             {
-                if contract.hasPrefix("any ") {
-                    contract.removeFirst(4)
+                // 必选包装器可以把类型写在属性标注或泛型参数中。只读取显式契约，
+                // 不遍历业务对象，也不把 OptionalInjected 和 LazyInjected 当成立即依赖。
+                let type = wrapper.attributeName
+                let arguments =
+                    type.as(IdentifierTypeSyntax.self)?.genericArgumentClause
+                    ?? type.as(MemberTypeSyntax.self)?.genericArgumentClause
+                if let contract = property.bindings.first?.typeAnnotation?.type.trimmedDescription
+                    ?? arguments?.arguments.first?.argument.trimmedDescription
+                {
+                    uses.dependencies.append(contractName(contract))
+                } else {
+                    unverified.insert("injection: " + owner)
                 }
-                uses.dependencies.append(contractName(contract))
             }
             uses.section =
                 decl.as(VariableDeclSyntax.self)?.bindings.first?.pattern.trimmedDescription

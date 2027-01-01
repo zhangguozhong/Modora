@@ -46,13 +46,13 @@ Manual binding blocks reads during asynchronous preparation and revokes access i
 
 ## Installation
 
-The examples use Modora 2.3.0. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 2.4.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `2.3.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `2.4.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -61,7 +61,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.3.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "2.4.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -78,25 +78,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '2.3.0'
+  pod 'Modora', '2.4.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '2.3.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '2.4.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '2.3.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '2.3.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 2.3.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '2.4.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '2.4.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 2.4.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '2.3.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '2.4.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '2.3.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '2.4.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.
@@ -282,7 +282,7 @@ final class OrderViewModel {
 
 ### Session changes, cancellation and migration
 
-| Scenario | Behavior and guidance for 2.3.0 |
+| Scenario | Behavior and guidance for 2.4.0 |
 | --- | --- |
 | Account switch | `resetSession()` immediately hides the previous session cache from new models. Cleanup follows in queue order. Optional reads can return nil during this interval. If the next operation needs the new service, wait for `await modora.waitUntilIdle()` in the host before reading from the new model. |
 | Cancellation | Cleanup in a cancelled task can still synchronously read committed entries from a valid source. Creating a service or loading asynchronously requires an active task. Use optional properties or throwing projections across cancellation and sign-out boundaries. |
@@ -867,6 +867,23 @@ Tools/modora graph --module "$PRODUCT_MODULE_NAME" Sources/*.swift --report chec
 Keep an independently reviewed manifest per configuration and architecture. Generate it from a known complete build and review changes separately. Omit `--baseline` for a two-way comparison. The optional JSON report distinguishes failed, incomplete and passed checks. Fail CI on a nonzero exit or a missing, unfinished or unexpected report. Explicit local constructors and typed closures expose dependencies. Dynamic factories and unresolved external types require runtime checks. Use `--partial --report checks.json` when scanning only part of a service catalog. Required injection failures report the type and a safe category. Use `try $property.value()` to handle the original error.
 
 Match the target SDK, architecture, search paths and compilation conditions when evaluating branches. Dynamic types, helpers and aliases may exceed syntax analysis. Offline binary checks verify record counts per architecture and cannot establish identity on their own.
+
+### Registration checks and diagnostics
+
+Run these commands from a source checkout with the files compiled into one target. The tool uses the selected Xcode and does not install packages or launch your app. Export one name per line from `ModoraTypeRegistry.snapshot.registrationNames` in the matching test host after checking that `snapshot.issues` is empty. For multiple modules generate a manifest per target, combine them and run `verify`.
+
+```bash
+Tools/modora doctor --module "$PRODUCT_MODULE_NAME" Sources/*.swift
+Tools/modora doctor --strict --module "$PRODUCT_MODULE_NAME" Sources/*.swift \
+  --actual actual.txt --report checks.json
+Tools/modora verify --strict expected.txt actual.txt --report identity.json
+```
+
+Without `--actual`, doctor reports incomplete runtime coverage. Strict mode returns 3 for incomplete checks, including partial catalogs and unresolved dynamic dependencies. A successful check returns 0. Reject any other exit, missing report or status other than `passed` in a release check. Existing commands retain their default exit behavior. Strict verification rejects aliases of the same input file. Independent files alone cannot prove their provenance. Regenerate both inputs from the same build and use an independently reviewed `--baseline` to catch omissions common to both.
+
+Run static checks on declarations enabled together. If a runtime allowlist separates overlapping DeepLinks, test each policy independently. Dynamic factories require runtime tests. For macro failures compare `xcode-select -p` and `xcrun swiftc --version` with the build environment before rebuilding.
+
+The Demo only logs diagnostics in Debug. Group events by window, match review and request events by request ID and join `onRequestEvent` to `onDiagnosticEvent` by `operationID` when present. Rejection before a transaction begins can leave this ID empty. Do not infer order from log delivery or log raw URLs, errors or payloads. Compare `diagnosticSnapshot()` with the same window’s baseline after cleanup. Shared services may remain live.
 
 ## Scene state and navigation timing
 

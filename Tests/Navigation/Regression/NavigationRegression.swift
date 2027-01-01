@@ -351,11 +351,13 @@ func readback(_ w: UIWindow) async throws {
 func results(_ w: UIWindow) async throws {
     let (m, a, store) = try await ui()
     var ended = 0
+    let baseline = m.diagnosticSnapshot()
     let t = Task { @MainActor in
         defer { ended += 1 }
         return try? await m.present(Choice())
     }
-    await settle(150)
+    // 等待真正发布页面，不能以主线程恰好在固定毫秒数内完成作为成功条件。
+    try await awaitState { m.currentRouter != nil && Counts.live == 1 }
     guard let r = m.currentRouter else {
         t.cancel()
         throw CancellationError()
@@ -378,7 +380,7 @@ func results(_ w: UIWindow) async throws {
         r.finish(Choice.self, returning: 3) && !r.finish(Choice.self, returning: 4),
         "result once"
     )
-    await settle(120)
+    try await awaitState { ended == 1 }
     t.cancel()
     let result = await t.value
     check(result == 3 && ended == 1, "single result delivery")
@@ -387,6 +389,16 @@ func results(_ w: UIWindow) async throws {
     m.disconnect()
     await m.waitUntilIdle()
     check(Counts.live == 0 && r.task({}) == nil, "disconnect release")
+    // 对比本窗口原有资源。其他窗口和应用作用域中的对象可以继续存活。
+    let final = m.diagnosticSnapshot()
+    check(
+        final.pendingResultCount == baseline.pendingResultCount
+            && final.pageTaskCount == baseline.pageTaskCount
+            && final.retainedPageCount == baseline.retainedPageCount
+            && final.subscriptionCount == baseline.subscriptionCount
+            && final.pendingCommands == baseline.pendingCommands,
+        "result disconnect restores window resource baseline"
+    )
 }
 @MainActor
 func native(_ w: UIWindow) async throws {
@@ -529,7 +541,7 @@ func hostLifecycle(_ window: UIWindow) async throws {
     )
     manager.resetSession()
     await manager.waitUntilIdle()
-    await settle(100)
+    try await awaitState { nav.topViewController === prefix && Counts.live == 0 }
     check(
         nav.topViewController === prefix
             && nav.interactivePopGestureRecognizer?.isEnabled == enabled

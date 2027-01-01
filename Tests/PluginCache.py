@@ -66,12 +66,14 @@ def exercise(work):
     assert "BUILT" in run()
     previous = output.read_bytes(), manifest.read_bytes()
     extra.write_text('#error("invalid fixture")')
-    assert "invalid fixture" in run(fail=True)
+    failure = run(fail=True)
+    assert "invalid fixture" in failure and "xcrun swiftc --version" in failure
     extra.unlink()
     entry = source / "ModoraCompilerPlugin.swift"
     original = entry.read_text()
     entry.write_text(original.replace("SubAppMacro.self", "MissingMacro.self"))
-    assert "MissingMacro" in run(fail=True)
+    failure = run(fail=True)
+    assert "MissingMacro" in failure and "注册列表" in failure
     entry.write_text(original)
     assert previous == (output.read_bytes(), manifest.read_bytes())
     assert "HIT" in run()

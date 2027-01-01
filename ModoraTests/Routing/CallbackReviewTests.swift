@@ -32,7 +32,13 @@ final class CallbackReviewTests: XCTestCase {
     func testDeniedRedirectAndCancellationDuringReview() async throws {
         let manager = ModoraManager(types: [Pages.self])
         let rule = Rule()
-        manager.setRouteInterceptors([rule])
+        let baseline = manager.diagnosticSnapshot()
+        var requests: [RequestEvent] = []
+        var reviews = Set<UUID>()
+        var options = RouteReviewOptions()
+        options.observe = { reviews.insert($0.id) }
+        manager.onRequestEvent = { requests.append($0) }
+        manager.setRouteInterceptors([rule], options: options)
         do {
             _ = try await manager.open(Single()) { _ in XCTFail("意外执行") }.value()
             XCTFail("意外执行")
@@ -58,6 +64,19 @@ final class CallbackReviewTests: XCTestCase {
         rule.gate = nil
         await manager.waitUntilIdle()
         XCTAssertTrue(manager.currentRouter == nil)
+        // 先拒绝重定向，再取消暂停中的审核。二者均未创建展示事务。
+        // 事件由主执行器异步交付，按身份归组，不依赖回调顺序。
+        for _ in 0..<1000 where requests.count < 2 || reviews.count < 2 {
+            await Task.yield()
+        }
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(reviews.count, 2)
+        XCTAssertEqual(Set(requests.map(\.id)), reviews)
+        XCTAssertEqual(requests.filter(\.cancelled).count, 1)
+        XCTAssertTrue(requests.allSatisfy { !$0.succeeded && $0.operationID == nil })
+        let after = manager.diagnosticSnapshot()
+        XCTAssertEqual(after.subscriptionCount, baseline.subscriptionCount)
+        XCTAssertEqual(after.pendingCommands, baseline.pendingCommands)
 
     }
 }

@@ -95,6 +95,13 @@ struct SharedLoginExample: View {
         manager.connect(SceneContext())
         updateWindow(phase)
         var options = RouteReviewOptions()
+        #if DEBUG
+        // 同一登录组可能服务多个独立请求。审核按请求编号关联，不能拿分组编号代替。
+        options.observe = { event in print("review", event.id, event.state) }
+        manager.onRequestEvent = { event in
+            print("request", event.id, event.operationID?.uuidString ?? "—", event.succeeded)
+        }
+        #endif
         options.order = .submissionOrder
         options.requirementRecovery = .waitUntilActive
         options.coordinate(access.requirement) { [access] in try await access.login() }

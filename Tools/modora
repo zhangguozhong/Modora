@@ -10,14 +10,17 @@ import sys
 import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("command", choices=["validate", "graph", "manifest", "verify"])
+parser.add_argument("command", choices=["validate", "graph", "manifest", "verify", "doctor"])
 parser.add_argument("files", nargs="+", type=Path)
 parser.add_argument("--module", default=os.getenv("PRODUCT_MODULE_NAME"))
 parser.add_argument("--output", type=Path)
 parser.add_argument("--report", type=Path, help="即使语义检查失败也生成版本化 JSON 报告")
 parser.add_argument("--baseline", type=Path, help="verify 时额外核对独立审核的全量清单")
 parser.add_argument("--partial", action="store_true", help="输入只是部分服务目录，未提供的依赖标为待核实")
+parser.add_argument("--strict", action="store_true", help="未完整验证时也返回非零退出码")
+parser.add_argument("--actual", type=Path, help="doctor 核对同一目标运行时导出的注册清单")
 args = parser.parse_args()
+doctor = args.command == "doctor"
 
 
 def publish(path, data):
@@ -28,11 +31,19 @@ def publish(path, data):
 
 
 def read_names(path):
-    return Counter(line.strip() for line in path.read_text().splitlines() if line.strip())
+    names = Counter(line.strip() for line in path.read_text().splitlines() if line.strip())
+    # 只约束模块限定名的基本形态，允许嵌套类型和编译器生成的私有上下文。
+    if args.strict or doctor:
+        for name in names:
+            module, _, declaration = name.partition(".")
+            if not all(part.strip() for part in name.split(".")) or not declaration or any(c.isspace() for c in module):
+                raise ValueError("expected module-qualified registration names in " + path.name)
+    return names
 
 
-def verify(report):
-    expected, actual = map(read_names, args.files)
+def verify(report, expected, actual):
+    # 独立来源可以有完全相同的内容。比较文件身份，覆盖相对路径、符号链接和硬链接。
+    # doctor 的预期值由本次源码分析直接提供，不再读一份可能过期的中间文件。
     report["registrations"] = sorted(actual.elements())
     checks = [("binary", expected, actual)]
     if args.baseline:
@@ -54,12 +65,14 @@ def verify(report):
             print(diagnostic, file=sys.stderr)
         print("registration identity mismatch or duplicate", file=sys.stderr)
         return 1
-    print("PASS registration identities", len(actual))
+    if not doctor:
+        print("PASS registration identities", len(actual))
     return 0
 
 
 def inspect(report):
     env = dict(os.environ, MODORA_GRAPH_MODE=args.command)
+    env["MODORA_GRAPH_STRICT"] = "1" if args.strict or doctor else "0"
     for key in ("MODORA_GRAPH_PARTIAL", "MODORA_GRAPH_REPORT", "MODORA_GRAPH_MODULE"):
         env.pop(key, None)
     if args.module:
@@ -68,17 +81,28 @@ def inspect(report):
         env["MODORA_GRAPH_PARTIAL"] = "1"
     with tempfile.TemporaryDirectory() as directory:
         details = Path(directory) / "graph.json"
-        if args.report:
+        # 严格检查即使不写报告，也必须读取未核实项，不能只看子进程退出码。
+        # 旧 graph 的依赖键保留原始路径。只有报告显式请求脱敏时才切换编号。
+        collect = args.report or args.strict or doctor
+        if collect:
             env["MODORA_GRAPH_REPORT"] = str(details)
         result = subprocess.run([Path(__file__).with_name("check.sh"), "--graph", *args.files],
                                 env=env, stdout=subprocess.PIPE, text=True)
-        if args.report:
+        if collect:
             if not details.exists():
-                report["errors"].append("checker failed before producing diagnostics")
-                return 2
+                raise ValueError("checker did not produce diagnostics; check Xcode and SwiftSyntax")
             report.update(json.loads(details.read_text()))
     if result.returncode:
         return result.returncode
+    if (args.strict or doctor) and not report["registrations"]:
+        report["unverified"].append("no registrations found: check target membership")
+    if doctor:
+        if not args.actual:
+            report["unverified"].append("runtime registrations: supply --actual and --module")
+            return 0
+        return verify(report, Counter(report["registrations"]), read_names(args.actual))
+    if args.strict and (args.partial or report["unverified"]):
+        return 0  # 统一由 main 映射为 incomplete，禁止发布未经完整校验的输出。
     if args.output:
         publish(args.output, result.stdout)
     else:
@@ -91,15 +115,25 @@ def main():
         parser.error("verify 需要预期和实际两份清单")
     if args.command == "manifest" and not args.module:
         parser.error("manifest 需要 --module 或 PRODUCT_MODULE_NAME")
-    if args.baseline and args.command != "verify":
-        parser.error("--baseline 仅用于 verify")
-    if args.partial and (not args.report or args.command not in ("graph", "validate")):
-        parser.error("--partial 需要 graph 或 validate 并指定 --report")
-    inputs = {path.resolve() for path in args.files}
+    if args.command == "manifest" and args.strict:
+        parser.error("manifest 只生成清单，严格校验请使用 verify 或 doctor")
+    if args.actual and (not doctor or not args.module):
+        parser.error("--actual 仅适用于 doctor，需指定 --module 或 PRODUCT_MODULE_NAME")
+    if args.baseline and not (args.command == "verify" or args.actual):
+        parser.error("--baseline 需要 verify 或 doctor --actual")
+    if args.partial and (args.command not in ("graph", "validate", "doctor")
+                         or not (args.report or args.strict or doctor)):
+        parser.error("--partial 需要 graph 或 validate 并指定 --report，或使用严格检查或 doctor")
+    if args.output and doctor:
+        parser.error("请用 --report 保存校验结果")
+    sources = list(args.files)
+    if args.actual:
+        sources.append(args.actual)
     if args.baseline:
-        if args.baseline.resolve() in inputs:
+        if args.baseline.resolve() in {path.resolve() for path in sources}:
             parser.error("审核基线必须独立于源码和实际清单")
-        inputs.add(args.baseline.resolve())
+        sources.append(args.baseline)
+    inputs = {path.resolve() for path in sources}
     for path in (args.report, args.output):
         if path:
             if path.resolve() in inputs:
@@ -118,13 +152,26 @@ def main():
     if args.output and args.command != "verify" and args.output.exists():
         args.output.unlink()
     try:
-        code = verify(report) if args.command == "verify" else inspect(report)
+        for path in sources:
+            if not path.is_file():
+                raise ValueError("missing input: " + path.name)
+        if args.strict or doctor:
+            # 先验证输入来源。内容相同的两份独立清单仍是合法的正向样本。
+            identities = {(info.st_dev, info.st_ino) for info in map(Path.stat, sources)}
+            if len(identities) != len(sources):
+                raise ValueError("expected independent input files")
+        if args.command == "verify":
+            code = verify(report, *map(read_names, args.files))
+        else:
+            code = inspect(report)
     except (OSError, ValueError) as exc:
-        report["errors"].append(type(exc).__name__)
+        report["errors"].append(str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
         print(exc, file=sys.stderr)
         code = 2
     # 部分目录不能证明整个应用的装配完整，即使没有发现缺失也单独标出。
     report["warnings"] = ["partial service catalog"] if args.partial else []
+    if args.partial and (args.strict or doctor):
+        report["unverified"].append("partial catalog: supply all relevant sources")
     report["diagnostics"] = [
         {"severity": level, "message": item}
         for key, level in (("errors", "error"), ("warnings", "warning"), ("unverified", "unverified"))
@@ -132,6 +179,17 @@ def main():
     ]
     if not code:
         report["status"] = "incomplete" if report["unverified"] else "passed"
+    if doctor or args.strict:
+        for item in report["unverified"]:
+            print("unverified:", item, file=sys.stderr)
+        if doctor:
+            # 避免把未运行的检查显示为成功。每条具体差异已由原检查器输出。
+            print("doctor:", report["status"], "registrations:", len(report.get("registrations", [])))
+            if code:
+                print("Check target membership, compiler conditions and the matching runtime manifest.",
+                      file=sys.stderr)
+        if args.strict and report["status"] == "incomplete":
+            code = 3
     if args.report:
         publish(args.report, json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
     return code

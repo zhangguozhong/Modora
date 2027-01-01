@@ -11,6 +11,24 @@ func log(_ text: String) {
 }
 @MainActor
 func settle(_ ms: UInt64 = 650) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
+/// 仅供可观察的正向断言使用。需要排除迟到事件时仍保留完整观察期。
+@MainActor
+func awaitState(
+    file: StaticString = #fileID,
+    line: UInt = #line,
+    _ ready: @MainActor () -> Bool
+) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: .seconds(5))
+    while !ready() {
+        guard clock.now < deadline else {
+            log("FAIL timeout \(file) \(line)")
+            throw CancellationError()
+        }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
 @main
 final class App: UIResponder, UIApplicationDelegate {
     func application(

@@ -21,6 +21,9 @@ check() {
         tail -5 "$work/$name.log" >&2
         exit 1
     }
+    # 使用同一 scheme 的 Release 模拟器条件，不能按运行检查脚本的 Mac 解析 #if。
+    xcodebuild "$@" -scheme "$name" -configuration Release -destination "generic/platform=iOS Simulator" \
+        -derivedDataPath "$derived" -showBuildSettings -json > "$work/$name.settings"
     local app="$derived/Build/Products/Release-iphonesimulator/$name.app"
     xcodebuild "$@" -scheme "$name" -configuration Release -destination "generic/platform=iOS" \
         CODE_SIGNING_ALLOWED=NO -derivedDataPath "$derived" build > "$work/$name-device.log" 2>&1
@@ -53,6 +56,26 @@ verify_navigation() {
             if ! kill -0 "$pid" 2>/dev/null || [[ "$(grep -c 'PASS: Modora Swift 5' "$output")" != 1 ]]; then
                 echo "Unstable client after completion: $name" >&2
                 exit 1
+            fi
+            # 每个客户端只需核对一次。预期来自该目标的源码，实际值来自本次独立进程。
+            if [[ $# == 0 ]]; then
+                local source=Shared/ModoraExampleApp.swift
+                if [[ "$name" == *UIKit* || "$name" == *Native* ]]; then source=Native/NativeApp.swift; fi
+                sed -n 's/^MODORA_REGISTRATION //p' "$output" > "$output.actual"
+                python3 - "$work/$name.settings" "$name" "$source" "$output" <<'PYTHON'
+import json, os, platform, sys
+settings, target, source, path = sys.argv[1:]
+with open(settings) as stream:
+    build, = [r["buildSettings"] for r in json.load(stream) if r["target"] == target]
+os.environ.update(
+    SDKROOT=build["SDKROOT"],
+    SWIFT_VERSION=build["SWIFT_VERSION"],
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS=build.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", ""),
+    SWIFT_TARGET=f"{platform.machine()}-apple-ios{build['IPHONEOS_DEPLOYMENT_TARGET']}-simulator",
+)
+os.execl("../Tools/modora", "modora", "doctor", "--strict", "--module",
+         build["PRODUCT_MODULE_NAME"], source, "--actual", path + ".actual", "--report", path + ".json")
+PYTHON
             fi
             echo "PASS $name $*: Swift 5 discovery, injection, routing and reload"
             return

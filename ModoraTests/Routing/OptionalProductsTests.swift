@@ -19,10 +19,34 @@ private final class OrderLink: DeepLinkMapping {
     }
 }
 
+// 与静态检查中的固定段、占位段交叉样例对应。显式传入，避免影响自动发现的其他用例。
+private enum FixedOrderLink: DeepLinkMapping {
+    static let pattern = "/orders/detail"
+    static func route(_ parameters: DeepLinkParameters) throws -> any ModuleRoute {
+        LinkPage(id: 0)
+    }
+}
+
 @Service
 private final class Original {}
 @MainActor
 final class OptionalProductsTests: XCTestCase {
+    func testOverlapIsCheckedAfterFiltering() throws {
+        let origins = ["https://example.org"]
+        let mappings: [any DeepLinkMapping.Type] = [OrderLink.self, FixedOrderLink.self]
+        for order in [mappings, Array(mappings.reversed())] {
+            XCTAssertThrowsError(try DeepLinkResolver(origins: origins, mappings: order)) {
+                XCTAssertEqual($0 as? DeepLinkError, .ambiguousPattern)
+            }
+            // 同一源码目录中的声明可以分属不同白名单，冲突只针对实际启用的集合。
+            var policy = DeepLinkPolicy()
+            policy.includes = { $0 == FixedOrderLink.self }
+            let links = try DeepLinkResolver(origins: origins, policy: policy, mappings: order)
+            let url = try XCTUnwrap(URL(string: "https://example.org/orders/detail"))
+            XCTAssertEqual((try links.route(for: url) as? LinkPage)?.id, 0)
+        }
+    }
+
     func testExternalAuthorizationAndAmbiguity() async throws {
         let links = try DeepLinkResolver(
             origins: ["https://example.org", "shop://orders"],

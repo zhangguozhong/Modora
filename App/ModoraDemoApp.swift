@@ -50,6 +50,11 @@ final class DemoDelegate: UIResponder, UIApplicationDelegate {
 }
 
 private struct DemoRoot: View {
+    #if DEBUG
+    // 仅用于本次窗口内的调试，不记录内存地址或可跨会话追踪的用户标识。
+    @State
+    private var diagnosticWindow = UUID()
+    #endif
     @StateObject
     private var modora = ModoraManager(configuration: Self.navigationConfiguration)
 
@@ -177,19 +182,32 @@ private struct DemoRoot: View {
                 }
             }
             .onAppear {
-                // 每个窗口单独安装诊断回调。示例仅记录原因分类，不输出业务错误、路由参数或用户信息。
-                // 仅在调试构建观察异常。不要在回调中强捕获管理器，也不要上报用户参数。
                 #if DEBUG
+                // 每个窗口使用自己的管理器。只捕获值类型标识，不持有窗口或页面。
+                // 审核拒绝可能发生在事务创建之前，此时只有请求 ID，不能伪造事务。
+                let window = diagnosticWindow
+                modora.onRequestEvent = { event in
+                    print(
+                        window,
+                        "request",
+                        event.id,
+                        event.operationID?.uuidString ?? "—",
+                        event.succeeded,
+                        event.cancelled,
+                        event.elapsed
+                    )
+                }
+                // 以 operationID 关联终态。不要输出原始错误、URL、业务参数或登录信息。
                 modora.onDiagnosticEvent = { event in
-                    if let reason = event.cancellationReason {
-                        print(
-                            event.operationID,
-                            event.category,
-                            event.phase,
-                            reason,
-                            event.duration
-                        )
-                    }
+                    print(
+                        window,
+                        "transaction",
+                        event.operationID,
+                        event.category,
+                        event.phase,
+                        event.cancellationReason?.rawValue ?? "—",
+                        event.duration
+                    )
                 }
                 #endif
                 modora.onEntryValidationFailure = { _, reason in

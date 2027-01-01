@@ -388,6 +388,12 @@ private struct ExampleRoot: View {
                 if modora.navigator === path.session {
                     precondition(path.path.last == modora.presentationID && path.path.count == 1)
                 }
+                // 只有验收启动分支会导出真实链接后的声明名。按行输出，避免混入系统日志。
+                let snapshot = ModoraTypeRegistry.snapshot
+                precondition(snapshot.issues.isEmpty)
+                for name in snapshot.registrationNames {
+                    FileHandle.standardOutput.write(Data("MODORA_REGISTRATION \(name)\n".utf8))
+                }
                 FileHandle.standardOutput.write(Data("PASS: Modora Swift 5\n".utf8))
             }
     }

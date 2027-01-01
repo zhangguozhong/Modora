@@ -501,6 +501,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 visiblePage() != nil
                     && visiblePage() === (modora.currentPage as? UIViewController)
             )
+            // 只有验收启动分支会导出真实链接后的声明名。按行输出，避免混入系统日志。
+            let snapshot = ModoraTypeRegistry.snapshot
+            precondition(snapshot.issues.isEmpty)
+            for name in snapshot.registrationNames {
+                FileHandle.standardOutput.write(Data("MODORA_REGISTRATION \(name)\n".utf8))
+            }
             FileHandle.standardOutput.write(Data("PASS: Modora Swift 5 UIKit\n".utf8))
         }
     }
