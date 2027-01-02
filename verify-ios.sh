@@ -103,4 +103,5 @@ else:
     fi
     bash Examples/verify.sh
     bash Tests/UIKitContracts.sh
+    python3 Tests/Readme/check.py
 fi
