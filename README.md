@@ -35,7 +35,7 @@ Modora 支持接入[已有 UIKit 和 SwiftUI 导航](Documentation/Guide.md#uiki
 | --- | --- | --- |
 | 新 SwiftUI 应用 | [SwiftUI 接入](#swiftui) | 点击按钮后显示订单号 |
 | 新 UIKit 应用 | [UIKit 接入](#uikit) | 进入详情页后可以原生返回 |
-| 已有应用 | [渐进接入](#已有项目) | 只替换一条跨模块跳转，验证旧导航仍正常 |
+| 已有应用 | [渐进接入](#已有项目) · [UINavigationController](#已有-uinavigationcontroller) · [NavigationStack](#已有-navigationstack) | 只替换一条跨模块跳转，验证旧导航仍正常 |
 | 纯 Swift、SDK 或只需依赖注入 | [独立服务](#按需注入服务) | 普通模型可读取服务，无需窗口和路由 |
 
 同一个应用内选用一种依赖管理方式。首次接入 UI 建议选择完整产品 `Modora`。下面的两个 UI 示例任选一个，二者都使用同一个[订单路由](#定义第一条路由)。
@@ -154,7 +154,7 @@ var body: some Scene {
 
 ## UIKit
 
-下面使用启用 Scene 的 iOS 项目。新项目可在现有 `SceneDelegate` 中使用这段代码。确认场景配置指向该类。若改用代码创建窗口，请移除该场景的 Storyboard 名称。已有 Storyboard 或 Coordinator 的项目保留原来的窗口与根控制器，直接看[渐进接入](#已有项目)。
+下面使用启用 Scene 的 iOS 项目。新项目可在现有 `SceneDelegate` 中使用这段代码。确认场景配置指向该类。若改用代码创建窗口，请移除该场景的 Storyboard 名称。已有 Storyboard 或 Coordinator 的项目保留原来的窗口与根控制器，直接看[渐进接入](#已有项目) · [UINavigationController](#已有-uinavigationcontroller) · [NavigationStack](#已有-navigationstack)。
 
 ```swift
 import UIKit
@@ -234,24 +234,218 @@ Profile 无需依赖 Orders。若项目已有同等职责的契约库，可直�
 
 ### 已有 UINavigationController
 
-把上例的 `adapter.connect` 和四个前后台事件、断开事件合入现有场景代理。已有代理方法只追加转发，保留原逻辑。在导航栈首次可见或切换 Tab 的转场结束后执行以下操作。
+**目标**　从「个人中心」用原生 `push` 打开设置，再从设置跨模块打开订单。返回时先回到设置，再回到个人中心。三个页面使用同一个 `UINavigationController`，无需替换根控制器、Storyboard 或已有导航代理。
+
+#### 1. 确定管理器和导航栈的归属
+
+沿用[上面的 UIKit 示例](#uikit)中的 `OrderDetailRoute` 和返回 `UIViewController` 的 `OrderRoutes`。只把 `modora`、`adapter` 和场景事件转发合入已有 `SceneDelegate`。保留原有窗口创建逻辑。
+
+| 时机 | 宿主操作 |
+| --- | --- |
+| 场景连接 | 每个窗口创建一个 `ModoraManager`，强持有对应的 `ModoraSceneAdapter`，调用 `adapter.connect(scene, options: options)`。 |
+| 进入前台、激活、失活、进入后台 | 在对应回调中转发 `willEnterForeground()`、`didBecomeActive()`、`willResignActive()`、`didEnterBackground()`。 |
+| 首次展示、切换 Tab | 在目标栈挂窗且转场完成后绑定当前选中的栈。一个窗口内多个 Tab 复用该窗口管理器。 |
+| 场景断开 | 调用 `adapter.disconnect()`。窗口仍在但要永久移除其所有受管栈时，先执行 `await modora.detach()`。普通出栈无需解绑。 |
+
+#### 2. 在已有 Coordinator 中打开订单
+
+下面是便捷模式。把方法合入当前窗口的 Coordinator，构造时传入场景代理持有的管理器。从按钮传入发起操作的 VC，由它确定导航栈。
 
 ```swift
-guard modora.attach(navigationController) else { return }
+import UIKit
+import Modora
+
+@MainActor
+final class ProfileCoordinator {
+    let modora: ModoraManager
+
+    init(modora: ModoraManager) {
+        self.modora = modora
+    }
+
+    func showSettings(_ settings: UIViewController, from page: UIViewController) {
+        page.navigationController?.pushViewController(settings, animated: true)
+    }
+
+    @discardableResult
+    func select(_ nav: UINavigationController) -> Bool {
+        guard nav.viewIfLoaded?.window != nil, nav.transitionCoordinator == nil else {
+            return false
+        }
+        return modora.attach(nav)
+    }
+
+    func showOrder(_ orderID: String, from page: UIViewController) async throws {
+        guard let nav = page.navigationController,
+              nav.visibleViewController === page, select(nav) else {
+            throw NavigationError.stackUnavailable
+        }
+        _ = try await modora.openAndWait(OrderDetailRoute(orderID: orderID))
+    }
+
+    enum NavigationError: Error {
+        case stackUnavailable
+    }
+}
 ```
 
-绑定失败先检查当前窗口、选中的 Tab 和转场状态，等下次可见事件再试。已有统一改栈出口的项目推荐改用 `synchronization: .hostEvents`，在实际写入后调用 `modora.navigation.didChangeStack(in: navigationController)`，包括替换中间页。返回权限要在改栈前检查。参考[已有导航模板](Examples/Recipes/HostNavigation.swift)和[场景接入](Documentation/Guide.md#场景状态与导航时机)。
+设置页点击按钮时，在主执行器的 `Task` 中调用 `try await coordinator.showOrder(orderID, from: self)`，在 `catch` 中处理错误。`openAndWait` 仅等待导航交付。只发起跳转时可以把方法中的最后一行替换为 `modora.open(OrderDetailRoute(orderID: orderID))`。不要再手动 push 订单页。
 
-**只有 AppDelegate 的旧项目**可以先接入独立服务和非 UI 路由，原有页面继续走项目自己的导航。`attach` 要求导航控制器已经挂在有 `UIWindowScene` 的窗口上。若尚未启用场景，先保留现有宿主，等启用场景后再采用上面的原生栈绑定方式。
+如果打开后立刻返回或页面没有出现，先检查场景是否已激活、当前是否有模态页遮挡、订单提供方是否已链接。若原生返回后订单服务没有释放，再核对栈变更通知和页面外部的强引用。
+
+多 Tab 项目在切换完成后也调用 `coordinator.select(selectedNav)`，包括切回之前的栈。若返回 `false`，停止本次跳转，等下一次 `viewDidAppear` 或转场完成事件重新确认页面和选中栈。不要从全局窗口列表猜测目标，也不要用固定延时重试。
+
+#### 3. 选择一种同步方式
+
+| 方式 | 适用场景 | 宿主需要做什么 |
+| --- | --- | --- |
+| `modora.attach(nav)` | 没有统一改栈入口的旧项目 | 框架在主循环休眠前核对受管栈。完全静默改栈且没有后续唤醒时，回收可能延迟。 |
+| `modora.attach(nav, synchronization: .hostEvents)` | 已有导航子类、统一 Coordinator 或 Hook | 将上例 `select` 中的绑定改为此调用，并在所有实际改栈出口通知。只有 `didShow` 可能漏掉栈顶未变化的替换。 |
+
+宿主事件模式可将下面两个方法合入已有导航子类。`modora` 是当前窗口传入的弱引用。完整的 push、批量返回、解绑及迟到请求校验见 [HostNavigation.swift](Examples/Recipes/HostNavigation.swift)。
+
+```swift
+@MainActor
+final class AppNavigationController: UINavigationController {
+    weak var modora: ModoraManager?
+
+    override func popViewController(animated: Bool) -> UIViewController? {
+        guard modora?.navigation.shouldPop(in: self) != false else { return nil }
+        let removed = super.popViewController(animated: animated)
+        modora?.navigation.didChangeStack(in: self)
+        return removed
+    }
+
+    override func setViewControllers(_ pages: [UIViewController], animated: Bool) {
+        super.setViewControllers(pages, animated: animated)
+        modora?.navigation.didChangeStack(in: self)
+    }
+}
+```
+
+先给每个栈设置 `nav.modora = modora`。异步 Hook 在真正写入时检查 `shouldPush` 或 `shouldPop`，写入后再通知。`setViewControllers` 示例只同步已发生的变化。涉及受保护页面时，禁止直接删页，改由 `modora.goBack()` 或 `popTo` 先审核。交互返回取消时保留原页，不要提前销毁服务。
+
+**只有 AppDelegate 的旧项目**可先使用独立服务和非 UI 路由。`attach` 要求导航控制器已挂在有 `UIWindowScene` 的窗口上。尚未启用场景时继续沿用项目自己的 UI 导航。
 
 ### 已有 NavigationStack
 
-iOS 16 或 macOS 13 及以上可继续使用已有的类型化路径。按以下顺序接入[完整路径示例](Documentation/Guide.md#swiftui)。
+适用于 iOS 16 或 macOS 13 及以上。iOS 15 可使用前面的 `ModuleHostView` 或 UIKit 方案。下面保留原有设置页和 `NavigationLink`，仅把订单详情交给 Modora。请复用[前面 SwiftUI 示例](#swiftui)的 `OrderDetailRoute` 和 `OrderRoutes`，用 `ProfileStack()` 替换 `WindowGroup` 中的 `OrdersRoot()`。一个窗口只保留一个外层栈。
 
-1. 保留现有路径枚举的业务分支，新增 `case visit(UUID)`。用 `SwiftUINavigationAdapter` 的读写闭包访问同一份路径，`embed` 和 `extract` 负责访问标识与枚举的双向转换。
-2. 每个窗口持有并观察适配器，用 `ModoraManager(navigator: adapter.session)` 创建管理器，确认 `adapter.attach(modora)` 成功。根视图保留 `.modoraLifecycle(modora)`。
-3. 将原有栈绑定改为 `NavigationStack(path: adapter.binding)`。在已有 `navigationDestination` 中用 `ModoraPageView(modora, id: id)` 展示 `.visit(let id)`，其余分支保持不变。
-4. 若 Coordinator 直接写底层数组，在统一写入后调用 `adapter.observedChange()`。使用类型擦除的 `NavigationPath` 时为受管页面保留独立的类型化区段。iOS 15 可使用上面的 `ModuleHostView` 或 UIKit 方案。
+若应用最低支持 iOS 15 或 macOS 12，在 `WindowGroup` 中按系统版本选择根视图。
+
+```swift
+WindowGroup {
+    if #available(iOS 16, macOS 13, *) {
+        ProfileStack()
+    } else {
+        OrdersRoot()
+    }
+}
+```
+
+#### 1. 保留原来的路径类型
+
+假设原来使用 `[ProfileDestination]`。保留 `.settings` 等原有分支，新增 `.visit(UUID)` 存放一次展示的标识。订单号属于 `OrderDetailRoute`。即使两次打开同一张订单，两个页面也有各自的展示标识。
+
+```swift
+import SwiftUI
+import Modora
+
+enum ProfileDestination: Hashable {
+    case settings
+    case visit(UUID)
+}
+
+@MainActor
+final class ProfilePath {
+    var items: [ProfileDestination] = []
+}
+```
+
+`ProfilePath` 代表原项目的路径存储。如果已有 Coordinator 管理数组，下一步直接读写它的属性，不要再维护一份 `@State` 路径副本。
+
+#### 2. 让原生页面和跨模块页面共用一个栈
+
+将以下代码放在同一文件。适配器和管理器由窗口根视图持有。`read`、`write` 必须同步访问同一个数组。`embed` 把框架生成的 ID 放进枚举，`extract` 只识别 `.visit`，对普通页面返回 `nil`。
+
+```swift
+@available(iOS 16, macOS 13, *)
+@MainActor
+struct ProfileStack: View {
+    @StateObject private var adapter: SwiftUINavigationAdapter<ProfileDestination>
+    @StateObject private var modora: ModoraManager
+    @State private var attached = false
+
+    init() {
+        let store = ProfilePath()
+        let path = SwiftUINavigationAdapter<ProfileDestination>(
+            read: { store.items },
+            write: { store.items = $0 },
+            embed: ProfileDestination.visit,
+            extract: { item in
+                guard case let .visit(id) = item else { return nil }
+                return id
+            }
+        )
+        var config = ModoraConfiguration()
+        config.navigation.retention = .retained(
+            maximumDepth: config.navigation.maximumHistoryCount
+        )
+        _adapter = StateObject(wrappedValue: path)
+        _modora = StateObject(wrappedValue: ModoraManager(
+            configuration: config, navigator: path.session
+        ))
+    }
+
+    var body: some View {
+        NavigationStack(path: adapter.binding) {
+            NavigationLink("Settings", value: ProfileDestination.settings)
+                .navigationTitle("Profile")
+                .navigationDestination(for: ProfileDestination.self) { item in
+                    switch item {
+                    case .settings:
+                        Button("Open order") {
+                            modora.open(OrderDetailRoute(orderID: "10086"))
+                        }
+                        .disabled(!attached)
+                    case .visit(let id):
+                        ModoraPageView(modora, id: id)
+                            .id(id)
+                            .navigationBarBackButtonHidden(adapter.controlled)
+                            .toolbar {
+                                if adapter.controlled {
+                                    Button("Back") { modora.goBack() }
+                                }
+                            }
+                    }
+                }
+        }
+        .modoraLifecycle(modora)
+        .onAppear {
+            if !attached {
+                attached = adapter.attach(modora)
+            }
+        }
+    }
+}
+```
+
+上例为多级返回启用了有限保留。只需重建页面时可使用默认策略。若项目已有 `NavigationStack`，把它的 `path` 改成 `adapter.binding`，把 `.visit` 合入已有 `navigationDestination`。该分支使用 `ModoraPageView` 按 ID 展示，避免把同一个当前页挂载到多个历史节点。
+
+#### 3. 核对路径变化和返回行为
+
+| 操作 | 路径示意 | 谁处理 |
+| --- | --- | --- |
+| 启动个人中心 | `[]` | 根视图 |
+| 点击 Settings | `[.settings]` | 原生 `NavigationLink` |
+| 点击 Open order | `[.settings, .visit(id)]` | Modora 创建订单页并更新路径 |
+| 从订单页返回 | `[.settings]` | 适配器同步访问结束，保留设置页 |
+| 从设置页返回 | `[]` | 原生导航 |
+
+- 正常使用 `NavigationLink` 和 `adapter.binding` 时无需手动通知。每次在 `body` 中读取绑定，避免长期缓存旧绑定。调用 `open` 后不要手动追加 `.visit`。
+- 若已有 Coordinator 绕过绑定直接修改数组，在实际写入后从统一入口调用 `adapter.observedChange()`。不要在适配器自己的 `write` 闭包里重复通知。受控返回使用 `modora.goBack()`，不要先删路径再审核。
+- 如果原来使用类型擦除的 `NavigationPath`，先把要接管的路径改成可识别的枚举数组，或隔离为独立的类型化区段。仅凭路径长度无法判断哪次访问结束。
+- 若订单按钮不可用，检查 `adapter.attach(modora)` 的返回值、管理器的 `navigator` 是否为同一 `adapter.session`，以及根视图是否持有这对对象。参见[完整 SwiftUI 示例](Examples/Shared/ModoraExampleApp.swift)。
 
 ## 按需注入服务
 

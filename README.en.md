@@ -35,7 +35,7 @@ Modora requires Swift 5.9 and iOS 15 or macOS 12. These examples target 3.2.0. [
 | --- | --- | --- |
 | New SwiftUI app | [SwiftUI](#swiftui) | Tap a button and see the order ID |
 | New UIKit app | [UIKit](#uikit) | Push the detail page and use native back |
-| Existing app | [Incremental adoption](#existing-projects) | Migrate one cross-module link and verify existing navigation |
+| Existing app | [Incremental adoption](#existing-projects) · [UINavigationController](#existing-uinavigationcontroller) · [NavigationStack](#existing-navigationstack) | Migrate one cross-module link and verify existing navigation |
 | Plain Swift, SDK or injection only | [Standalone services](#on-demand-service-injection) | Resolve a service from a model without a window or routes |
 
 Use one dependency manager per app. For the UI walkthrough, choose the full `Modora` product. Pick either UI example. Both use the same [order route](#define-your-first-route).
@@ -234,24 +234,218 @@ Profile needs no dependency on Orders. Reuse an existing contracts library if av
 
 ### Existing UINavigationController
 
-Merge `adapter.connect`, the four activation and background callbacks and disconnection into the existing scene delegate. Preserve the existing handlers. Run the following after the stack becomes visible or a tab switch completes.
+**Goal.** From Profile, push Settings with UIKit, then open an order from Settings across modules. Back should take you to Settings, then Profile. All three pages use the same `UINavigationController`. Keep your root controller, storyboard and navigation delegate.
+
+#### 1. Choose the owner and stack
+
+Reuse `OrderDetailRoute` and the `OrderRoutes` provider returning `UIViewController` from the [UIKit example](#uikit). Merge the manager, scene adapter and event forwarding into your existing `SceneDelegate`. Keep your window setup.
+
+| When | Host action |
+| --- | --- |
+| Scene connects | Create one `ModoraManager` per window, retain its `ModoraSceneAdapter` and call `adapter.connect(scene, options: options)`. |
+| Foreground, active, inactive, background | Forward the matching events to `willEnterForeground()`, `didBecomeActive()`, `willResignActive()` and `didEnterBackground()`. |
+| First appearance or tab switch | Attach the selected stack after it reaches the window and finishes transitioning. Tabs in one window share its manager. |
+| Scene disconnects | Call `adapter.disconnect()`. To permanently remove all managed stacks while keeping the window, first call `await modora.detach()`. Ordinary pops do not require detaching. |
+
+#### 2. Open an order from the existing coordinator
+
+This example uses automatic synchronization. Merge the methods into the window coordinator and pass it the scene delegate’s manager. Pass the initiating controller from the button handler to identify the correct stack.
 
 ```swift
-guard modora.attach(navigationController) else { return }
+import UIKit
+import Modora
+
+@MainActor
+final class ProfileCoordinator {
+    let modora: ModoraManager
+
+    init(modora: ModoraManager) {
+        self.modora = modora
+    }
+
+    func showSettings(_ settings: UIViewController, from page: UIViewController) {
+        page.navigationController?.pushViewController(settings, animated: true)
+    }
+
+    @discardableResult
+    func select(_ nav: UINavigationController) -> Bool {
+        guard nav.viewIfLoaded?.window != nil, nav.transitionCoordinator == nil else {
+            return false
+        }
+        return modora.attach(nav)
+    }
+
+    func showOrder(_ orderID: String, from page: UIViewController) async throws {
+        guard let nav = page.navigationController,
+              nav.visibleViewController === page, select(nav) else {
+            throw NavigationError.stackUnavailable
+        }
+        _ = try await modora.openAndWait(OrderDetailRoute(orderID: orderID))
+    }
+
+    enum NavigationError: Error {
+        case stackUnavailable
+    }
+}
 ```
 
-If attachment fails, check the window, selected tab and transition state. Retry on the next visibility event. With a shared stack mutation handler, prefer `synchronization: .hostEvents` and call `modora.navigation.didChangeStack(in: navigationController)` after the actual write, including changes to intermediate pages. Check back permissions before the mutation. See the [navigation recipe](Examples/Recipes/HostNavigation.swift) and [scene integration](Documentation/Guide.en.md#scene-state-and-navigation-timing).
+From the Settings button, call `try await coordinator.showOrder(orderID, from: self)` in a main-actor `Task` and handle errors in `catch`. `openAndWait` waits only for navigation delivery. For fire-and-forget navigation, replace the last line of that method with `modora.open(OrderDetailRoute(orderID: orderID))`. Do not push the order page a second time.
 
-**Legacy apps with only an AppDelegate** can start with standalone services and non-UI routes while keeping existing navigation. The native `attach` API requires a navigation controller in a window with a `UIWindowScene`. Keep the current host until you adopt scenes, then use the stack binding above.
+If the order disappears immediately or never appears, check scene activation, modal presentation and provider linkage. If order services remain after a pop, check stack notifications and external references to the page.
+
+For multiple tabs, also call `coordinator.select(selectedNav)` after each completed switch, including switches back. On `false`, stop this attempt. Recheck the visible page and selected stack on the next `viewDidAppear` or transition completion. Avoid global window lookups and fixed-delay retries.
+
+#### 3. Choose one synchronization mode
+
+| Mode | Use when | Host responsibility |
+| --- | --- | --- |
+| `modora.attach(nav)` | An existing app has no common stack mutation point | Modora checks managed stacks before the main run loop sleeps. Cleanup may be delayed after a silent change with no subsequent wake-up. |
+| `modora.attach(nav, synchronization: .hostEvents)` | A navigation subclass, coordinator or hook owns stack mutations | Replace the attachment in `select` with this call. Notify after every actual mutation. Relying on `didShow` alone may miss changes below the top page. |
+
+For host events, merge these overrides into the existing navigation subclass. The window supplies the weak manager reference. See [HostNavigation.swift](Examples/Recipes/HostNavigation.swift) for push, multi-level pops, detachment and delayed requests.
+
+```swift
+@MainActor
+final class AppNavigationController: UINavigationController {
+    weak var modora: ModoraManager?
+
+    override func popViewController(animated: Bool) -> UIViewController? {
+        guard modora?.navigation.shouldPop(in: self) != false else { return nil }
+        let removed = super.popViewController(animated: animated)
+        modora?.navigation.didChangeStack(in: self)
+        return removed
+    }
+
+    override func setViewControllers(_ pages: [UIViewController], animated: Bool) {
+        super.setViewControllers(pages, animated: animated)
+        modora?.navigation.didChangeStack(in: self)
+    }
+}
+```
+
+Set `nav.modora = modora` for each stack first. In asynchronous hooks, check `shouldPush` or `shouldPop` immediately before the actual write, then notify. The `setViewControllers` example only reports changes. For protected pages, route back through `modora.goBack()` or `popTo` for prior review instead of directly removing pages. Keep the page and services alive if an interactive pop is cancelled.
+
+**AppDelegate-only apps** can start with standalone services and non-UI routes. `attach` requires a navigation controller in a window with a `UIWindowScene`. Keep existing UI navigation until scenes are enabled.
 
 ### Existing NavigationStack
 
-On iOS 16 or macOS 13 and later, keep your typed path. Follow these steps with the [complete path example](Documentation/Guide.en.md#swiftui).
+Requires iOS 16 or macOS 13 or later. On iOS 15 use `ModuleHostView` or UIKit as shown above. Keep Settings and its native `NavigationLink` and let Modora handle order details. Reuse `OrderDetailRoute` and `OrderRoutes` from the [SwiftUI example](#swiftui). Replace `OrdersRoot()` in `WindowGroup` with `ProfileStack()`. Keep a single outer stack per window.
 
-1. Keep existing enum cases and add `case visit(UUID)`. Point the read and write closures of `SwiftUINavigationAdapter` at the same path. Convert between visit IDs and enum values with `embed` and `extract`.
-2. Retain and observe the adapter per window. Create `ModoraManager(navigator: adapter.session)`, check that `adapter.attach(modora)` succeeds and keep `.modoraLifecycle(modora)` on the root.
-3. Use `NavigationStack(path: adapter.binding)`. Render `.visit(let id)` with `ModoraPageView(modora, id: id)` in the existing `navigationDestination`. Leave the other cases unchanged.
-4. If a coordinator writes the array directly, call `adapter.observedChange()` after that write. For a type-erased `NavigationPath`, keep a separate typed segment for managed pages. On iOS 15, use the `ModuleHostView` or UIKit example above.
+If your deployment target includes iOS 15 or macOS 12, select the root view in `WindowGroup` based on availability.
+
+```swift
+WindowGroup {
+    if #available(iOS 16, macOS 13, *) {
+        ProfileStack()
+    } else {
+        OrdersRoot()
+    }
+}
+```
+
+#### 1. Keep the existing path type
+
+Assume the existing path is `[ProfileDestination]`. Keep cases such as `.settings` and add `.visit(UUID)` for a single presentation. Keep the order ID in `OrderDetailRoute`. Two visits to the same order have distinct presentation IDs.
+
+```swift
+import SwiftUI
+import Modora
+
+enum ProfileDestination: Hashable {
+    case settings
+    case visit(UUID)
+}
+
+@MainActor
+final class ProfilePath {
+    var items: [ProfileDestination] = []
+}
+```
+
+`ProfilePath` stands in for the app’s path storage. If a coordinator already owns the array, read and write that property directly in the next step. Avoid keeping a second copy in `@State`.
+
+#### 2. Share one stack across native and cross-module pages
+
+Add the following code in the same file. The window root owns both the adapter and manager. `read` and `write` must access the same array synchronously. `embed` wraps a generated ID in the enum. `extract` recognizes only `.visit` and returns `nil` for native pages.
+
+```swift
+@available(iOS 16, macOS 13, *)
+@MainActor
+struct ProfileStack: View {
+    @StateObject private var adapter: SwiftUINavigationAdapter<ProfileDestination>
+    @StateObject private var modora: ModoraManager
+    @State private var attached = false
+
+    init() {
+        let store = ProfilePath()
+        let path = SwiftUINavigationAdapter<ProfileDestination>(
+            read: { store.items },
+            write: { store.items = $0 },
+            embed: ProfileDestination.visit,
+            extract: { item in
+                guard case let .visit(id) = item else { return nil }
+                return id
+            }
+        )
+        var config = ModoraConfiguration()
+        config.navigation.retention = .retained(
+            maximumDepth: config.navigation.maximumHistoryCount
+        )
+        _adapter = StateObject(wrappedValue: path)
+        _modora = StateObject(wrappedValue: ModoraManager(
+            configuration: config, navigator: path.session
+        ))
+    }
+
+    var body: some View {
+        NavigationStack(path: adapter.binding) {
+            NavigationLink("Settings", value: ProfileDestination.settings)
+                .navigationTitle("Profile")
+                .navigationDestination(for: ProfileDestination.self) { item in
+                    switch item {
+                    case .settings:
+                        Button("Open order") {
+                            modora.open(OrderDetailRoute(orderID: "10086"))
+                        }
+                        .disabled(!attached)
+                    case .visit(let id):
+                        ModoraPageView(modora, id: id)
+                            .id(id)
+                            .navigationBarBackButtonHidden(adapter.controlled)
+                            .toolbar {
+                                if adapter.controlled {
+                                    Button("Back") { modora.goBack() }
+                                }
+                            }
+                    }
+                }
+        }
+        .modoraLifecycle(modora)
+        .onAppear {
+            if !attached {
+                attached = adapter.attach(modora)
+            }
+        }
+    }
+}
+```
+
+The example enables bounded retention for multi-level back navigation. Keep the default policy if rebuilding is enough. In an existing `NavigationStack`, change its `path` to `adapter.binding` and merge `.visit` into the existing `navigationDestination`. `ModoraPageView` renders by ID so the current page is not mounted at multiple history entries.
+
+#### 3. Check path changes and back behavior
+
+| Action | Example path | Handled by |
+| --- | --- | --- |
+| Launch Profile | `[]` | Root view |
+| Tap Settings | `[.settings]` | Native `NavigationLink` |
+| Tap Open order | `[.settings, .visit(id)]` | Modora builds the page and updates the path |
+| Return from the order | `[.settings]` | The adapter ends the visit and keeps Settings |
+| Return from Settings | `[]` | Native navigation |
+
+- Native `NavigationLink` and `adapter.binding` need no manual notification. Read the binding in `body` and avoid caching it. Never append a second `.visit` after calling `open`.
+- If a coordinator mutates the array outside the binding, call `adapter.observedChange()` after the actual write at that shared entry point. Avoid repeating the notification inside the adapter’s own `write`. For controlled back navigation use `modora.goBack()` before removing any path items.
+- For type-erased `NavigationPath`, migrate the managed path to a recognizable enum array or isolate a typed segment. Path length alone cannot identify the visit that ended.
+- If the order button stays disabled, check the result of `adapter.attach(modora)`, verify that the manager uses the same `adapter.session` as its navigator and check that the root retains both objects. See the [complete SwiftUI example](Examples/Shared/ModoraExampleApp.swift).
 
 ## On-demand service injection
 
