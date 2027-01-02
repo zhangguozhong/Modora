@@ -95,6 +95,8 @@ Bind delayed navigation with `router.task` at the tap. Both demos show progress,
 
 ## Documentation and examples
 
+[Business integration recipes](Examples/Recipes/README.en.md) cover checkout retries, callbacks, account changes, window isolation, UIKit stack changes and SwiftUI resources.
+
 [Integration guide](Documentation/Guide.en.md) · [Standalone routes and automatic injection](Documentation/Guide.en.md#standalone-routes-and-automatic-injection) · [External links](Documentation/Guide.en.md#external-links) · [Asynchronous route interception](Documentation/Guide.en.md#asynchronous-route-interception) · [Scene state and navigation timing](Documentation/Guide.en.md#scene-state-and-navigation-timing) · [Running the demos](Documentation/Guide.en.md#running-the-demos)
 
 [SwiftUI](Examples/Shared/ModoraExampleApp.swift) · [UIKit](Examples/Native/NativeApp.swift) · [ModoraDemo](ModoraDemo.xcodeproj) · [MIT](LICENSE)

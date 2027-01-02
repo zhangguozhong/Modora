@@ -1134,6 +1134,8 @@ let snapshot = modora.diagnosticSnapshot()
 
 ## Integration notes and best practices
 
+[Business integration recipes](../Examples/Recipes/README.en.md) cover checkout retries, callbacks, account changes, window isolation, UIKit stack changes and SwiftUI resources.
+
 ### Check asynchronous navigation at the point of mutation
 
 A login hook can resume after logout or a window switch. A delayed pop may now remove a different screen. Prefer a route interceptor for asynchronous authorization. If a hook must stay, capture the initiating visit and window, check that both are still current when it resumes, then run the gate immediately before the native call. Drop stale work. A gate cannot infer which screen a delayed pop originally meant to remove.
