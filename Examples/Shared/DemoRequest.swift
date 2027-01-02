@@ -11,9 +11,9 @@ import Modora
 final class DemoRequest: ObservableObject {
     enum State: Equatable {
         // 排队时立即锁住提交按钮，进入受管闭包后才真正发起模拟请求。
-        case idle, starting, loading, failed
+        case idle, starting, loading, navigating, failed
 
-        var isBusy: Bool { self == .starting || self == .loading }
+        var isBusy: Bool { self == .starting || self == .loading || self == .navigating }
     }
 
     @Published
@@ -24,13 +24,17 @@ final class DemoRequest: ObservableObject {
     func start<R: ModuleRoute>(_ route: R, router: ModuleRouter?, simulateFailure: Bool = false) {
         guard pending == nil else { return }
         guard
-            let task = router?.task({ [weak self] in
+            let router,
+            let task = router.task({ [weak self] in
                 self?.state = .loading
                 do {
                     try await Task.sleep(nanoseconds: 2_000_000_000)
                     if simulateFailure { throw URLError(.timedOut) }
                     try Task.checkCancellation()
-                    router?.open(route)
+                    // 请求结束后继续等待宿主交付，审核拒绝也能回到失败状态。
+                    // 成功跳转可能同步取消来源任务，不能在此处继续操作旧页面。
+                    self?.state = .navigating
+                    _ = try await router.openAndWait(route)
                 } catch {
                     // 主动取消和页面离开无需报错。旧任务取消后不得覆盖新一轮提示。
                     guard !Task.isCancelled else { return }
@@ -53,7 +57,13 @@ final class DemoRequest: ObservableObject {
         }
     }
 
-    /// 主动取消与页面离开立即恢复交互。允许用户马上重试，不必等旧任务退出。
+    /// UIKit 预展示也会让来源页消失，此时取消任务会撤销页面自己发起的 push。
+    /// 等待交付时让路由器处理来源失效、转场失败和回执，网络阶段离开仍立即停止。
+    func disappear() {
+        if state != .navigating { cancel() }
+    }
+
+    /// 用户明确取消时无需等原任务结束。旧任务的收尾不能覆盖后续请求。
     func cancel() {
         pending?.cancel()
         finish(.idle)

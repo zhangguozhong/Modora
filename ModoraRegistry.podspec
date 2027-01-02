@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'ModoraRegistry'
-  s.version = '3.1.0'
+  s.version = '3.2.0'
   s.summary = 'Type registration and host macro plugin for Modora.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'
   s.author = 'zhangguozhong'

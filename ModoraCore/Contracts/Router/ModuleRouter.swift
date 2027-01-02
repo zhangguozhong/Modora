@@ -39,6 +39,8 @@ public struct ModuleRouter {
     /// 取消需要业务协作。在等待结束后、修改界面前检查 Task.isCancelled。已完成的服务端写入不会回滚。
     /// 普通子任务可继承来源，但不自动继承取消。独立回调与 Task.detached 无法可靠恢复来源。
     /// 只绑定页面交互。需要跨页完成的订单同步交给服务。连续点击的去重由业务决定。
+    /// 如果任务等待的跳转已提交，旧页取消不会撤销新页的展示回执或回调。
+    /// 取得回执表示导航交付成功，并不恢复旧页权限。需要主动退订时请保留并取消请求句柄。
     /// 返回 nil 表示当前无法启动任务，闭包不会执行。
     @discardableResult
     public func task(_ body: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {

@@ -48,7 +48,7 @@ final class RouteRequestCoalescer {
     }
     private final class Group {
         var replies: [UUID: RequestCompletion<UUID>] = [:]
-        var stop: (@MainActor () -> Void)?
+        var stop: (@MainActor (UUID?) -> Void)?
     }
     private var groups: [Key: Group] = [:]
 
@@ -86,7 +86,7 @@ final class RouteRequestCoalescer {
         return { [weak group] in
             guard let group, let item = group.replies.removeValue(forKey: id) else { return }
             item.complete(.failure(CancellationError()))
-            if group.replies.isEmpty { group.stop?() }
+            if group.replies.isEmpty { group.stop?(nil) }
         }
     }
 }
@@ -96,7 +96,7 @@ final class RouteRequestCoalescer {
 public final class NavigationRequest {
     private let reply = RequestCompletion<UUID>()
     private weak var manager: ModoraManager?
-    private var stop: (@MainActor () -> Void)?
+    private var stop: (@MainActor (UUID?) -> Void)?
     /// 交付后的取消仅退订。句柄不延长已关闭页面的生命周期。
     private weak var subscription: (any PageCompletion)?
     init(rejected: Error) { reply.complete(.failure(rejected)) }
@@ -126,7 +126,8 @@ public final class NavigationRequest {
             (manager.navigator as? HostCheckpoint)?.nativeOrigin() == nil
         {
             let coalescer = WindowRoutingState.shared(in: manager).requestCoalescer
-            stop = coalescer.join(item, manager, reply)
+            let leave = coalescer.join(item, manager, reply)
+            stop = { _ in leave() }
             return
         }
         stop = manager.scheduler.submitRoute(
@@ -147,8 +148,9 @@ public final class NavigationRequest {
         }
     }
     public var isFinished: Bool { reply.outcome != nil }
+    /// 主动撤销请求。已交付页面不会被弹出，显式取消仍能退订该页的业务回调。
     public func cancel() {
-        stop?()
+        stop?(nil)
         if let subscription {
             if manager?.pageCompletion === subscription { manager?.pageCompletion = nil }
             subscription.cancel()
@@ -166,6 +168,13 @@ public final class NavigationRequest {
         }
     }
 
+    /// 任务取消只影响未完成的等待，绝不能在回执成功后顺带退订业务回调。
+    /// 受管任务会随来源页面离开自动取消。新页已提交时仍按真实交付结果结算。
+    private func cancelWait(waitingActivation: UUID?) {
+        guard reply.outcome == nil else { return }
+        stop?(waitingActivation)
+    }
+
     /// 返回本次展示令牌，可与 RequestEvent.destinationPresentationID 匹配。
     /// 同一展示可能对应多个合并请求，不能用此令牌替代请求 ID。
     public func value() async throws -> UUID {
@@ -173,13 +182,15 @@ public final class NavigationRequest {
         guard let manager else { throw CancellationError() }
         let end = try ServiceResolution.beginWait(for: manager, type: NavigationRequest.self)
         defer { end?() }
+        // onCancel 可能在其他执行上下文中运行，必须提前记录等待者的来源。
+        let waitingActivation = PageActivation.epoch
         return try await withTaskCancellationHandler(
             operation: {
-                if Task.isCancelled { cancel() }
+                if Task.isCancelled { cancelWait(waitingActivation: waitingActivation) }
                 return try await reply.read()
             },
             onCancel: {
-                Task { @MainActor in self.cancel() }
+                Task { @MainActor in self.cancelWait(waitingActivation: waitingActivation) }
             }
         )
     }
@@ -220,6 +231,22 @@ public extension ModoraManager {
 }
 
 public extension ModuleRouter {
+    /// 提交带来源的请求。排队、审核与恢复时继续检查原页面身份，不能降级为无来源请求。
+    /// 需要在构造页面时暂存重定向，请继续使用 open，不能在构造事务内等待自身完成。
+    func submit(_ route: any ModuleRoute) -> NavigationRequest {
+        guard let manager, manager.acceptsRouter(token, generation: generation) else {
+            return NavigationRequest(rejected: ModoraError.injectionEnded)
+        }
+        return NavigationRequest(manager, route: route, source: self)
+    }
+
+    /// 等待导航交付，返回展示令牌，不等待动画或页面业务结果。
+    /// 成功离开来源页时受管任务可能已取消。更新旧页 UI 前仍要检查取消状态。
+    func openAndWait(_ route: any ModuleRoute) async throws -> UUID {
+        try Task.checkCancellation()
+        return try await submit(route).waitForPresentation()
+    }
+
     /// 只有发起交互的当前页可以提交结果。是否返回上一页由宿主决定。
     @discardableResult
     func finish<R: ResultRoute>(_ type: R.Type, returning value: R.Result) -> Bool {

@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source Tests/modules.sh
-mkdir -p "$PWD/.work"
-build=$(mktemp -d "$PWD/.work/navigation.XXXXXX")
+modora_test_workspace navigation
+build="$out/objects"
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 target="$(uname -m)-apple-ios16.0-simulator"
 modora_build_modules "$build" static -swift-version "${MODORA_NAV_SWIFT_VERSION:-5}" -whole-module-optimization -sdk "$sdk" -target "$target"
@@ -34,7 +34,8 @@ PY
         if grep -Eq 'DONE|ERROR|^FAIL ' "$report" 2>/dev/null; then break; fi
         sleep 1
     done
-    cat "$report"
+    # 在卸载模拟器应用前保存每个探针的完整输出，失败时同样保留。
+    tee -a "$out/report.log" < "$report"
     grep -q DONE "$report" && ! grep -Eq 'FAIL|ERROR' "$report"
 )
 # 同包回归测试能够模拟确认阶段重入，外部 API 由独立 SPM 和 Pod 示例验证。

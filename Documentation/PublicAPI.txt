@@ -613,9 +613,11 @@ ModoraRouter | ModuleRouter.emit(_:value:) | @discardableResult @MainActor func 
 ModoraRouter | ModuleRouter.finish(_:returning:) | @discardableResult @MainActor func finish<R>(_ type: R.Type, returning value: R.Result) -> Bool where R : ResultRoute
 ModoraRouter | ModuleRouter.open(_:) | @MainActor func open<R>(_ route: R) where R : ModuleRoute
 ModoraRouter | ModuleRouter.open(_:callbacks:) | @discardableResult @MainActor func open<R>(_ route: R, callbacks: R.Callbacks) -> NavigationRequest where R : CallbackRoute
+ModoraRouter | ModuleRouter.openAndWait(_:) | @MainActor func openAndWait(_ route: any ModuleRoute) async throws -> UUID
 ModoraRouter | ModuleRouter.perform(_:) | @MainActor func perform<R>(_ route: R) async throws where R : ActionRoute
 ModoraRouter | ModuleRouter.resolve(_:) | @MainActor func resolve<R>(_ route: R) async throws -> R.Output where R : TypedRoute
 ModoraRouter | ModuleRouter.resolve(_:as:) | @MainActor func resolve<T>(_ route: any ModuleRoute, as type: T.Type) async throws -> T
+ModoraRouter | ModuleRouter.submit(_:) | @MainActor func submit(_ route: any ModuleRoute) -> NavigationRequest
 ModoraRouter | NavigationRequest | @MainActor final class NavigationRequest
 ModoraRouter | NavigationRequest.cancel() | @MainActor func cancel()
 ModoraRouter | NavigationRequest.isFinished | @MainActor var isFinished: Bool { get }

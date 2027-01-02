@@ -6,7 +6,7 @@
 
 跨主版本对比时，[迁移清单](API-2-to-3.json) 逐项列出允许删除的接口和三个从可写计算属性转为可写存储属性的配置项。协议默认实现和协议要求分别检查。相同主版本不适用任何豁免。对照[中文迁移说明](Guide.md#迁移到-30)及[英文迁移说明](Guide.en.md#migrating-to-30)验证旧业务迁移路径。
 
-3.1.0 已冻结[公开声明](PublicAPI.txt)。与旧版本比较时允许兼容扩展，当前版本通过 `--exact` 同时拒绝清单外的新增声明。结果路由与 UIKit 的迁移由 `Tests/plain.sh` 和 `Tests/UIKitContracts.sh` 从包外校验。后者依赖 `Examples/verify.sh` 生成的 SwiftPM 与 Pod 产物。核对旧方法时应分别编译两个返回重载，同时保留原生 UIKit 调用，避免全局替换。
+3.2.0 已冻结[公开声明](PublicAPI.txt)。与旧版本比较时允许兼容扩展，当前版本通过 `--exact` 同时拒绝清单外的新增声明。结果路由与 UIKit 的迁移由 `Tests/plain.sh` 和 `Tests/UIKitContracts.sh` 从包外校验。后者依赖 `Examples/verify.sh` 生成的 SwiftPM 与 Pod 产物。核对旧方法时应分别编译两个返回重载，同时保留原生 UIKit 调用，避免全局替换。
 
 ## 候选版本
 
@@ -55,3 +55,9 @@
 `bash Examples/verify.sh` 对 UIKit 和 SwiftUI 的两种包管理方式逐一验证自定义导航、单页宿主和 `--navigation-adapter`。使用 `bash verify-ios.sh` 检查真实业务页面的受控返回及设备目标编译。相同模拟器上的前台测试必须串行。
 
 导航收尾回归还需运行 `Tests/Navigation/Regression/HostBoundaries.swift` 所属的模拟器套件。确认生命周期信号可单独触发回收、解绑后旧候选被拒、转场前保护生效、页面模型可复用且失败释放。
+
+## 一次性测试产物
+
+导航、路由、场景、服务和性能测试完成或报错退出时，默认清理本次工作目录中的临时编译文件，保留日志、报告和 CSV。离线 Pod 检查逐项清理中间文件、构建产品和测试客户端，保留安装记录、源码快照和依赖缓存。共享构建目录、外部基准库和发布记录不参与清理。
+
+需要调试或连续复用同一批产物时，给对应命令设置 `MODORA_KEEP_TEST_BUILDS=1`。例如先执行 `MODORA_KEEP_TEST_BUILDS=1 bash Tests/route-performance.sh`，再将输出目录下的 `before` 和 `after` 传给内存或压力测试。单独执行 `bash Tests/route-performance.sh --build-only` 成功后自动保留 `after`。强制终止进程或断电可能留下未清理的文件，下次测试不会扫描或删除历史目录。

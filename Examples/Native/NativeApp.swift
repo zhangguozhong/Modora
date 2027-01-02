@@ -225,7 +225,7 @@ final class WelcomeController: UIViewController, WelcomeDisplaying {
             )
         }
         setCapture(false)
-        request.cancel()
+        request.disappear()
     }
 
     @objc

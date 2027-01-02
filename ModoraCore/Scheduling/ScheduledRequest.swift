@@ -182,7 +182,15 @@ package final class ScheduledRequest {
         page = nil
     }
 
-    func cancel() {
+    func cancel(waitingActivation: UUID? = nil) {
+        // 发布新页面会取消旧页的受管任务。等取消处理回到主线程时，页面可能已经提交，
+        // 但窗口仍在后台等待宿主交付。此时回执和回调归新页所有，不应被旧任务撤销。
+        // 必须在这里读取真实提交状态，不能用“当前页已变化”猜测是哪次请求完成了导航。
+        if let waitingActivation, waitingActivation == sourceActivation,
+            token != nil || transaction?.hasCommittedPresentation == true
+        {
+            return
+        }
         // 已提交的页面不能回滚；等待宿主交付的观察者可以放弃等待。
         if manager?.awaitingDelivery === self {
             reject(CancellationError())

@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'Modora'
-  s.version = '3.1.0'
+  s.version = '3.2.0'
   s.summary = 'Composable modules, typed routes and standalone services for Swift.'
   s.description = 'Session isolation, shared service dependencies, typed navigation and transactional module activation for Swift, UIKit and SwiftUI.'
   s.homepage = 'https://github.com/zhangguozhong/Modora'

@@ -7,10 +7,8 @@ root="$PWD"
 revision=${1:-$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' HEAD)}
 rounds=${2:-21}
 
-mkdir -p .work
-out=$(mktemp -d "$root/.work/routes.XXXXXX")
-echo "Results: $out"
 source Tests/modules.sh
+modora_test_workspace routes
 
 build() (
     cd "$1"
@@ -25,6 +23,8 @@ build() (
 # 从本地源码快照复测时，两次使用同一份测试程序，不需要历史 Git 标签。
 if [[ "$revision" == "--build-only" ]]; then
     build "${2:-$root}" "$out/after" LEGACY AUTOMATIC INDEPENDENT STATIC RESOLUTION
+    # 显式构建供后续测试复用，只有成功后才移除退出清理。
+    trap - EXIT
     exit 0
 fi
 git rev-parse --verify "$revision^{commit}" >/dev/null

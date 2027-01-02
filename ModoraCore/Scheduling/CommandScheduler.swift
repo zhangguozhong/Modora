@@ -122,7 +122,7 @@ package final class CommandScheduler {
         sourceGroup: UUID? = nil,
         beforeExecution: (() -> Void)? = nil,
         completion: @escaping (Result<UUID, Error>) -> Void
-    ) -> @MainActor () -> Void {
+    ) -> @MainActor (UUID?) -> Void {
         let request = schedule(
             .route(route, source),
             to: manager,
@@ -136,12 +136,19 @@ package final class CommandScheduler {
             } else if page != nil {
                 request?.receiver = source?.token
             }
-            if request?.receiver != nil || source != nil {
+            if request?.receiver != nil {
                 request?.sourceActivation = manager.pageTaskEpoch
             }
         }
+        // 按钮可以在普通回调里先提交，随后再交给同页的受管任务等待。
+        // 即使不保留历史页，仍须记住当前展示的激活身份。独立组件不借用栈顶页面的权限。
+        if let source, source.token == manager.presentation?.token {
+            request?.sourceActivation = manager.pageTaskEpoch
+        }
         request?.beforeExecution = beforeExecution
-        return { [weak request] in request?.cancel() }
+        return { [weak request] waitingActivation in
+            request?.cancel(waitingActivation: waitingActivation)
+        }
     }
 
     /// 普通返回与原生已完成返回共享审核。后者失败后必须收敛到安全占位，不能重放旧页。

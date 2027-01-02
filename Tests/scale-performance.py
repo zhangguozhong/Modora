@@ -1,5 +1,7 @@
 """动态生成类型集合，隔离注册和预热成本，交替复用两套本地静态库。"""
+import atexit
 import csv
+import os
 import pathlib
 import statistics
 import subprocess
@@ -18,6 +20,10 @@ source.write_text("\n".join(f"enum Tag{i} {{}}" for i in tags)
                   + "\n@MainActor let probes: [any Probe.Type] = [\n"
                   + "".join(f"Unit<Tag{i}>.self,\n" for i in tags) + "]\n")
 before, after = sys.argv[1:]
+# 仅删除本次生成的可执行文件，输入目录、性能数据和诊断源码留在原处。
+if os.environ.get("MODORA_KEEP_TEST_BUILDS") != "1":
+    for name in ("before", "after"):
+        atexit.register((output / name).unlink, missing_ok=True)
 programs = [output / "before", output / "after"]
 for p, binary in zip([before, after], programs):
     product = pathlib.Path(p).resolve()

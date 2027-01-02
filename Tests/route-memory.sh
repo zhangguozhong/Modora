@@ -1,12 +1,10 @@
 #!/bin/bash
 # 两个参数分别为重构前后的本地性能构建目录，均应含静态核心库、注册器和匹配的宏插件。
-# 可复用 route-performance.sh 输出目录下的 after，脚本不做网络解析。
+# 可复用 route-performance.sh --build-only 输出的 after，脚本不做网络解析。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source Tests/modules.sh
-mkdir -p .work
-out=$(mktemp -d "$PWD/.work/memory.XXXXXX")
-echo "Results: $out"
+modora_test_workspace memory
 for name in before after; do
     if [[ "$name" == before ]]; then dir=$1; else dir=$2; fi
     dir=$(cd "$dir" && pwd)

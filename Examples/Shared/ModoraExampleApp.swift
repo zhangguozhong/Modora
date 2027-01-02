@@ -103,12 +103,43 @@ enum WelcomeRoutes {
 final class GreetingModel: ObservableObject {
     @Published
     var draft = ""
+    // 自动验收区分逻辑提交和真实内容挂载。仅记录本次访问，不持有视图。
+    var mounted = false
     let request = DemoRequest()
     @Injected
     private var service: any Greeting
 
     func matches(_ other: any Greeting) -> Bool {
         service === other
+    }
+}
+
+/// 仅模拟器验收使用。SwiftUI 的 onAppear 早于原生转场结束，不能据此立刻模拟下一次返回。
+/// 使用当前视图自己的控制器信号，无需查找全局窗口，也不会代理或修改宿主导航控制器。
+@MainActor
+private struct DemoAppearance: UIViewControllerRepresentable {
+    let update: (Bool) -> Void
+    final class Observer: UIViewController {
+        var update: ((Bool) -> Void)?
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            update?(true)
+        }
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            update?(false)
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Observer {
+        let observer = Observer()
+        observer.update = update
+        observer.view.isUserInteractionEnabled = false
+        observer.view.backgroundColor = .clear
+        return observer
+    }
+    func updateUIViewController(_ controller: Observer, context: Context) {
+        controller.update = update
     }
 }
 
@@ -143,10 +174,15 @@ struct GreetingPage: View {
                     RequestControls(request: model.request, router: router)
                 }
             }
+            .background {
+                if ProcessInfo.processInfo.arguments.contains("--verify-modora") {
+                    DemoAppearance { model.mounted = $0 }
+                }
+            }
             .onAppear { visible = true }
             .onDisappear {
                 visible = false
-                model.request.cancel()
+                model.request.disappear()
             }
         }
     }
@@ -239,6 +275,8 @@ private struct ExampleRoot: View {
     // 集成检查只记录服务身份，不额外延长服务生命周期。
     @State
     private var cardSession: ObjectIdentifier?
+    @State
+    private var homeVisible = false
 
     // 每个 WindowGroup 窗口各自创建并持有管理器。子视图只观察该窗口已注入的导航器。
     @StateObject
@@ -268,9 +306,15 @@ private struct ExampleRoot: View {
     private var windowContent: some View {
         if #available(iOS 16, *), modora.navigator === path.session {
             NavigationStack(path: path.binding) {
-                content.navigationDestination(for: UUID.self) { id in
-                    ModoraPageView(modora, id: id).navigationBarBackButtonHidden(path.controlled)
-                }
+                content
+                    .background {
+                        if verifying { DemoAppearance { homeVisible = $0 } }
+                    }
+                    .navigationDestination(for: UUID.self) { id in
+                        ModoraPageView(modora, id: id).id(id).navigationBarBackButtonHidden(
+                            path.controlled
+                        )
+                    }
             }
         } else {
             content
@@ -421,6 +465,27 @@ private struct ExampleRoot: View {
                 else {
                     preconditionFailure("欢迎页未就绪")
                 }
+                // 验收只在真实页面可交互后模拟下一次点击。导航回执不代表系统动画已完成。
+                @MainActor
+                func waitForContent(_ model: GreetingModel?) async {
+                    guard modora.navigator === path.session else { return }
+                    for _ in 0..<200 {
+                        if let model {
+                            if model.mounted && !homeVisible { return }
+                        } else if homeVisible {
+                            return
+                        }
+                        try? await Task.sleep(nanoseconds: 10_000_000)
+                    }
+                    FileHandle.standardOutput.write(
+                        Data(
+                            "mount failed: home=\(homeVisible) expectedHome=\(model == nil) active=\(modora.presentationID != nil) depth=\(path.path.count) cancelled=\(Task.isCancelled)\n"
+                                .utf8
+                        )
+                    )
+                    preconditionFailure("系统未显示预期内容")
+                }
+                await waitForContent(page.model)
                 let request = page.model.request
                 request.start(Welcome(), router: nil)
                 precondition(request.state == .idle && request.pending == nil)
@@ -450,6 +515,28 @@ private struct ExampleRoot: View {
                 precondition(request.state.isBusy && request.pending == retry)
                 await retry.value
                 precondition(request.state == .failed && request.pending == nil)
+                // 从正在交互的页面重试，验证网络成功后的实际导航与受管任务自取消。
+                // 与下方卸载、重新启用的独立验收分开，避免把逻辑交付当作转场动画结束。
+                if modora.navigator === path.session {
+                    guard let initial = modora.presentationID else { preconditionFailure() }
+                    request.start(Welcome(), router: router)
+                    guard let submission = request.pending else { preconditionFailure() }
+                    await submission.value
+                    await modora.waitUntilIdle()
+                    for _ in 0..<100 where request.pending != nil { await Task.yield() }
+                    precondition(request.state == .idle && request.pending == nil)
+                    precondition(modora.presentationID != nil && modora.presentationID != initial)
+                    precondition(path.path.last == modora.presentationID)
+                    guard let detail = modora.currentPage as? GreetingPage else {
+                        preconditionFailure()
+                    }
+                    await waitForContent(detail.model)
+                    modora.goBack()
+                    await modora.waitUntilIdle()
+                    precondition(modora.presentationID == initial && path.path.last == initial)
+                    precondition((modora.currentPage as? GreetingPage)?.model === page.model)
+                    await waitForContent(page.model)
+                }
                 request.start(Welcome(), router: router)
                 guard let leaving = request.pending else { preconditionFailure() }
                 modora.unload(target, policy: .releaseUnused)
@@ -463,6 +550,7 @@ private struct ExampleRoot: View {
                     modora.instances.isEmpty && modora.disabledModuleIDs.contains(target.id)
                 )
                 precondition(navigator?.current == nil && path.path.isEmpty)
+                await waitForContent(nil)
                 modora.enable(target)
                 // 等待这一次导航提交，避免误用整个窗口的空闲状态判定请求是否成功。
                 do {
@@ -480,6 +568,10 @@ private struct ExampleRoot: View {
                 }
                 if modora.navigator === path.session {
                     precondition(path.path.last == modora.presentationID && path.path.count == 1)
+                    guard let reopened = modora.currentPage as? GreetingPage else {
+                        preconditionFailure()
+                    }
+                    await waitForContent(reopened.model)
                 }
                 // 只有验收启动分支会导出真实链接后的声明名。按行输出，避免混入系统日志。
                 let snapshot = ModoraTypeRegistry.snapshot

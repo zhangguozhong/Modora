@@ -91,13 +91,13 @@ func attach(_ model: ExistingModel, to modora: ModoraManager) async throws
 
 ## 安装
 
-以下示例使用 Modora 3.1.0。SwiftPM 和 CocoaPods 均支持按需导入。
+以下示例使用 Modora 3.2.0。SwiftPM 和 CocoaPods 均支持按需导入。
 
 最低部署目标为 iOS 15、macOS 12。宏需要 Swift 5.9 或更新的编译器。UIKit 示例运行在 iOS 上。请在同一应用中选择一种依赖管理方式。
 
 ### Swift Package Manager
 
-在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `3.1.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
+在 Xcode 的 **File → Add Package Dependencies** 中输入下方仓库地址，选择版本 `3.2.0`。使用本地源码时选择 **Add Local**，选中包含 `Package.swift` 的目录。
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -106,7 +106,7 @@ https://github.com/zhangguozhong/Modora.git
 也可在 `Package.swift` 的 `dependencies` 中添加
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.1.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.2.0")
 ```
 
 在使用框架的 target 中添加产品，例如 `.product(name: "ModoraUIKit", package: "Modora")`。首次解析依赖时 SwiftPM 可能需要获取与编译器匹配的 SwiftSyntax。
@@ -123,25 +123,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '3.1.0'
+  pod 'Modora', '3.2.0'
 end
 ```
 
-将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '3.1.0'`。
+将 `MyApp` 换成应用的 target 名，执行 `pod install`，用 Xcode 打开生成的 `.xcworkspace`。只需原生 UIKit 时改为 `pod 'Modora/UIKit', '3.2.0'`。
 
 **应用项目优先使用统一入口。** 以只接入路由为例，下面两种 Podfile 写法任选其一。
 
 | 接入方式 | Podfile 声明 | 推荐场景 |
 | --- | --- | --- |
-| 统一入口（推荐） | `pod 'Modora/Router', '3.1.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
-| 独立 Pod | `pod 'ModoraRouter', '3.1.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 3.1.0'`。 |
+| 统一入口（推荐） | `pod 'Modora/Router', '3.2.0'` | 应用项目可用同一套子规格选择功能，组合多项时只需维护一个版本号。 |
+| 独立 Pod | `pod 'ModoraRouter', '3.2.0'` | 只依赖路由的 SDK 或基础库可直接声明所需的实现包。在库的 podspec 中可写 `s.dependency 'ModoraRouter', '~> 3.2.0'`。 |
 
 `Modora/Router` 只声明对同版本 `ModoraRouter` 的依赖，不额外编译包装模块。单独选择路由时，两种方式都使用 `import ModoraRouter`，都不会引入 `ModoraModule`、`ModoraService` 或 UI 适配层。直接引入多个独立 Pod 时，版本约束仍须满足共享依赖的要求。
 
-如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '3.1.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
+如果只需要模块、路由和服务，可以把上面的 `pod 'Modora', '3.2.0'` 替换为一条组合声明。按需保留列表中的一项或多项即可，无需引入 UIKit 或 SwiftUI 适配层。
 
 ```ruby
-pod 'Modora', '3.1.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '3.2.0', :subspecs => %w[Module Router Service]
 ```
 
 在 Swift 文件中分别导入需要的模块。
@@ -327,7 +327,7 @@ final class OrderViewModel {
 
 ### 会话切换、取消与旧代码迁移
 
-| 场景 | 3.1.0 的行为和接入建议 |
+| 场景 | 3.2.0 的行为和接入建议 |
 | --- | --- |
 | 切换账号 | `resetSession()` 立即使旧会话缓存对新模型不可见，资源随后按队列顺序清理。此时可选读取可能返回 nil。需要立即使用新服务时，在宿主等待 `await modora.waitUntilIdle()`，再通过新模型读取。 |
 | 任务取消 | 取消后的清理代码仍可同步读取来源有效的已提交缓存。新建服务和异步加载需要有效任务。跨越取消或注销边界时用可选属性或抛错投影。 |
@@ -628,7 +628,10 @@ let request = modora.submit(OrderDetailRoute(orderID: "123"))
 let token = try await request.value()
 ```
 
-- `submit` 立即入队，`request.cancel()` 撤销未提交的操作。多个等待者共享同一个请求，取消等待会取消该请求。也可以直接调用 `try await modora.openAndWait(route)`。令牌代表逻辑展示和已安装导航器的交付，不等待转场动画。原生返回完成后调用 `modora.presentationDidDismiss(token)`，交互取消时不要调用。旧令牌会被忽略。
+- 页面只发起跳转可继续用 `router.open(route)`。需要主动取消时用 `router.submit(route)` 取得句柄，通过 `try await request.value()` 等待回执。只等一次可用 `try await router.openAndWait(route)`。审核和暂停恢复都会保留页面来源。宿主仍可用 `modora.submit` 和 `modora.openAndWait`。
+- 令牌确认逻辑展示及已安装导航器的交付，不等待动画或业务结果。原生返回完成后调用 `modora.presentationDidDismiss(token)`，手势取消时跳过。旧令牌会被忽略。
+- 同一句柄的所有等待者共享终态。提交前取消等待可能取消整个请求。目标页提交后，来源页的 `router.task` 自动取消仍会保留回执及回调订阅。窗口在后台时可能继续等待，可用 `timeout.navigationDeferral` 限时。页面被替换、超时或窗口断开仍可能使交付失败。
+- 主动撤销请调用 `request.cancel()`。交付后显式取消会退订回调，页面仍在栈中。需要控制退订时请保存句柄。收到成功回执不会恢复旧页面的操作权限。
 - 新增预算和容量默认均为 `nil`。`queueWait` 只计算普通排队，`navigationDeferral` 约束等待激活，`total` 从提交起算并覆盖事务，多个截止点取最早值。容量限制不阻止窗口生命周期、系统回调和资源清理。同步阻塞无法抢占。可在 `onRequestEvent` 按请求 ID 查看等待、构造、准备和回滚耗时，服务调用可能嵌套其中。
 - `configurationIssues` 和 `validateOrThrow()` 读取当前目录已知问题，不创建业务对象。动态工厂和条件依赖在实际解析时继续校验。
 
@@ -1202,13 +1205,17 @@ router.task {
     do {
         let order = try await orders.submit()
         try Task.checkCancellation()
-        router.open(PaymentRoute(orderID: order.id))
+        _ = try await router.openAndWait(PaymentRoute(orderID: order.id))
     } catch {
         guard !Task.isCancelled else { return }
         showError(error)
     }
 }
 ```
+
+等待网络时，页面离开可以取消请求。进入导航阶段后，UIKit 预展示会在提交前触发来源页的 `viewWillDisappear`。此时无条件取消等待任务可能撤销页面自己发起的跳转。让路由器处理转场和回执，用户主动点击取消时再显式撤销。
+
+SwiftUI 自动化流程连续执行跳转、返回、卸载和重新打开时，应在宿主确实显示目标页后再模拟下一次点击。仅凭回执或路径清空无法判断原生转场已经结束。示例仅在验收模式下额外检查实际展示，普通按钮接入不需要额外观察器。
 
 订单服务和路由为业务示意。无法启动时返回 `nil`。框架观察到页面离开后会取消受管任务，返回同一页也会拒绝旧来源的路由提交。普通子任务可能继承来源，但不自动继承取消。直接更新 UI 前仍需检查取消，长时间等待时避免强持有控制器。同一激活周期内的重复点击需单独处理。订单对账、幂等和跨页同步交给服务，取消页面任务无法撤销服务端已完成的订单。
 

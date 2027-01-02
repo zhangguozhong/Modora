@@ -120,6 +120,21 @@ def build(folder, selections):
         print("PASS", folder.name, name, "宏展开、运行与未选模块隔离", flush=True)
 
 
+def build_test_job(folder, selections):
+    # 只清理本次 CLI 新建的客户端。发布验收会单独调用 build 并复用产物，
+    # 不在 build 内部回收，也不遍历其他测试批次或删除 Pods、源码快照及日志。
+    try:
+        build(folder, selections)
+    finally:
+        if os.environ.get("MODORA_KEEP_TEST_BUILDS") != "1":
+            for name in ("intermediates", "built"):
+                path = folder / name
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+            for selection in selections:
+                (folder / client(selection)).unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install-only", action="store_true", help="仅检查安装和生成的 Xcode 配置")
@@ -148,7 +163,7 @@ def main():
     for folder, selections in jobs:
         install(folder, selections, repo)
         if not args.install_only:
-            build(folder, selections)
+            build_test_job(folder, selections)
 
 
 if __name__ == "__main__":

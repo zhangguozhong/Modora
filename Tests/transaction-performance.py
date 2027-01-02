@@ -1,6 +1,8 @@
 """用两份本地 Release 构建交替测量操作、解析和窗口重连，不调用依赖解析。"""
 import argparse
+import atexit
 import csv
+import os
 import pathlib
 import random
 import statistics
@@ -59,6 +61,10 @@ def main():
     output = pathlib.Path(tempfile.mkdtemp(dir=work, prefix="transaction."))
     print("Results", output, flush=True)
     rng = random.Random(7)
+    # 仅删除本次生成的可执行文件，输入目录、性能数据和诊断源码留在原处。
+    if os.environ.get("MODORA_KEEP_TEST_BUILDS") != "1":
+        for name in ("before", "after", "stress"):
+            atexit.register((output / name).unlink, missing_ok=True)
     programs = [output / "before", output / "after"]
     for product, program in zip(products, programs):
         compile_probe(product, "TransactionPerformance.swift", program)

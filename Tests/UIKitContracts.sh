@@ -34,6 +34,19 @@ final class Detail: UIViewController, Page {}
     nav.pushViewController(page, animated: false)
 }
 
+// 同一份客户端分别通过 Pod 和 SwiftPM 导入，检查旧入口和新增回执的可见性与类型推导。
+@MainActor
+func navigate<R: ModuleRoute>(_ router: ModuleRouter, _ route: R, wait: Bool) async throws -> UUID? {
+    if wait { return try await router.openAndWait(route) }
+    router.open(route)
+    return nil
+}
+
+@MainActor
+func submit(_ router: ModuleRouter, _ route: any ModuleRoute) -> NavigationRequest {
+    router.submit(route)
+}
+
 // 保持旧构造器签名不变。只有宿主显式选择后才改变跨子应用的生命周期。
 @MainActor func retainedManager() -> ModoraManager {
     var options = ModoraConfiguration()

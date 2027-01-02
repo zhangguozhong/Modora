@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 source Tests/modules.sh
+bash Tests/BuildCleanup.sh
 modora_build_modules "$tmp" dynamic -O
 bash Tests/core-contracts.sh "$tmp"
 bash Tests/Callbacks/check.sh "$tmp"

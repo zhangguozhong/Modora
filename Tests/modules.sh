@@ -7,6 +7,21 @@
 modora_modules=(ModoraRegistry ModoraCore ModoraPresentation ModoraModule ModoraRouter ModoraService)
 modora_libs=(-lModoraModule -lModoraRouter -lModoraService -lModoraPresentation -lModoraCore -lModoraRegistry)
 
+# 每次测试独占一个新目录。日志、报告及 CSV 放在根层，编译文件仅写到约定的子路径。
+# 只在主脚本安装 EXIT 清理，绝不按前缀扫描历史目录，也不碰调用方传入的基准库。
+modora_test_workspace() {
+    local prefix=$1
+    mkdir -p "$PWD/.work"
+    out=$(mktemp -d "$PWD/.work/$prefix.XXXXXX") || return 1
+    [[ -n "$out" && -d "$out" ]] || return 1
+    readonly out
+    echo "Results: $out"
+    if [[ "${MODORA_KEEP_TEST_BUILDS:-0}" != 1 ]]; then
+        trap 'rm -rf -- "$out/objects" "$out/before" "$out/after" "$out/base"' EXIT
+    fi
+    exec 2> >(tee "$out/stderr.log" >&2)
+}
+
 modora_build_modules() (
     set -euo pipefail
     local dst=$1 kind=$2 module file compiler

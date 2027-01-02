@@ -91,13 +91,13 @@ Manual binding blocks reads during asynchronous preparation and revokes access i
 
 ## Installation
 
-The examples use Modora 3.1.0. Both SwiftPM and CocoaPods support selective imports.
+The examples use Modora 3.2.0. Both SwiftPM and CocoaPods support selective imports.
 
 Modora targets iOS 15 and macOS 12 or later. Macros require a Swift 5.9 or newer compiler. The UIKit examples run on iOS. Choose one dependency manager per app.
 
 ### Swift Package Manager
 
-In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `3.1.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
+In Xcode, open **File → Add Package Dependencies**, enter the repository URL below and select version `3.2.0`. For a local checkout, choose **Add Local** and select the directory containing `Package.swift`.
 
 ```text
 https://github.com/zhangguozhong/Modora.git
@@ -106,7 +106,7 @@ https://github.com/zhangguozhong/Modora.git
 Alternatively, add this dependency to `Package.swift`
 
 ```swift
-.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.1.0")
+.package(url: "https://github.com/zhangguozhong/Modora.git", exact: "3.2.0")
 ```
 
 Add the product to the target that uses it, for example `.product(name: "ModoraUIKit", package: "Modora")`. On first resolution, SwiftPM may need to fetch the version of SwiftSyntax that matches your compiler.
@@ -123,25 +123,25 @@ platform :ios, '15.0'
 
 target 'MyApp' do
   use_frameworks! :linkage => :static
-  pod 'Modora', '3.1.0'
+  pod 'Modora', '3.2.0'
 end
 ```
 
-Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '3.1.0'`.
+Replace `MyApp` with your target name, run `pod install`, and open the generated `.xcworkspace` in Xcode. For UIKit only, use `pod 'Modora/UIKit', '3.2.0'`.
 
 **For apps, prefer Modora subspecs.** For routing alone, choose one of these Podfile declarations.
 
 | Option | Podfile declaration | When to use it |
 | --- | --- | --- |
-| Modora subspec (recommended) | `pod 'Modora/Router', '3.1.0'` | Apps can select features through one entry point and specify a single version when combining them. |
-| Standalone pod | `pod 'ModoraRouter', '3.1.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 3.1.0'`. |
+| Modora subspec (recommended) | `pod 'Modora/Router', '3.2.0'` | Apps can select features through one entry point and specify a single version when combining them. |
+| Standalone pod | `pod 'ModoraRouter', '3.2.0'` | SDKs and libraries that only need routing can depend directly on the implementation. In a library podspec, use `s.dependency 'ModoraRouter', '~> 3.2.0'`. |
 
 `Modora/Router` depends on the same version of `ModoraRouter` without compiling an extra wrapper module. For routing alone, both options use `import ModoraRouter` and omit `ModoraModule`, `ModoraService`, and the UI adapters. When selecting several standalone pods, their version constraints must still satisfy shared dependencies.
 
-For modules, routing and services, replace `pod 'Modora', '3.1.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
+For modules, routing and services, replace `pod 'Modora', '3.2.0'` above with a single declaration. Keep any combination of the listed subspecs to omit the UIKit and SwiftUI adapters.
 
 ```ruby
-pod 'Modora', '3.1.0', :subspecs => %w[Module Router Service]
+pod 'Modora', '3.2.0', :subspecs => %w[Module Router Service]
 ```
 
 Import the modules you use in each Swift file.
@@ -327,7 +327,7 @@ final class OrderViewModel {
 
 ### Session changes, cancellation and migration
 
-| Scenario | Behavior and guidance for 3.1.0 |
+| Scenario | Behavior and guidance for 3.2.0 |
 | --- | --- |
 | Account switch | `resetSession()` immediately hides the previous session cache from new models. Cleanup follows in queue order. Optional reads can return nil during this interval. If the next operation needs the new service, wait for `await modora.waitUntilIdle()` in the host before reading from the new model. |
 | Cancellation | Cleanup in a cancelled task can still synchronously read committed entries from a valid source. Creating a service or loading asynchronously requires an active task. Use optional properties or throwing projections across cancellation and sign-out boundaries. |
@@ -628,7 +628,10 @@ let request = modora.submit(OrderDetailRoute(orderID: "123"))
 let token = try await request.value()
 ```
 
-- `submit` queues immediately. Use `request.cancel()` to cancel uncommitted work. All readers share one request and cancelling a waiter cancels the request. Alternatively call `try await modora.openAndWait(route)`. The token confirms logical presentation and delivery to an installed navigator. It does not wait for animation. Call `modora.presentationDidDismiss(token)` after a native dismissal completes. Skip cancelled gestures. Stale tokens are ignored.
+- Use `router.open(route)` for fire-and-forget navigation. Use `router.submit(route)` to keep a handle and `try await request.value()` to read its receipt. Use `try await router.openAndWait(route)` for a single wait. These page APIs preserve the source across review and suspension. Host code can continue using `modora.submit` and `modora.openAndWait`.
+- The token confirms logical presentation and delivery to the configured navigator. It does not wait for animation or a business result. Report completed native dismissals with `modora.presentationDidDismiss(token)`. Skip cancelled gestures. Stale tokens are ignored.
+- All readers of one handle share a terminal result. Cancelling a wait before commit can cancel the request for everyone. Once the destination commits, automatic cancellation of the originating `router.task` preserves the receipt and callback subscription. A background window can still delay delivery. Configure `timeout.navigationDeferral` to bound this wait. Replacement, timeout and disconnection can still fail it.
+- To withdraw a pending request, call `request.cancel()`. After delivery this explicitly unsubscribes callbacks without popping the page. Keep the handle when cancellation matters. Awaiting a receipt does not renew the previous page’s permission to update its UI.
 - New budgets and capacity default to `nil`. `queueWait` measures queue time, `navigationDeferral` limits activation waits and `total` runs from submission through the transaction. The earliest deadline wins. Capacity never blocks lifecycle, system completions or cleanup. Synchronous blocking work cannot be preempted. Observe `onRequestEvent` for request IDs and queue, construction, preparation and rollback durations. Service work may overlap those phases.
 - `configurationIssues` and `validateOrThrow()` inspect known catalog issues without creating business objects. Dynamic factories and conditional dependencies are still checked at resolution.
 
@@ -1202,13 +1205,17 @@ router.task {
     do {
         let order = try await orders.submit()
         try Task.checkCancellation()
-        router.open(PaymentRoute(orderID: order.id))
+        _ = try await router.openAndWait(PaymentRoute(orderID: order.id))
     } catch {
         guard !Task.isCancelled else { return }
         showError(error)
     }
 }
 ```
+
+In a loading flow, cancel unfinished network work when the page disappears. UIKit can call `viewWillDisappear` during a provisional push, before delivery. Once the page starts its own navigation, let the router settle it. Unconditionally cancelling the waiting task in the disappearance callback can roll back that push. Keep explicit user cancellation separate.
+
+For automated SwiftUI flows that push, pop, unload and reopen a page in succession, wait until the host actually displays the next screen. A receipt or an empty path alone cannot confirm that the native transition has ended. The example checks appearance only in its verification mode. Normal button handling needs no extra observer.
 
 The order service and route above illustrate application code. A rejected start returns `nil`. After Modora observes the page leaving, it cancels bound work and rejects stale route submissions even on return. Ordinary child tasks may inherit origin without inheriting cancellation. Check cancellation before direct UI writes. Avoid retaining the controller across a long wait. Handle repeated taps within the same activation separately. Keep durable order reconciliation and idempotency in a service. Cancellation cannot undo a server commit.
 
