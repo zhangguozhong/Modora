@@ -259,6 +259,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 普通 VC 和原生 SwiftUI 页面没有自动分配的 `ModuleRouter`。若 Profile 本身由 Modora 展示，且需要自行构造请求，才给它添加 OrderContracts 和 `ModoraRouter`，导入两者并使用该页的路由器。
 
+#### 静态业务库的自动注册
+
+当 `OrderRoutes` 单独编入 `libOrders.a`，App 只引用 OrderContracts 时，链接器可能按需跳过包含注册记录的目标文件。即使 `import Orders` 和编译都成功，运行时也可能收到 `routeNotFound`。直接编入 App 的源码通常无需额外链接参数。
+
+1. 在最终 App Target 检查 Orders 是否参与链接。用 Release 配置从真实入口执行 `try await modora.openAndWait(OrderDetailRoute(orderID: "10086"))`，确认订单页已展示。只检查编译结果或注册表内已有条目无法发现缺失的提供方。
+2. 如果缺少路由，先核对提供方的 Target Membership、契约类型和链接命令。查看 Link Map，确认包含 `OrderRoutes` 的目标文件被抽取。使用 CocoaPods 时保留 `$(inherited)`，不要覆盖已有的链接参数。
+3. 若确认是静态归档未抽取，在**最终 App Target** 的 Build Settings → Other Linker Flags 对该归档定向加载。下面假设产物就在构建产品目录，按实际路径调整，保持参数与路径分开。
+
+```text
+$(inherited) -force_load "$(BUILT_PRODUCTS_DIR)/libOrders.a"
+```
+
+重新构建并验证同一路由。`-ObjC` 在部分归档上也能保留记录，效果取决于目标文件内容，不能保证所有纯 Swift 归档都生效。不要默认全局添加 `-all_load`。静态 Framework 应指向其中的实际静态二进制，动态 Framework 则确认它在创建管理器前已经加载。只有遇到归档抽取问题时才调整参数。
+
 ### 已有 UINavigationController
 
 **目标**　从「个人中心」用原生 `push` 打开设置，再从设置跨模块打开订单。返回时先回到设置，再回到个人中心。三个页面使用同一个 `UINavigationController`，无需替换根控制器、Storyboard 或已有导航代理。
@@ -365,6 +379,8 @@ extension ProfileCoordinator {
 
 上面的闭包已处理按钮点击和错误。`openAndWait` 仅等待导航交付。只发起跳转时可以把方法中的最后一行替换为 `modora.open(OrderDetailRoute(orderID: orderID))`。不要再手动 push 订单页。
 
+**连续点击。** 示例中的每次点击都会创建任务。只允许一次导航时，在创建任务前同步禁用按钮，等待交付或失败后用 `defer` 恢复。涉及先下单再跳转时，参考 [Checkout](Examples/Recipes/Checkout.swift) 的任务取消、请求去重和幂等处理。
+
 如果打开后立刻返回或页面没有出现，先检查场景是否已激活、当前是否有模态页遮挡、订单提供方是否已链接。若原生返回后订单服务没有释放，再核对栈变更通知和页面外部的强引用。
 
 多 Tab 项目在切换完成后也调用 `coordinator.select(selectedNav)`，包括切回之前的栈。若返回 `false`，停止本次跳转，等下一次 `viewDidAppear` 或转场完成事件重新确认页面和选中栈。不要从全局窗口列表猜测目标，也不要用固定延时重试。
@@ -402,23 +418,40 @@ final class AppNavigationController: UINavigationController {
 
 先给每个栈设置 `nav.modora = modora`。异步 Hook 在真正写入时检查 `shouldPush` 或 `shouldPop`，写入后再通知。`setViewControllers` 示例只同步已发生的变化。涉及受保护页面时，禁止直接删页，改由 `modora.goBack()` 或 `popTo` 先审核。交互返回取消时保留原页，不要提前销毁服务。
 
-已有导航代理时保留原代理和动画逻辑。将下列方法体合入代理的 `didShow`，其中 `modora` 为该窗口管理器。完成转场后核对最终栈。静默替换、push、批量 pop 仍要覆盖实际写入出口。
+已有代理时保留原有动画逻辑，将下面的管理器注入和转发合入原代理。没有代理时可以使用这个类。
 
 ```swift
-func navigationController(
-    _ navigationController: UINavigationController,
-    didShow viewController: UIViewController,
-    animated: Bool
-) {
-    modora.navigation.didChangeStack(in: navigationController)
+import UIKit
+import Modora
+
+@MainActor
+final class WindowNavigationDelegate: NSObject, UINavigationControllerDelegate {
+    private let modora: ModoraManager
+
+    init(modora: ModoraManager) {
+        self.modora = modora
+        super.init()
+    }
+
+    func navigationController(
+        _ navigationController: UINavigationController,
+        didShow viewController: UIViewController,
+        animated: Bool
+    ) {
+        modora.navigation.didChangeStack(in: navigationController)
+    }
 }
 ```
+
+在窗口 Coordinator 中用 `private lazy var observer = WindowNavigationDelegate(modora: modora)` 强持有代理。仅当原栈没有代理时设置 `nav.delegate = observer`。传入的管理器必须与 `attach` 使用的实例相同，否则通知无法同步目标窗口。静默改栈仍需在写入处通知。
 
 **只有 AppDelegate 的旧项目**可先使用独立服务和非 UI 路由。`attach` 要求导航控制器已挂在有 `UIWindowScene` 的窗口上。尚未启用场景时继续沿用项目自己的 UI 导航。
 
 ### 已有 NavigationStack
 
 适用于 iOS 16 或 macOS 13 及以上。iOS 15 可使用前面的 `ModuleHostView` 或 UIKit 方案。下面保留原有设置页和 `NavigationLink`，仅把订单详情交给 Modora。请复用[前面 SwiftUI 示例](#swiftui)的 `OrderDetailRoute` 和 `OrderRoutes`，用 `ProfileStack()` 替换 `WindowGroup` 中的 `OrdersRoot()`。本示例复用当前 Tab 的外层栈。多 Tab 项目保留已有各栈，不在详情页再嵌套一层。
+
+**多 Tab 边界。** 本例展示一个受管区段。建议先只接入一个 Tab，其他栈保持原生。每个 `ProfileStack` 都会创建管理器并转发生命周期，逐 Tab 复制会产生独立服务和历史。一个适配器只能绑定使用其 `session` 的管理器，不能直接套用 UIKit 的切栈方法。若窗口根已经转发生命周期，请保留单一转发入口，避免把同一管理器的生命周期跟随 Tab 显隐反复切换。
 
 若应用最低支持 iOS 15 或 macOS 12，在 `WindowGroup` 中按系统版本选择根视图。
 
@@ -619,7 +652,9 @@ final class ApplicationServices {
 
 ## 文档与示例
 
-**验证示例。** 已有 `Examples/verify.sh` 生成的本地构建产物时，在仓库根目录运行 [`python3 Tests/Readme/check.py`](Tests/Readme/check.py)。脚本只使用本地产物，检查中英文 Swift 示例一致性、分 Target 编译以及受支持编译器下的 Swift 6 MainActor 隔离。
+**验证示例。** 在仓库根目录运行 [`python3 Tests/Readme/check.py`](Tests/Readme/check.py)。需要 `Examples/verify.sh` 生成的本地 SwiftPM 和 CocoaPods 产物。检查本身不安装依赖，校验安装声明、Podfile 语法、中英文示例、分 Target 编译和受支持编译器下的 Swift 6 MainActor 混合隔离。
+
+额外传入 `--simulator <已启动模拟器的UDID>`，可验证独立静态业务库的优化链接和实际路由交付。脚本比较未链接、普通链接、`-ObjC` 和定向加载。临时产物退出时清理。该检查集成于 `MODORA_RELEASE_CHECKS=1` 的完整 iOS 验证，当前 CI 在标签和手动发布检查中执行，普通推送与 PR 默认不执行。
 
 [业务接入模板](Examples/Recipes/README.md)涵盖下单重试、回调退订、账号切换、窗口隔离、UIKit 改栈和 SwiftUI 资源管理。
 

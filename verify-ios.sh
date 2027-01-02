@@ -103,5 +103,5 @@ else:
     fi
     bash Examples/verify.sh
     bash Tests/UIKitContracts.sh
-    python3 Tests/Readme/check.py
+    python3 Tests/Readme/check.py --simulator "$SIMULATOR_ID"
 fi

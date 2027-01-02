@@ -259,6 +259,20 @@ With multiple targets, move `OrderRoutes` and the detail page to Orders. Keep th
 
 Native controllers and SwiftUI views do not automatically receive a `ModuleRouter`. If Modora presents Profile and Profile builds its own requests, add OrderContracts and `ModoraRouter` to Profile, import both and use that page’s router.
 
+#### Automatic registration in a static feature library
+
+When `OrderRoutes` is packaged in `libOrders.a` and the app only references OrderContracts, the linker can skip the archive member containing the registration record. Compilation and `import Orders` may succeed while the app reports `routeNotFound`. Sources compiled directly into the app normally need no extra flags.
+
+1. Check that the final app target links Orders. In a Release build, run `try await modora.openAndWait(OrderDetailRoute(orderID: "10086"))` from the real entry point and verify the displayed page. Compilation and validation of known registry entries alone cannot detect an absent provider.
+2. For a missing route, check provider target membership, contract identity and the link command. Inspect the link map for the object containing `OrderRoutes`. Preserve `$(inherited)` and existing CocoaPods flags.
+3. If the linker skipped the archive member, target that archive under **App Target → Build Settings → Other Linker Flags**. This example assumes the archive is in the build products directory. Adjust the path and keep it separate from the flag.
+
+```text
+$(inherited) -force_load "$(BUILT_PRODUCTS_DIR)/libOrders.a"
+```
+
+Rebuild and verify the same route. `-ObjC` also retains some archive members depending on their contents, but it cannot guarantee inclusion for every Swift archive. Avoid global `-all_load` by default. For a static framework use its actual static binary. For a dynamic framework verify it loads before manager creation. Change linker flags only for a confirmed archive extraction issue.
+
 ### Existing UINavigationController
 
 **Goal.** From Profile, push Settings with UIKit, then open an order from Settings across modules. Back should take you to Settings, then Profile. All three pages use the same `UINavigationController`. Keep your root controller, storyboard and navigation delegate.
@@ -365,6 +379,8 @@ In your existing `SceneDelegate`, retain `private lazy var coordinator = Profile
 
 The closure above handles the tap and any error. `openAndWait` waits only for navigation delivery. For fire-and-forget navigation, replace the last line of that method with `modora.open(OrderDetailRoute(orderID: orderID))`. Do not push the order page a second time.
 
+**Repeated taps.** Each tap starts a task in this example. For a single navigation, disable the button synchronously before creating the task and use `defer` to restore it after delivery or failure. For checkout followed by navigation, see [Checkout](Examples/Recipes/Checkout.swift) for cancellation, duplicate prevention and idempotency.
+
 If the order disappears immediately or never appears, check scene activation, modal presentation and provider linkage. If order services remain after a pop, check stack notifications and external references to the page.
 
 For multiple tabs, also call `coordinator.select(selectedNav)` after each completed switch, including switches back. On `false`, stop this attempt. Recheck the visible page and selected stack on the next `viewDidAppear` or transition completion. Avoid global window lookups and fixed-delay retries.
@@ -402,23 +418,40 @@ final class AppNavigationController: UINavigationController {
 
 Set `nav.modora = modora` for each stack first. In asynchronous hooks, check `shouldPush` or `shouldPop` immediately before the actual write, then notify. The `setViewControllers` example only reports changes. For protected pages, route back through `modora.goBack()` or `popTo` for prior review instead of directly removing pages. Keep the page and services alive if an interactive pop is cancelled.
 
-Keep your existing delegate and animation logic. Merge this body into its `didShow` with the window’s manager. Reconcile the final stack after transitions. Also cover actual writes for silent replacements, pushes and batch pops.
+Keep existing delegate animations and merge the injection and forwarding below into that delegate. If the stack has no delegate you can use this class.
 
 ```swift
-func navigationController(
-    _ navigationController: UINavigationController,
-    didShow viewController: UIViewController,
-    animated: Bool
-) {
-    modora.navigation.didChangeStack(in: navigationController)
+import UIKit
+import Modora
+
+@MainActor
+final class WindowNavigationDelegate: NSObject, UINavigationControllerDelegate {
+    private let modora: ModoraManager
+
+    init(modora: ModoraManager) {
+        self.modora = modora
+        super.init()
+    }
+
+    func navigationController(
+        _ navigationController: UINavigationController,
+        didShow viewController: UIViewController,
+        animated: Bool
+    ) {
+        modora.navigation.didChangeStack(in: navigationController)
+    }
 }
 ```
+
+Retain the delegate in the window coordinator with `private lazy var observer = WindowNavigationDelegate(modora: modora)`. Set `nav.delegate = observer` only if the stack has no delegate. Pass the very same manager used for `attach` so events reach the owning window. Silent mutations still require notification at the write site.
 
 **AppDelegate-only apps** can start with standalone services and non-UI routes. `attach` requires a navigation controller in a window with a `UIWindowScene`. Keep existing UI navigation until scenes are enabled.
 
 ### Existing NavigationStack
 
 Requires iOS 16 or macOS 13 or later. On iOS 15 use `ModuleHostView` or UIKit as shown above. Keep Settings and its native `NavigationLink` and let Modora handle order details. Reuse `OrderDetailRoute` and `OrderRoutes` from the [SwiftUI example](#swiftui). Replace `OrdersRoot()` in `WindowGroup` with `ProfileStack()`. Reuse the current tab’s outer stack. Preserve other tabs and avoid nesting another stack inside the detail page.
+
+**Multiple tabs.** This example manages one segment. Start with one tab and keep the other stacks native. Each `ProfileStack` creates a manager and forwards lifecycle events, so copying it into each tab creates independent services and histories. An adapter requires a manager using its own `session`. UIKit stack switching does not apply. If the window root already forwards lifecycle events, keep a single forwarding point independent of tab visibility.
 
 If your deployment target includes iOS 15 or macOS 12, select the root view in `WindowGroup` based on availability.
 
@@ -619,7 +652,9 @@ Bind delayed navigation with `router.task` at the tap. Both demos show progress,
 
 ## Documentation and examples
 
-**Verify the snippets.** With local build outputs from `Examples/verify.sh`, run [`python3 Tests/Readme/check.py`](Tests/Readme/check.py) from the repository root. It checks both languages, builds separate targets and exercises Swift 6 MainActor isolation on supported compilers. The check itself only uses local artifacts.
+**Verify the snippets.** Run [`python3 Tests/Readme/check.py`](Tests/Readme/check.py) from the repository root with local SwiftPM and CocoaPods products from `Examples/verify.sh`. The check installs no dependencies. It checks dependency declarations, Podfile syntax, bilingual examples, separate targets and mixed Swift 6 MainActor isolation on supported compilers.
+
+Add `--simulator <booted-device-UDID>` to test optimized linking and actual route delivery from an independent static library. The script compares omitted, default, `-ObjC` and targeted loading, and cleans temporary outputs on exit. The full iOS verification path (`MODORA_RELEASE_CHECKS=1`) runs this check on tags and manual CI runs. Ordinary pushes and pull requests skip it by default.
 
 [Business integration recipes](Examples/Recipes/README.en.md) cover checkout retries, callbacks, account changes, window isolation, UIKit stack changes and SwiftUI resources.
 
