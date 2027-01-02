@@ -6,10 +6,19 @@ import UIKit
 final class HostNavigation: UINavigationController {
     private weak var modora: ModoraManager?
 
+    private(set) var bindingID: UUID?
+
+    /// Tab 离开或窗口解绑之前同步撤销旧操作。切换 Tab 时保留原有改栈通知。
+    func deactivate() {
+        bindingID = nil
+    }
+
     /// 根控制器挂窗、所在 Tab 被选中后，首次打开跨模块路由前调用。失败时不要继续提交。
     func activate(in manager: ModoraManager) -> Bool {
+        deactivate()
         guard manager.attach(self, synchronization: .hostEvents) else { return false }
         modora = manager
+        bindingID = UUID()
         return true
     }
 
@@ -50,8 +59,11 @@ final class HostNavigation: UINavigationController {
 
     /// 延迟返回必须由业务方确认原始意图。操作只针对发起时的具体页面和当前窗口。
     /// 页面可能退出后再次成为栈顶，因此还要检查调用方提供的本次请求是否仍有效。
-    func popIfCurrent(_ page: UIViewController, stillWanted: () -> Bool) {
-        guard stillWanted(), modora != nil, topViewController === page,
+    func popIfCurrent(_ page: UIViewController, binding: UUID, stillWanted: () -> Bool) {
+        guard stillWanted(), binding == bindingID, modora != nil,
+            presentedViewController == nil, visibleViewController === page,
+            tabBarController == nil || tabBarController?.selectedViewController === self,
+            topViewController === page,
             transitionCoordinator == nil,
             viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive
         else { return }

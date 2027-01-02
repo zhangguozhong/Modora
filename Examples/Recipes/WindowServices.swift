@@ -26,6 +26,21 @@ final class WindowServices {
         return label.text
     }
 
+    /// 服务解析完成后，网络请求仍可能跨越注销、换窗或下一次刷新。
+    /// 由业务在最后一次等待后同步核对窗口、账号代次和请求票据，通过才写入 UI。
+    func loadProfile<Profile>(
+        fetch: @MainActor (String) async throws -> Profile,
+        isCurrent: @MainActor () -> Bool,
+        apply: @MainActor (Profile) -> Void
+    ) async throws {
+        let account = try await accountTitle()
+        guard isCurrent() else { return }
+        let profile = try await fetch(account)
+        try Task.checkCancellation()
+        guard isCurrent() else { return }
+        apply(profile)
+    }
+
     /// 在真实窗口入口创建新模型。不要把其他窗口已经创建好的模型传进闭包。
     static func create(in modora: ModoraManager) throws -> WindowServices {
         try modora.withServiceScope { WindowServices() }

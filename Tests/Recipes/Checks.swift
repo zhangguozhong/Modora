@@ -17,6 +17,20 @@ private final class Store: SubApplication {
     }
 }
 
+private struct PrepareRoute: ModuleRoute {}
+
+@MainActor
+private final class PreparingStore: SubApplication {
+    static var onPrepare: @MainActor () async -> Void = {}
+    static var destinations: [ModuleDestination] {
+        [ModuleDestination(PrepareRoute.self) { (_: PreparingStore, _, router) in router }]
+    }
+    func prepare() async throws {
+        await Self.onPrepare()
+        throw CancellationError()
+    }
+}
+
 @main
 struct RecipeChecks {
     @MainActor
@@ -42,7 +56,7 @@ struct RecipeChecks {
             },
             payment: Payment.init
         )
-        for _ in 0..<1000 where late == nil { await Task.yield() }
+        await until { late != nil }
         precondition(late != nil)
         checkout.disappeared()
         checkout.start(router: router, submit: create, payment: { _ in Unregistered() })
@@ -57,14 +71,47 @@ struct RecipeChecks {
         precondition(manager.currentPage as? String == key.uuidString)
         print("PASS checkout cancellation, duplicate tap and navigation-only retry")
 
-        let selection = CitySelection()
-        let request = selection.open(from: manager.currentRouter!)
-        _ = try await request.value()
+        checkout.start(router: router, submit: create, payment: Payment.init)
+        precondition(checkout.phase == .unavailable && calls == 1)
+
+        // 模块准备期间等待同一管理器的导航会失败，不能让尚未完成的支付请求继续入栈。
+        let nested = Checkout(idempotencyKey: UUID())
+        let nestedManager = ModoraManager(types: [Store.self, PreparingStore.self])
+        let original = try await nestedManager.openAndWait(Cart())
+        let nestedRouter = nestedManager.currentRouter!
+        PreparingStore.onPrepare = {
+            nested.start(router: nestedRouter, submit: { $0.uuidString }, payment: Payment.init)
+            await wait(nested)
+        }
+        _ = try? await nestedManager.openAndWait(PrepareRoute())
+        PreparingStore.onPrepare = {}
+        await nestedManager.waitUntilIdle()
+        precondition(
+            nested.phase == .navigationFailed && nestedManager.presentationID == original,
+            "phase=\(nested.phase) same=\(nestedManager.presentationID == original)"
+        )
+        print("PASS failed receipt wait cancels pending navigation")
+
+        let flow = AddressEditFlow()
+        do {
+            try await flow.selection.open(from: router)
+            preconditionFailure("已失效的来源不能打开选择器")
+        } catch { precondition(!flow.selection.isSelecting) }
+        let source = manager.currentRouter!
+        var page: CitySelection? = flow.selection
+        try await page?.open(from: source)
+        page = nil
+        let duplicate = try await flow.selection.open(from: source)
+        precondition(!duplicate && flow.selection.isSelecting)
         let picker = manager.currentRouter!
         precondition(chooseCity("杭州", from: picker))
-        selection.stopListening()
-        precondition(!chooseCity("成都", from: picker) && selection.city == "杭州")
-        print("PASS callback delivery and unsubscribe")
+        precondition(!chooseCity("成都", from: picker) && flow.selection.city == "杭州")
+        flow.selection.reset()
+        precondition(flow.selection.city == nil && !flow.selection.isSelecting)
+        try await flow.selection.open(from: picker)
+        flow.selection.stopListening()
+        precondition(!chooseCity("上海", from: manager.currentRouter!))
+        print("PASS duplicate, rebuilt caller, one-shot delivery, reset and unsubscribe")
 
         // 两个窗口使用同一契约，解析结果必须各自归属。重置后旧模型不能读取新会话。
         func window(_ title: String) -> ModoraManager {
@@ -83,6 +130,16 @@ struct RecipeChecks {
         precondition(a.windowTitle == "left" && b.windowTitle == "right")
         let title = try await a.accountTitle()
         precondition(title == "left")
+        var current = true
+        try await a.loadProfile(
+            fetch: { account in
+                await Task.yield()
+                current = false
+                return account
+            },
+            isCurrent: { current },
+            apply: { _ in preconditionFailure("迟到的账号资料") }
+        )
         left.resetSession()
         await left.waitUntilIdle()
         precondition(a.windowTitle == nil && b.windowTitle == "right")
@@ -101,15 +158,39 @@ struct RecipeChecks {
         precondition(session.value == 2)
         session.refresh { stale = $0 }
         other.refresh { $0(3) }
-        await session.signOut(in: manager)
+        let second = ModoraManager(types: [Store.self])
+        _ = try await second.openAndWait(Cart())
+        let peer = SessionUpdates<Int>()
+        var delayed: (@MainActor (Int) -> Void)?
+        peer.refresh { delayed = $0 }
+        let windows = [(session, manager), (peer, second)]
+        await SessionUpdates<Int>.signOut(windows: windows, isCurrent: { false })
+        precondition(manager.presentationID != nil && second.presentationID != nil)
+        // 首个窗口重置会使来源任务失效，第二个窗口仍须完成注销。
+        let logout = manager.currentRouter!.task {
+            await SessionUpdates<Int>.signOut(windows: windows, isCurrent: { true })
+        }
+        precondition(logout != nil)
+        await logout?.value
         stale?(4)
-        precondition(session.value == nil && other.value == 3)
-        print("PASS out-of-order SDK callbacks and session reset")
+        delayed?(5)
+        peer.refresh { _ in preconditionFailure("注销后禁止刷新") }
+        precondition(manager.presentationID == nil && second.presentationID == nil)
+        precondition(session.value == nil && peer.value == nil && other.value == 3)
+        print("PASS rejected stale logout, two-window reset and stale SDK callbacks")
+    }
+
+    @MainActor
+    private static func until(_ ready: () -> Bool) async {
+        let limit = ProcessInfo.processInfo.systemUptime + 5
+        while !ready() {
+            precondition(ProcessInfo.processInfo.systemUptime < limit, "等待业务条件超时")
+            await Task.yield()
+        }
     }
 
     @MainActor
     private static func wait(_ checkout: Checkout) async {
-        for _ in 0..<1000 where checkout.phase.busy { await Task.yield() }
-        precondition(!checkout.phase.busy)
+        await until { !checkout.phase.busy }
     }
 }

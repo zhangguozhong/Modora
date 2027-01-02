@@ -6,28 +6,52 @@ struct ChooseCity: CallbackRoute {
     typealias Callbacks = (String) -> Void
 }
 
-/// 调用页持有。新选择流程开始时关闭旧订阅，避免旧页面把结果发给新流程。
+/// 宿主在一次地址编辑期间持有。重建来源页时继续使用相同的选择模型。
+@MainActor
+final class AddressEditFlow {
+    let selection = CitySelection()
+}
+
+/// 只保存选择结果和订阅，不持有页面。
 @MainActor
 final class CitySelection: ObservableObject {
     @Published
     private(set) var city: String?
     private var subscription: NavigationRequest?
 
+    var isSelecting: Bool { subscription != nil }
+
+    /// true 表示已展示。重复点击直接忽略，不能先取消正在使用的订阅。
     @discardableResult
-    func open(from router: ModuleRouter) -> NavigationRequest {
-        stopListening()
-        let request = router.open(ChooseCity()) { [weak self] city in
-            self?.city = city
+    func open(from router: ModuleRouter) async throws -> Bool {
+        guard !isSelecting else { return false }
+        // 闭包保留小型结果模型，不捕获 VC。收到第一条结果立即退订。
+        let request = router.open(ChooseCity()) { [self] city in
+            stopListening()
+            self.city = city
         }
         subscription = request
-        return request
+        do {
+            _ = try await request.value()
+            return true
+        } catch {
+            // 旧请求失败时用户可能已经重试，不能清掉新订阅。
+            if subscription === request { stopListening() }
+            throw error
+        }
     }
 
-    /// 编辑流程结束、主动放弃结果或切换账号时调用。不要在来源页被选择器覆盖时调用。
-    /// 交付后取消只退订回调，关闭选择器由导航宿主决定。
+    /// 选择器确认关闭或放弃编辑时调用。来源页被覆盖时继续监听。
     func stopListening() {
-        subscription?.cancel()
+        let previous = subscription
         subscription = nil
+        previous?.cancel()
+    }
+
+    /// 切换账号清除旧值，普通取消保留上一次选择。
+    func reset() {
+        stopListening()
+        city = nil
     }
 }
 

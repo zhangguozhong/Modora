@@ -7,7 +7,7 @@ import Modora
 @MainActor
 final class Checkout: ObservableObject {
     enum Phase: Equatable {
-        case idle, submitting, opening, submissionFailed, navigationFailed
+        case idle, unavailable, submitting, opening, submissionFailed, navigationFailed
         var busy: Bool { self == .submitting || self == .opening }
     }
 
@@ -51,13 +51,24 @@ final class Checkout: ObservableObject {
                     try Task.checkCancellation()
                     let handle = router.submit(route)
                     self?.request = handle
-                    _ = try await handle.value()
+                    do {
+                        _ = try await handle.value()
+                    } catch {
+                        // 等待失败不一定意味着底层导航已经结束。只撤销本次局部句柄，
+                        // 防止迟到的错误误取消用户重试后发出的新请求。
+                        if !handle.isFinished { handle.cancel() }
+                        throw error
+                    }
                 } catch {
                     guard !Task.isCancelled, let self else { return }
                     self.finish(self.orderID == nil ? .submissionFailed : .navigationFailed)
                 }
             })
-        else { return }
+        else {
+            // 旧页面、窗口正在切换等情况可能拿不到任务。没有发单，不能提示下单失败。
+            phase = .unavailable
+            return
+        }
         task = work
         phase = cached == nil ? .submitting : .opening
 
