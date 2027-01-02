@@ -33,6 +33,13 @@ final class SessionUpdates<Value> {
         windows: [(updates: SessionUpdates<Value>, manager: ModoraManager)],
         isCurrent: @escaping @MainActor @Sendable () -> Bool
     ) async {
+        // 已授权的账号管理器在主执行器上直接调用。首次挂起前同步封停所有窗口，
+        // 避免排队中的 SDK 回调在等待独立任务期间写回。过期的注销不能封停新模型。
+        guard isCurrent() else { return }
+        for (updates, _) in windows {
+            updates.signedOut = true
+            updates.invalidate()
+        }
         // 账号注销属于应用级操作。普通 Task 会继承页面权限，可能无权清理其他窗口。
         // 仅在已授权的注销入口脱离页面任务，普通导航不得用它绕过来源校验。
         await Task.detached {
@@ -44,12 +51,8 @@ final class SessionUpdates<Value> {
         _ windows: [(updates: SessionUpdates<Value>, manager: ModoraManager)],
         isCurrent: @MainActor () -> Bool
     ) async {
+        // 独立任务重新进入主执行器时，先确认窗口仍属于发起注销的那次登录。
         guard isCurrent() else { return }
-        // 前两轮中间没有挂起点。先让所有旧回调失效，再触发任意窗口的生命周期回调。
-        for (updates, _) in windows {
-            updates.signedOut = true
-            updates.invalidate()
-        }
         for (_, manager) in windows { manager.resetSession() }
         // 等待空闲不是重置回执。新登录由账号管理器串行安排，并新建模型。
         for (_, manager) in windows { await manager.waitUntilIdle() }

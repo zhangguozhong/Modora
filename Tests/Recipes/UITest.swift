@@ -28,8 +28,65 @@ private struct WindowEditor: View {
     let editor: RetainedEditor
 
     var body: some View {
-        editor.environment(\.scenePhase, phase.value)
+        editor.id(editor.draft.visitID).environment(\.scenePhase, phase.value)
             .overlay { if editor.obscured { Color.black } }
+    }
+}
+
+/// 测试专用代理，用系统交互驱动器模拟手势中途取消。仅在 didShow 确认选择页离栈后通知宿主。
+private final class PickerTransition: NSObject, UINavigationControllerDelegate,
+    UIViewControllerAnimatedTransitioning
+{
+    let driver = UIPercentDrivenInteractiveTransition()
+    let picker: UIViewController
+    var closed = false
+    var completed = false
+    var started = false
+    init(_ picker: UIViewController) { self.picker = picker }
+
+    func navigationController(
+        _ nav: UINavigationController,
+        animationControllerFor operation: UINavigationController.Operation,
+        from: UIViewController,
+        to: UIViewController
+    ) -> (any UIViewControllerAnimatedTransitioning)? {
+        operation == .pop ? self : nil
+    }
+
+    func navigationController(
+        _ nav: UINavigationController,
+        interactionControllerFor animationController: any UIViewControllerAnimatedTransitioning
+    ) -> (any UIViewControllerInteractiveTransitioning)? {
+        driver
+    }
+
+    func transitionDuration(
+        using context: (any UIViewControllerContextTransitioning)?
+    ) -> TimeInterval { 0.2 }
+
+    func animateTransition(using context: any UIViewControllerContextTransitioning) {
+        started = true
+        let container = context.containerView
+        let target = context.view(forKey: .to)!
+        container.insertSubview(target, at: 0)
+        UIView.animate(withDuration: transitionDuration(using: context)) {
+            self.picker.view.transform = CGAffineTransform(
+                translationX: container.bounds.width,
+                y: 0
+            )
+        } completion: { _ in
+            context.completeTransition(!context.transitionWasCancelled)
+            self.completed = true
+            self.picker.view.transform = .identity
+        }
+    }
+
+    func navigationController(
+        _ nav: UINavigationController,
+        didShow controller: UIViewController,
+        animated: Bool
+    ) {
+        closed = !nav.viewControllers.contains { $0 === picker }
     }
 }
 
@@ -59,7 +116,8 @@ final class RecipeScene: UIResponder, UIWindowSceneDelegate {
     private let nav = HostNavigation(rootViewController: UIViewController())
     private let other = HostNavigation(rootViewController: UIViewController())
     private let tabs = UITabBarController()
-    private let draft = EditorDraft()
+    private var draft = EditorDraft()
+    private var releasedVisits: [UUID] = []
     private var attempts = 0
     private var releases = 0
 
@@ -79,7 +137,7 @@ final class RecipeScene: UIResponder, UIWindowSceneDelegate {
             do {
                 try await verify()
                 result =
-                    "PASS UIKit tabs, detach, stale pop, SwiftUI retry, overlay, remount and release"
+                    "PASS UIKit tabs, detach, stale pop, interactive cancellation, SwiftUI retry, overlay, account change and release"
             } catch {
                 result = "FAIL \(error) attempts=\(attempts) releases=\(releases)"
             }
@@ -107,12 +165,16 @@ final class RecipeScene: UIResponder, UIWindowSceneDelegate {
         // UIKit 宿主通过实际场景状态桥接 SwiftUI 环境，避免独立 HostingController 默认 inactive。
 
         // 模拟其他窗口首次占用资源。视图的挂载、遮罩状态传递及消失均由实际宿主驱动。
+        let visit = draft.visitID
         let content = RetainedEditor(draft: draft, obscured: covered, retryID: retry) {
             [weak self] in
             guard let self else { return nil }
             self.attempts += 1
             guard self.attempts > 1 else { return nil }
-            return { [weak self] in self?.releases += 1 }
+            return { [weak self] in
+                self?.releasedVisits.append(visit)
+                self?.releases += 1
+            }
         }
         return WindowEditor(phase: phase, editor: content)
     }
@@ -133,15 +195,21 @@ final class RecipeScene: UIResponder, UIWindowSceneDelegate {
         tabs.selectedIndex = 1
         try await wait("切出") {
             other.viewIfLoaded?.window != nil && tabs.transitionCoordinator == nil
-                && other.activate(in: manager)
+                && other.visibleViewController?.viewIfLoaded?.window != nil
+                && other.transitionCoordinator == nil
         }
+        // 等待就绪只读取状态。绑定只尝试一次，避免重试掩盖首次失败。
+        guard other.activate(in: manager) else { throw Failure(step: "第二栈首次绑定") }
         other.deactivate()
         tabs.selectedIndex = 0
         try await wait("切回") {
             nav.viewIfLoaded?.window != nil && tabs.transitionCoordinator == nil
-                && nav.activate(in: manager)
+                && nav.visibleViewController?.viewIfLoaded?.window != nil
+                && nav.transitionCoordinator == nil
         }
-        guard let next = nav.bindingID else { throw Failure(step: "重新绑定") }
+        guard nav.activate(in: manager), let next = nav.bindingID else {
+            throw Failure(step: "重新绑定")
+        }
         nav.popIfCurrent(page, binding: old) { true }
         guard nav.topViewController === page else { throw Failure(step: "旧 Tab 误返回") }
         nav.deactivate()
@@ -153,7 +221,25 @@ final class RecipeScene: UIResponder, UIWindowSceneDelegate {
         }
         nav.popIfCurrent(page, binding: active) { false }
         guard nav.topViewController === page else { throw Failure(step: "旧业务请求误返回") }
-        nav.popIfCurrent(page, binding: active) { true }
+        nav.popIfCurrent(page, binding: active, isSelected: { false }) { true }
+        guard nav.topViewController === page else { throw Failure(step: "未选中的自定义容器误返回") }
+        // 在同一页面先取消一次真实的交互式返回，再完成正常返回。取消不得触发关闭通知。
+        let gesture = PickerTransition(page)
+        nav.delegate = gesture
+        _ = nav.popViewController(animated: true)
+        guard nav.transitionCoordinator?.isInteractive == true else {
+            throw Failure(step: "交互式返回未启动")
+        }
+        try await wait("交互动画启动") { gesture.started }
+        gesture.driver.update(0.4)
+        try await wait("手势进度") { gesture.driver.percentComplete > 0 }
+        gesture.driver.cancel()
+        try await wait("取消返回") { gesture.completed && nav.transitionCoordinator == nil }
+        guard !gesture.closed && nav.topViewController === page else {
+            throw Failure(step: "取消误关闭")
+        }
+        nav.delegate = nil
+        nav.popIfCurrent(page, binding: active, isSelected: { true }) { true }
         try await wait("合法返回") {
             nav.topViewController !== page && nav.transitionCoordinator == nil
         }
@@ -177,12 +263,24 @@ final class RecipeScene: UIResponder, UIWindowSceneDelegate {
         nav.pushViewController(rebuilt, animated: false)
         try await wait("重建") { attempts == 4 && rebuilt.view.window != nil }
         // 读取实际文本控件，避免只验证测试模型自身。
-        func containsDraft(_ view: UIView) -> Bool {
-            if let field = view as? UITextField { return field.text == "saved" }
-            return view.subviews.contains(where: containsDraft)
+        func containsDraft(_ view: UIView, _ text: String) -> Bool {
+            if let field = view as? UITextField { return field.text == text }
+            return view.subviews.contains { containsDraft($0, text) }
         }
-        try await wait("草稿恢复") { containsDraft(rebuilt.view) }
+        try await wait("草稿恢复") { containsDraft(rebuilt.view, "saved") }
+        // 同一个 HostingController 内更换账号，不经过原生出栈。必须释放旧访问，再由新访问管理资源。
+        let oldVisit = draft.visitID
+        draft = EditorDraft()
+        rebuilt.rootView = editor(false)
+        try await wait("原位换号") {
+            attempts == 5 && releases == 3 && releasedVisits.last == oldVisit
+        }
+        // 普通重绘不改变访问身份，重复的可用通知不能再次申请。
+        rebuilt.rootView = editor(false, retry: UUID())
+        try await wait("新草稿") { containsDraft(rebuilt.view, "") }
         _ = nav.popViewController(animated: false)
-        try await wait("最后释放") { releases == 3 }
+        try await wait("最后释放") {
+            releases == 4 && releasedVisits.last == draft.visitID && attempts == 5
+        }
     }
 }

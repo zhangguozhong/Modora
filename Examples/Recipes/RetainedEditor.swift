@@ -3,6 +3,10 @@ import SwiftUI
 /// 由路由构造器或页面作用域创建并保留，每次访问独享一份。视图重建时复用它。
 @MainActor
 final class EditorDraft: ObservableObject {
+    /// 对应一次独立访问。宿主给编辑器加 .id(draft.visitID)，换账号时创建新草稿。
+    /// SwiftUI 在相同位置替换模型时也会重建状态，避免新页面继续持有上次的释放闭包。
+    let visitID = UUID()
+
     @Published
     var text = ""
 }

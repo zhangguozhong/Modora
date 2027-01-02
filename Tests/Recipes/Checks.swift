@@ -100,6 +100,7 @@ struct RecipeChecks {
         let source = manager.currentRouter!
         var page: CitySelection? = flow.selection
         try await page?.open(from: source)
+        let firstID = flow.selection.selectionID!
         page = nil
         let duplicate = try await flow.selection.open(from: source)
         precondition(!duplicate && flow.selection.isSelecting)
@@ -109,8 +110,21 @@ struct RecipeChecks {
         flow.selection.reset()
         precondition(flow.selection.city == nil && !flow.selection.isSelecting)
         try await flow.selection.open(from: picker)
-        flow.selection.stopListening()
-        precondition(!chooseCity("上海", from: manager.currentRouter!))
+        let secondID = flow.selection.selectionID!
+        flow.selection.stopListening(for: firstID)
+        precondition(chooseCity("上海", from: manager.currentRouter!) && flow.selection.city == "上海")
+        let beforeCancel = manager.currentRouter!
+        try await flow.selection.open(from: beforeCancel)
+        let cancelledID = flow.selection.selectionID!
+        manager.goBack()
+        await manager.waitUntilIdle()
+        flow.selection.stopListening(for: cancelledID)
+        let reopened = try await flow.selection.open(from: manager.currentRouter!)
+        precondition(reopened)
+        flow.selection.stopListening(for: secondID)
+        precondition(flow.selection.isSelecting)
+        flow.selection.reset()
+        precondition(!chooseCity("北京", from: manager.currentRouter!))
         print("PASS duplicate, rebuilt caller, one-shot delivery, reset and unsubscribe")
 
         // 两个窗口使用同一契约，解析结果必须各自归属。重置后旧模型不能读取新会话。
@@ -140,6 +154,25 @@ struct RecipeChecks {
             isCurrent: { current },
             apply: { _ in preconditionFailure("迟到的账号资料") }
         )
+        // 同一个网络错误只有当前请求可以呈现；取消不能转化成错误弹窗。
+        for staleResult in [true, false] {
+            current = true
+            var presented = false
+            do {
+                try await a.loadProfile(
+                    fetch: { _ -> String in
+                        await Task.yield()
+                        current = !staleResult
+                        throw URLError(.timedOut)
+                    },
+                    isCurrent: { current },
+                    apply: { _ in preconditionFailure() }
+                )
+            } catch let error as URLError where error.code == .timedOut {
+                presented = true
+            }
+            precondition(presented == !staleResult)
+        }
         left.resetSession()
         await left.waitUntilIdle()
         precondition(a.windowTitle == nil && b.windowTitle == "right")
@@ -168,7 +201,14 @@ struct RecipeChecks {
         precondition(manager.presentationID != nil && second.presentationID != nil)
         // 首个窗口重置会使来源任务失效，第二个窗口仍须完成注销。
         let logout = manager.currentRouter!.task {
+            // 回调已排队，在注销第一次让出主执行器时执行。只检查最终值会漏掉短暂写入。
+            let queued = Task { @MainActor in
+                stale?(8)
+                delayed?(9)
+                precondition(session.value == nil && peer.value == nil)
+            }
             await SessionUpdates<Int>.signOut(windows: windows, isCurrent: { true })
+            await queued.value
         }
         precondition(logout != nil)
         await logout?.value
@@ -177,6 +217,15 @@ struct RecipeChecks {
         peer.refresh { _ in preconditionFailure("注销后禁止刷新") }
         precondition(manager.presentationID == nil && second.presentationID == nil)
         precondition(session.value == nil && peer.value == nil && other.value == 3)
+        // 两次校验之间已经换号，旧模型保持关闭，但不能重置新账号的管理器。
+        let replacement = ModoraManager(types: [Store.self])
+        let identity = try await replacement.openAndWait(Cart())
+        var checks = 0
+        await SessionUpdates<Int>.signOut(windows: [(SessionUpdates<Int>(), replacement)]) {
+            checks += 1
+            return checks == 1
+        }
+        precondition(checks == 2 && replacement.presentationID == identity)
         print("PASS rejected stale logout, two-window reset and stale SDK callbacks")
     }
 

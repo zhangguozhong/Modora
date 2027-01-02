@@ -38,7 +38,27 @@ Send the result from the picker using its own router.
 let delivered = chooseCity(city.name, from: router)
 ```
 
-A true result from `open` confirms presentation. Duplicates return false and failed opens throw and allow retry. Read the first selection from `selection.city`. The callback fires once. `delivered` only confirms callback invocation. Close the picker separately. Call `stopListening()` after confirmed dismissal or abandonment, never just because the caller is covered. Call `reset()` on logout to clear the value.
+A true result confirms presentation. Duplicates return false and failed opens throw and allow retry. Read the first choice from `selection.city`. `delivered` only confirms callback execution. Expose the route’s `id` across targets. Replace unscoped `stopListening()` with the matching identifier and use `reset()` on logout.
+
+Capture `route.id` when building the picker. In UIKit, check for removal in the navigation delegate’s `didShow`. Keep the subscription on cancelled gestures or when another page covers the picker.
+
+```swift
+let pickerID = route.id
+let didShow: @MainActor (UINavigationController) -> Void = { [weak picker] navigation in
+    guard !navigation.viewControllers.contains(where: { $0 === picker }) else { return }
+    selection.stopListening(for: pickerID)
+}
+```
+
+In SwiftUI check the committed path for this ID. Report dismissal even without a selection to allow reopening. Never read the latest selection ID at dismissal.
+
+```swift
+.onChange(of: committedPickerIDs) { ids in
+    if !ids.contains(pickerID) {
+        selection.stopListening(for: pickerID)
+    }
+}
+```
 
 ## 3. [Account switches and late callbacks](SessionUpdates.swift)
 
@@ -61,7 +81,7 @@ await SessionUpdates<Profile>.signOut(
 )
 ```
 
-Include each manager once. Outside the page task, the helper invalidates all old callbacks, submits all resets, then waits for idle. Idle alone does not prove reset acceptance. Serialize account changes, clear credentials and caches, unsubscribe SDKs and create fresh models on login. Never detach ordinary navigation this way.
+Include each manager once. Call directly on the main actor once authorized. The helper checks the login generation and shuts down old models before suspending. The independent task checks the generation again before resetting the windows so it cannot reset a newer login. Idle alone does not prove reset acceptance. Serialize account changes, clear credentials and caches, unsubscribe SDKs and create fresh models on login. Never detach ordinary navigation this way.
 
 ## 4. [Window-scoped services](WindowServices.swift)
 
@@ -71,11 +91,18 @@ Give each window its own manager. Register `WindowLabel` with `.scene` and `Acco
 let model = try WindowServices.create(in: modora)
 let title = model.windowTitle
 let ticket = screen.currentRequest
-try await model.loadProfile(
-    fetch: { try await api.profile(for: $0) },
-    isCurrent: { screen.isCurrent(ticket) },
-    apply: { screen.profile = $0 }
-)
+do {
+    try await model.loadProfile(
+        fetch: { try await api.profile(for: $0) },
+        isCurrent: { screen.isCurrent(ticket) },
+        apply: { screen.profile = $0 }
+    )
+} catch is CancellationError {
+    return
+} catch {
+    guard screen.isCurrent(ticket) else { return }
+    screen.showError(error)
+}
 ```
 
 Recreate the model after session reset. If a stale model returns `nil` or throws, stop updating the UI. Never fall back to another window’s service. Rotate the ticket on window changes, logout and refresh. Check window, session and request identity synchronously in `isCurrent`.
@@ -99,6 +126,16 @@ navigation.popIfCurrent(page, binding: binding) {
 
 If direct assignment or a hook bypasses overrides, call `modora.navigation.didChangeStack(in: navigation)` after the actual write. The `setViewControllers` example only synchronizes results. Use managed back authorization before removing protected pages.
 
+By default, the navigation controller must be the selected tab’s direct child when tabs are present. For wrappers, supply a selection check. This replaces only the tab comparison. Modora must still be able to locate the navigation stack and visible page.
+
+```swift
+navigation.popIfCurrent(page, binding: binding, isSelected: {
+    tabs.selectedViewController === container && container.activeNavigation === navigation
+}) {
+    screen.isCurrent(ticket)
+}
+```
+
 ## 6. [SwiftUI drafts and exclusive resources](RetainedEditor.swift)
 
 ```swift
@@ -106,7 +143,10 @@ RetainedEditor(draft: draft, obscured: showCover, retryID: retryID) {
     guard let lease = camera.acquire() else { return nil }
     return { lease.release() }
 }
+.id(draft.visitID)
 ```
+
+Create a new `EditorDraft` on account changes or independent visits. A stable visit identity retires the old editor even in the same view position. Reuse the model on redraw and avoid `.id(UUID())`.
 
 Keep each visit’s draft outside the view. Mirror sheets and overlays in `showCover`. Return nil when busy. On retry or an availability event, assign a fresh UUID to `@State private var retryID: UUID?` outside body. Release only this lease when inactive or hidden. Mixed UIKit hosts should forward their own window’s scene phase to SwiftUI as in the [test host](../../Tests/Recipes/UITest.swift).
 

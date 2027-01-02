@@ -33,12 +33,21 @@ final class WindowServices {
         isCurrent: @MainActor () -> Bool,
         apply: @MainActor (Profile) -> Void
     ) async throws {
-        let account = try await accountTitle()
         guard isCurrent() else { return }
-        let profile = try await fetch(account)
-        try Task.checkCancellation()
-        guard isCurrent() else { return }
-        apply(profile)
+        do {
+            let account = try await accountTitle()
+            guard isCurrent() else { return }
+            let profile = try await fetch(account)
+            try Task.checkCancellation()
+            guard isCurrent() else { return }
+            apply(profile)
+        } catch {
+            // 解析或加载失败也可能晚于换号。已取消的任务保留取消语义，
+            // 过期请求安静结束，仍有效的错误由业务决定如何展示。
+            try Task.checkCancellation()
+            guard isCurrent() else { return }
+            throw error
+        }
     }
 
     /// 在真实窗口入口创建新模型。不要把其他窗口已经创建好的模型传进闭包。

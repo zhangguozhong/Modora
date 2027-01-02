@@ -59,10 +59,20 @@ final class HostNavigation: UINavigationController {
 
     /// 延迟返回必须由业务方确认原始意图。操作只针对发起时的具体页面和当前窗口。
     /// 页面可能退出后再次成为栈顶，因此还要检查调用方提供的本次请求是否仍有效。
-    func popIfCurrent(_ page: UIViewController, binding: UUID, stillWanted: () -> Bool) {
+    /// 默认导航栈是 Tab 的直接子控制器。已有外层容器时，由宿主同步确认当前选中的区段。
+    /// 自定义判断仅代替 Tab 身份比较，不能跳过绑定代次、页面身份和框架返回审核。
+    func popIfCurrent(
+        _ page: UIViewController,
+        binding: UUID,
+        isSelected: (() -> Bool)? = nil,
+        stillWanted: () -> Bool
+    ) {
+        let selected =
+            isSelected?()
+            ?? (tabBarController == nil || tabBarController?.selectedViewController === self)
         guard stillWanted(), binding == bindingID, modora != nil,
             presentedViewController == nil, visibleViewController === page,
-            tabBarController == nil || tabBarController?.selectedViewController === self,
+            selected,
             topViewController === page,
             transitionCoordinator == nil,
             viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive

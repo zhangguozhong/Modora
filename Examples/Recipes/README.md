@@ -38,7 +38,27 @@ guard try await selection.open(from: router) else { return }
 let delivered = chooseCity(city.name, from: router)
 ```
 
-`open` 返回 true 表示已展示，重复请求返回 false，展示失败抛错后可重试。通过 `selection.city` 读取首次选择。回调只消费一次，`delivered` 仅确认闭包执行。关闭页面另行处理。用户返回且确认选择流程结束时调用 `stopListening()`，来源页被覆盖时保留订阅。注销时调用 `reset()` 清空结果。
+`open` 返回 true 表示已展示，重复请求返回 false，失败抛错后可重试。`selection.city` 保存首次选择，`delivered` 仅确认回调执行。跨 Target 时公开路由的 `id`。把旧版 `stopListening()` 改为按本轮标识退订，注销时用 `reset()` 清空结果。
+
+宿主构建选择页时保存 `route.id`，让本轮的关闭通知捕获它。UIKit 在导航代理的 `didShow` 中确认选择页已出栈。交互式返回取消、页面被覆盖时保留订阅。
+
+```swift
+let pickerID = route.id
+let didShow: @MainActor (UINavigationController) -> Void = { [weak picker] navigation in
+    guard !navigation.viewControllers.contains(where: { $0 === picker }) else { return }
+    selection.stopListening(for: pickerID)
+}
+```
+
+SwiftUI 在宿主确认提交的路径中检查该 ID。无结果返回也要通知，避免下一次打开被防重逻辑拒绝。不要在关闭时重新读取最新选择 ID。
+
+```swift
+.onChange(of: committedPickerIDs) { ids in
+    if !ids.contains(pickerID) {
+        selection.stopListening(for: pickerID)
+    }
+}
+```
 
 ## 3. [账号切换与迟到回调](SessionUpdates.swift)
 
@@ -61,7 +81,7 @@ await SessionUpdates<Profile>.signOut(
 )
 ```
 
-每个管理器只传一次。模板脱离页面任务，先失效所有旧回调，再统一重置，最后等待空闲。等待空闲不保证重置获准。业务负责串行切换账号、清除凭据和缓存、退订 SDK、为新会话创建新模型。不要把脱离任务用于普通导航。
+每个管理器只传一次。在主执行器确认注销后直接调用，首次挂起前同步校验代次并封停旧模型。独立任务重置前再次核对登录代次，防止清理刚登录的新账号。等待空闲不保证重置获准。业务负责串行切换账号、清除凭据和缓存、退订 SDK、为新会话创建新模型。不要把脱离任务用于普通导航。
 
 ## 4. [多窗口服务](WindowServices.swift)
 
@@ -71,11 +91,18 @@ await SessionUpdates<Profile>.signOut(
 let model = try WindowServices.create(in: modora)
 let title = model.windowTitle
 let ticket = screen.currentRequest
-try await model.loadProfile(
-    fetch: { try await api.profile(for: $0) },
-    isCurrent: { screen.isCurrent(ticket) },
-    apply: { screen.profile = $0 }
-)
+do {
+    try await model.loadProfile(
+        fetch: { try await api.profile(for: $0) },
+        isCurrent: { screen.isCurrent(ticket) },
+        apply: { screen.profile = $0 }
+    )
+} catch is CancellationError {
+    return
+} catch {
+    guard screen.isCurrent(ticket) else { return }
+    screen.showError(error)
+}
 ```
 
 会话重置后重新创建模型。旧模型可能读到 `nil` 或抛错，此时停止更新界面，避免回退到其他窗口的服务。 业务在换窗、注销、重复刷新时更换票据，并在 `isCurrent` 同步检查窗口、会话和请求身份。
@@ -99,6 +126,16 @@ navigation.popIfCurrent(page, binding: binding) {
 
 直接赋值或 Hook 绕过覆盖方法时，在实际写入后补发 `modora.navigation.didChangeStack(in: navigation)`。`setViewControllers` 只同步结果，移除受保护页面前仍需受管返回审核。
 
+默认检查导航栈是否为当前 Tab 的直接子控制器。外层容器可传入选中状态判断，仅替换 Tab 比较。仍需满足 Modora 能定位导航栈和可见页面的接入条件。
+
+```swift
+navigation.popIfCurrent(page, binding: binding, isSelected: {
+    tabs.selectedViewController === container && container.activeNavigation === navigation
+}) {
+    screen.isCurrent(ticket)
+}
+```
+
 ## 6. [SwiftUI 草稿与独占资源](RetainedEditor.swift)
 
 ```swift
@@ -106,7 +143,10 @@ RetainedEditor(draft: draft, obscured: showCover, retryID: retryID) {
     guard let lease = camera.acquire() else { return nil }
     return { lease.release() }
 }
+.id(draft.visitID)
 ```
+
+换账号或开始独立访问时新建 `EditorDraft`。即使视图位置不变，稳定的访问标识也会让旧编辑器释放自己的资源。普通重绘复用模型，避免使用 `.id(UUID())`。
 
 视图外持有每次访问的草稿。用 `showCover` 同步 Sheet 或遮罩。相机占用时返回 nil，重试按钮或资源可用通知更新 `@State private var retryID: UUID?` 为新 UUID，避免在 body 内生成。隐藏或失活时只释放本次使用权。UIKit 混合宿主需把所属窗口的场景变化传给 SwiftUI，参考[测试宿主](../../Tests/Recipes/UITest.swift)。
 
